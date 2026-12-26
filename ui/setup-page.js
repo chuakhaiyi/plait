@@ -12,14 +12,17 @@ const strands = colours => {
 $('braid').innerHTML = `<defs><clipPath id="c"><rect id="r" width="${kind === 'uninstall' ? 560 : 0}" height="120"/></clipPath></defs><g>${strands(Array(3).fill('var(--lift)'))}</g><g clip-path="url(#c)">${strands(['var(--claude)', 'var(--chatgpt)', 'var(--gemini)'])}</g>`;
 const fill = n => $('r').setAttribute('style', `width:${n * 5.6}px`);
 
-let s = {}, on = { desktop: true, data: false };
+let s = {}, on = { desktop: true, startup: false, update: true, data: false }, step = 0;
+const folder = (k, name, note) => `<div class="opt"><span>${name}<small class="where" title="${esc(dirs[k])}">${esc(dirs[k])}</small><small>${note}</small></span><button class="b up" data-pick="${k}" aria-label="Change: ${name}">Change</button></div>`;
+let dirs = {};
 const sw = (k, name, note) => `<div class="opt"><span id="l-${k}">${name}<small>${note}</small></span><button class="switch acc" role="switch" aria-checked="${on[k]}" aria-labelledby="l-${k}" data-k="${k}"><i></i></button></div>`;
 const btn = (act, name, cls = '') => `<button class="b ${cls}" data-do="${act}">${name}</button>`;
 const page = (h, p, more, acts) => { $('main').innerHTML = `<h1>${h}</h1>${p}${more}<div class="acts">${acts}</div>`; $('main').querySelector('.go')?.focus({ focusVisible: false }); };
 function first() {
   if (kind === 'problem') return page(esc(s.title), `<p class="bad">${esc(s.text)}</p>`, '', btn('folder', 'Open data folder') + btn('close', 'Close', 'go acc'));
   if (kind === 'uninstall') return page('Remove Plait?', '<p>Files your AIs made in Documents stay where they are.</p>', sw('data', 'Also delete my conversations', 'This cannot be undone. Settings and saved keys go too.'), btn('close', 'Keep Plait') + btn('go', on.data ? 'Remove and delete' : 'Remove', 'go no'));
-  if (kind === 'setup') return page(s.again ? 'Install this version of Plait' : 'Install Plait', `<p>${s.again ? 'It replaces the one you have. Your conversations stay.' : 'Claude, ChatGPT, Gemini and your other AIs, in one place.'}</p>`, sw('desktop', 'Shortcut on the desktop', 'You will also find Plait in the Start menu.'), btn('go', 'Install', 'go acc'));
+  if (kind === 'setup') return step ? page('How should it start?', '<p>You can change these later.</p>', sw('desktop', 'Shortcut on the desktop', 'You will also find Plait in the Start menu.') + sw('startup', 'Open when Windows starts', 'Off for most people.') + sw('update', 'Update by itself', 'Looks for a new version when Plait opens.'), btn('back', 'Back') + btn('go', 'Install', 'go acc'))
+    : page(s.again ? 'Install this version of Plait' : 'Where should things go?', `<p>${s.again ? 'It replaces the one you have. Your conversations stay.' : 'These folders suit most people. Press Next to keep them.'}</p>`, folder('app', 'Program', 'About 320 MB.') + folder('data', 'Conversations and settings', 'Only on this computer. A synced folder such as OneDrive can damage them.') + folder('files', 'Files your AIs make', 'Each space gets its own folder in here.') + '<p class="bad" id="fe" role="alert"></p>', btn('next', 'Next', 'go acc'));
   page('Updating Plait', '<p class="count" id="n">Your conversations stay as they are.</p>', '', '');
 }
 function show(d) {
@@ -28,11 +31,14 @@ function show(d) {
   if (d.done) { $('x').disabled = false; if (kind === 'setup') page('Plait is ready', '<p>Open it from your desktop or the Start menu any time.</p>', '', btn('close', 'Close') + btn('launch', 'Open Plait', 'go acc')); if (kind === 'uninstall') page('Plait is removed', `<p>${on.data ? 'Your conversations were deleted too.' : 'Your conversations are kept, in case you come back.'}</p>`, '', btn('close', 'Close', 'go acc')); }
   if (d.error) { $('x').disabled = false; fill(0); page('That did not work', `<p class="bad" role="alert">${esc(d.error)}</p>`, '', btn('close', 'Close') + btn('go', 'Try again', 'go acc')); }
 }
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.id === 'x') return setup.call('close');
   if (b.dataset.k) { on[b.dataset.k] = !on[b.dataset.k]; b.setAttribute('aria-checked', on[b.dataset.k]); if (kind === 'uninstall') document.querySelector('[data-do=go]').textContent = on.data ? 'Remove and delete' : 'Remove'; return; }
-  if (b.dataset.do) setup.call(b.dataset.do, on);
+  if (b.dataset.pick) { const k = b.dataset.pick, f = await setup.call('pick', { kind: k, now: dirs[k] }); if (f) { dirs[k] = f; first(); } return; }
+  if (b.dataset.do === 'back') { step = 0; return first(); }
+  if (b.dataset.do === 'next') { b.disabled = true; const no = await setup.call('check', dirs); b.disabled = false; if (no) { $('fe').textContent = no; return; } step = 1; return first(); }
+  if (b.dataset.do) setup.call(b.dataset.do, { ...on, ...(kind === 'setup' && dirs) });
 });
 setup.on(show);
-setup.call('state').then(x => { s = x || {}; first(); setup.call('ready'); });
+setup.call('state').then(x => { s = x || {}; dirs = { app: s.target, data: s.data, files: s.files }; first(); setup.call('ready'); });

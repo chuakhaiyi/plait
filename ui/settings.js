@@ -1,4 +1,4 @@
-/* global BUILT, HUE, sure, $, esc, S, plait, AI, I, ic, nm, info, tight, k, clip, connectText, saveSettings, todayTokens, outUntil, until, clock, draw, nav, toast, oops, reduced, applyLook, works */
+/* global BUILT, HUE, sure, $, esc, S, plait, AI, I, ic, nm, info, tight, k, clip, connectText, skillList, saveSettings, todayTokens, outUntil, until, clock, draw, nav, toast, oops, reduced, applyLook, works */
 // The settings page. Every control is named by its place in S.settings, for example "load.claude".
 const SECTIONS = [['ais', 'Your AIs'], ['together', 'Working together'], ['skills', 'Skills'], ['ask', 'Permissions'], ['write', 'Writing'], ['look', 'Look'], ['sync', 'Chat sync'], ['data', 'Your data'], ['about', 'About']];
 let spot = 'ais', openAi = '', facts = null;
@@ -17,6 +17,7 @@ function aiState(a) {
   return x.state === 'missing' ? 'Not installed' : x.state === 'signin' ? 'Signed out' : x.state === 'error' ? 'Has a problem' : l ? `Out ${until(l)}` : w ? `${w.left}% left, resets ${w.resets ? clock(w.resets) : 'later'}` : x.state === 'checking' ? 'Checking' : x.local ? 'Connected, runs on this computer' : 'Connected';
 }
 const EFFORT = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], chatgpt: ['low', 'medium', 'high', 'xhigh'] };
+const tier = (a, level, models) => choice(`tiers.${a}.${level}`, [['', 'Chosen by Plait'], ...models.filter(m => m.id).map(m => [m.id, m.name])], `${AI[a]} ${level === 'light' ? 'small' : 'strong'} model`);
 function aiCard(a, i) {
   const added = !BUILT.includes(a);
   const x = info(a), open = openAi === a, models = x.models.length ? x.models : [{ id: '', name: 'Default' }], own = read('models.' + a);
@@ -26,6 +27,7 @@ function aiCard(a, i) {
   <div class="aib"><div>${open ? `${connectText(a) ? `<p class="note">${connectText(a)}</p>` : ''}
   ${line('Model', x.refused?.length ? 'Models marked “not in your plan” were refused by the provider. Plait then uses one your plan includes.' : 'If your plan does not include it, Plait uses one that it does.', `<select class="fld" data-set="models.${a}" aria-label="${AI[a]} model"><button><selectedcontent></selectedcontent></button><div class="ops">${[...models, ...(own && !models.some(m => m.id === own) ? [{ id: own, name: own }] : [])].map(m => `<option value="${esc(m.id)}" ${m.id === (own || '') ? 'selected' : ''}>${esc(m.name)}${(x.refused || []).includes(m.id) ? ' (not in your plan)' : ''}</option>`).join('')}<option value="+">Type a model name…</option></div></select>`)}
   ${EFFORT[a] ? line('Thinking', 'More thinking costs more tokens and time.', choice('effort.' + a, [['', 'Default'], ...EFFORT[a].map(e => [e, { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Maximum' }[e]])], 'Thinking')) : ''}
+  ${line('Small model', 'For simple parts when this AI works in a team.', tier(a, 'light', models))}${line('Strong model', 'For the hardest parts in a team.', tier(a, 'heavy', models))}
   ${added ? '' : line('Plugins and skills', 'Light leaves them out of plain messages, which uses far fewer tokens. Typing a / skill loads them for that work.', seg('load.' + a, [['light', 'Light'], ['full', 'Full']]))}
   <div class="acts">${x.state === 'signin' && a === 'chatgpt' ? '<button class="b go" data-a="signin">Sign in with ChatGPT</button>' : ''}<button class="b up" data-a="refresh" data-v="${a}">Check connection</button>${added ? `<button class="b" data-a="provider" data-v="${a}">Edit</button><button class="b" data-a="dropai" data-v="${a}">Remove</button>` : `<button class="b" data-a="toolsof" data-v="${a}">See its plugins and tools</button>`}</div>` : ''}</div></div></li>`;
 }
@@ -35,9 +37,12 @@ const PARTS = {
     <div class="set tall"><div><b>What every AI should know about you</b><p>Added to every AI’s instructions, so keep it short.</p></div><textarea class="fld" data-text="about" rows="3" maxlength="2000" placeholder="For example: I study biology. Keep answers short and show your sources." aria-label="What every AI should know about you">${esc(S.settings.about)}</textarea></div>`,
   together: () => line('AIs asking each other', 'One AI can put a question to another. It uses both plans.', seg('relay', [['ask', 'Ask me'], ['allow', 'Always allow'], ['off', 'Off']]))
     + line('How much the next AI gets', 'When you switch, it receives the messages it has not seen, newest first.', seg('history', [['short', 'Short'], ['normal', 'Normal'], ['long', 'Long']])),
-  skills: () => `<p class="lead">Type / and the name in any message. A skill can stay with one AI, or let that AI lead the others.</p><ul class="skl">${[['swarm', 'Your AIs split a big task and work at the same time'], ['compare', 'Every connected AI answers, then one weighs the answers'], ['review', 'Another AI checks the last answer']].map(([n, d]) => `<li><span><b>/${n}</b><small>${d}</small></span><em>Built in</em></li>`).join('')}${S.settings.skills.map((k, i) => `<li><span><b>/${esc(k.name)}</b><small>${esc(k.about)}</small></span><em>${k.team ? 'Team' : 'One AI'}</em><button class="b" data-a="skill" data-v="${i}">Edit</button></li>`).join('')}</ul><button class="b up" data-a="skill" data-v="">${ic('plus')}New skill</button>`,
+  skills: () => `<p class="lead">Type / and the name in any message. A skill can stay with one AI, or let that AI lead the others.</p>${skillList()}`,
   ask: () => line('Changing files in the space’s folder', 'Anything outside the folder always asks.', seg('edits', [['ask', 'Ask me'], ['allow', 'Allow']]))
-    + line('Commands and plugins', 'Plait shows the exact command first. You can allow it for one piece of work.', '<span class="soft">Always asks</span>'),
+    + line('Commands and plugins', 'Plait shows the exact command first. You can allow it for one piece of work.', '<span class="soft">Always asks</span>')
+    + line('Opening web pages', 'AIs can open links and read pages by themselves. Addresses on your computer or home network always ask.', seg('web', [['allow', 'Allow'], ['ask', 'Ask me'], ['off', 'Off']]))
+    + line('Seeing your screen', 'An AI can ask for one picture of your main screen. You decide each time.', flip('screen', 'Let AIs ask to see the screen'))
+    + line('Controlling the computer', 'Not built in, because a page or file could trick an AI into clicking. If you want it, add a server for it.', '<button class="b" data-a="tools">Plugins and tools</button>'),
   write: () => line('Send with', '', seg('enter', [['enter', 'Enter'], ['ctrl', 'Ctrl + Enter']]))
     + line('Suggest a space while I type', 'Matches your words with work you already have. Runs on this computer.', flip('suggest', 'Suggest a space'))
     + line('Tell me when an answer is ready', 'Only when Plait is not in front.', flip('notify', 'Notifications')),
@@ -90,7 +95,7 @@ function spy() {
 function mark(id) { spot = id; document.querySelectorAll('.rail button').forEach(b => b.dataset.v === id ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')); thread2(); }
 function changed(key) {
   saveSettings(); applyLook(); nav();
-  part(({ theme: 'look', zoom: 'look', still: 'look', slim: 'look', tintc: 'look', depth: 'look', relay: 'together', history: 'together', edits: 'ask', startup: 'about', update: 'about', lean: 'about' })[key] || (/^(enter|suggest|notify)/.test(key) ? 'write' : /^sync/.test(key) ? 'sync' : 'ais'));
+  part(({ theme: 'look', zoom: 'look', still: 'look', slim: 'look', tintc: 'look', depth: 'look', relay: 'together', history: 'together', edits: 'ask', web: 'ask', screen: 'ask', startup: 'about', update: 'about', lean: 'about' })[key] || (/^(enter|suggest|notify)/.test(key) ? 'write' : /^sync/.test(key) ? 'sync' : 'ais'));
 }
 const setAct = {
   set(v) { const i = v.indexOf('='); put(v.slice(0, i), v.slice(i + 1)); changed(v.slice(0, i)); },
@@ -100,7 +105,7 @@ const setAct = {
   jump(v) { mark(v); spy.hold = Date.now() + 700; $('set-' + v).scrollIntoView({ behavior: reduced.matches || S.settings.still ? 'auto' : 'smooth', block: 'start' }); },
   installUpdate() { plait.installUpdate(); }, checkUpdate() { plait.checkUpdate().catch(oops); },
   async dropai(v) { if (await sure(`Remove ${AI[v]}?`, 'Its key is deleted. Your old conversations with it are kept.', 'Remove', true)) plait.dropProvider(v); },
-  provider, skill: skillForm,
+  provider,
   plainLook() { Object.assign(S.settings, { tint: 240, tintc: '1', accent: 195, depth: '1', hues: {} }); changed('theme'); },
   async signin() { toast('Finish signing in in your browser.'); try { await plait.login(); toast('ChatGPT is connected.'); } catch (e) { oops(e); } },
   async import() { try { const r = await plait.importChats(); if (r) toast(`${r.added} chats added, ${r.updated} updated.`); } catch (e) { oops(e); } },
@@ -134,20 +139,6 @@ function provider(id) {
     try { const n = await plait.addProvider({ id: id || undefined, name: $('pn').value, url: $('pu').value, key: $('pk').value, model: $('pm').value, hue }); d.close(); openAi = n; part('ais'); } catch (x) { $('pe').textContent = String(x.message).replace(/^Error invoking remote method '\w+': (Error: )?/, ''); }
   };
   id ? form() : list(); d.showModal();
-}
-function skillForm(v) {
-  const d = $('prov'), L = S.settings.skills, k = L[v] || { name: '', about: '', prompt: '', team: false };
-  d.innerHTML = `<form method="dialog"><h2>${v === '' ? 'New skill' : `Edit /${esc(k.name)}`}</h2><label class="lbl" for="kn">Name, typed after /</label><input class="fld" id="kn" maxlength="24" value="${esc(k.name)}" placeholder="proofread" spellcheck="false" required>
-    <label class="lbl" for="ka">What it does</label><input class="fld" id="ka" maxlength="90" value="${esc(k.about)}" placeholder="Shown in the menu"><label class="lbl" for="kp">Instructions for the AI</label><textarea class="fld" id="kp" maxlength="6000" required placeholder="For example: Check my grammar. List each change and why. Do not rewrite my ideas.">${esc(k.prompt)}</textarea>
-    <div class="lbl">Who works on it</div><label class="op"><input type="radio" name="kt" value="" ${k.team ? '' : 'checked'}><span>One AI<small>Best for most skills. Uses the least of your plan.</small></span></label><label class="op"><input type="radio" name="kt" value="1" ${k.team ? 'checked' : ''}><span>One AI leads the others<small>For big tasks with separate parts. You approve the team first.</small></span></label>
-    <p class="note" id="pe" role="alert"></p><div class="acts"><button class="b go acc">Save</button>${v === '' ? '' : '<button type="button" class="b" data-del>Delete</button>'}<button type="button" class="b" data-close>Cancel</button></div></form>`;
-  d.onclick = e => { const b = e.target.closest('button'); if (e.target === d || b?.hasAttribute('data-close')) d.close(); if (b?.hasAttribute('data-del')) { L.splice(v, 1); saveSettings(); d.close(); part('skills'); toast(`/${k.name} deleted.`, () => { L.splice(v, 0, k); saveSettings(); part('skills'); }); } };
-  d.onsubmit = e => {
-    e.preventDefault(); e.stopPropagation(); const name = slug($('kn').value.replace(/^\/+/, ''));
-    if (!name || ['swarm', 'compare', 'review', 'ask'].includes(name) || L.some((x, i) => x.name === name && String(i) !== v)) { $('pe').textContent = name ? 'That name is already used.' : 'Use letters or numbers in the name.'; return; }
-    L[v === '' ? L.length : v] = { name, about: $('ka').value.trim(), prompt: $('kp').value.trim(), team: !!d.querySelector('[name=kt]:checked').value }; saveSettings(); d.close(); part('skills');
-  };
-  d.showModal(); $('kn').focus();
 }
 document.addEventListener('input', e => { const k = e.target.dataset.range; if (k) { put(k, +e.target.value); applyLook(); } });
 document.addEventListener('change', e => {

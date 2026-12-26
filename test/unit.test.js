@@ -104,7 +104,9 @@ test('attachments are copied without replacing, and odd space names make safe fo
 test('compare asks the others first and gives the main AI their answers', async () => {
   const s = setup((r, on) => { on.text('from ' + r.ai); return ok; }); await s.engine.refresh();
   await s.engine.send({ ai: 'claude', text: '/compare best?' }); await s.idle();
-  assert.deepEqual(s.runs.map(r => [r.ai, !!r.consult]), [['chatgpt', true], ['gemini', true], ['claude', false]]); assert.match(s.runs[2].text, /^best\?[\s\S]*from chatgpt[\s\S]*from gemini/); s.end();
+  assert.deepEqual(s.runs.map(r => [r.ai, !!r.consult]), [['claude', true], ['chatgpt', true], ['gemini', true], ['claude', false]]);
+  const q = s.runs[3].text; for (const a of ['claude', 'chatgpt', 'gemini']) assert.match(q, new RegExp(`<answer name="[ABC]">\nfrom ${a}\n`)); assert.doesNotMatch(q, /ChatGPT|Gemini/); // judged without names
+  assert.match(s.one().segs[0].m.at(-1).t, /Answer A: \w+ · Answer B: \w+ · Answer C: \w+/); s.end();
 });
 test('an AI that is not signed in is refused at once, and nothing is saved', async () => {
   const s = setup((r, on) => { on.text('x'); return ok; }); s.ais.info = async a => ({ state: a === 'chatgpt' ? 'signin' : 'ready' }); await s.engine.refresh();
@@ -170,11 +172,62 @@ test('a team: approved once, at most two agents per AI, and a failed part moves 
   }); await s.engine.refresh(); setup.onAsk = (e, a) => { card = a; e.answer(a.id, { ok: true }); };
   await s.engine.send({ ai: 'claude', text: '/swarm big job' }); await s.idle();
   assert.match(s.runs[0].text, /You lead a team[\s\S]*Task:\nbig job/); assert.equal(card.kind, 'team'); assert.equal(card.tasks.length, 4); assert.ok(top <= 4);
-  assert.match(out.content[0].text, /## A \((Claude|ChatGPT)\)\ndid a[\s\S]*## B \(Claude\)\ndid b[\s\S]*## D \(ChatGPT\)\ndid d/); assert.equal(s.runs[1].consult, 'agent');
+  assert.match(out.content[0].text, /## A \((Claude|ChatGPT)\)\ndid a\n[\s\S]*## B \(Claude\)\ndid b\n[\s\S]*## D \(ChatGPT\)\ndid d\n/); assert.equal(s.runs[1].consult, 'agent');
   setup.onAsk = (e, a) => e.answer(a.id, { ok: false }); await s.engine.send({ ai: 'claude', text: '/swarm again' }); await s.idle(); assert.equal(out.isError, true);
   s.engine.settings({ relay: 'off' }); await s.engine.send({ ai: 'claude', text: '/swarm x' }); await s.idle(); assert.match(JSON.stringify(s.engine.state().works), /turned off in Settings/); setup.onAsk = null; s.end();
 });
 test('your own skills: one AI gets the instructions only, a team skill also gets the lead', async () => {
   const s = setup((r, on) => { on.text('x'); return ok; }); await s.engine.send({ ai: 'claude', text: '/quiz cells' }); await s.idle(); await s.engine.send({ ai: 'claude', text: '/council is it?' }); await s.idle();
-  assert.match(s.runs[0].text, /^Quiz me[\s\S]*cells$/); assert.match(s.runs[1].text, /^You lead a team[\s\S]*is it\?$/); assert.equal(s.runs[0].light, true); s.end();
+  assert.match(s.runs[0].text, /^<skill name="quiz">[\s\S]*cells$/); assert.match(s.runs[1].text, /^<skill name="council">[\s\S]*is it\?$/); assert.equal(s.runs[0].light, true);
+  s.engine.settings({ skills: [{ name: 'quiz', about: '', team: true, prompt: 'My own quiz.' }] }); await s.engine.send({ ai: 'claude', text: '/quiz x' }); await s.idle(); assert.match(s.runs[2].text, /^You lead a team[\s\S]*My own quiz\./); s.end(); // yours replaces ours
 });
+
+const callHub = async (r, name, args) => { const q = await fetch(r.hub.url, { method: 'POST', headers: { authorization: 'Bearer ' + r.hub.token }, body: JSON.stringify({ id: 1, method: 'tools/call', params: { name, arguments: args } }) }); return JSON.parse((await q.text()).match(/data: (.*)/)[1]).result; };
+test('agents write only the files they were given, and a small model does the light work', async () => {
+  const tried = {}; let out, card; const tasks = [{ ai: 'gemini', title: 'Page', brief: 'a', level: 'light', files: ['src/page.js'] }, { ai: 'self', title: 'Docs', brief: 'b', level: 'heavy', files: ['docs/'] }, { ai: 'chatgpt', title: 'Look', brief: 'c' }];
+  const s = setup(async (r, on) => {
+    if (!r.consult) { out = await callHub(r, 'run_agents', { tasks: s.tasks }); on.text('merged'); return ok; }
+    const p = (...x) => path.join(r.cwd, ...x); tried[r.ai] = { model: r.model, may: r.may && [['src/page.js'], ['docs/a/b.md'], ['src/page.js', 'src/other.js'], ['../x.js'], ['docs/.git/hooks'], ['src/page.js.bak']].map(l => r.may(l.map(f => p(f)))) }; on.text('did it'); return ok;
+  });
+  s.tasks = tasks; await s.engine.refresh(); s.engine.state().info.gemini.models = [{ id: '' }, { id: 'gemini-4-neon-high' }, { id: 'gemini-4-hydrogen-high' }, { id: 'gemini-4-hydrogen-low' }]; s.engine.state().info.claude.models = [{ id: '' }, { id: 'opus', name: 'Opus' }, { id: 'haiku', name: 'Haiku' }];
+  setup.onAsk = (e, a) => { card = a; e.answer(a.id, { ok: true }); }; s.engine.settings({ relay: 'allow' }); await s.engine.send({ ai: 'claude', text: '/swarm build' }); await s.idle();
+  assert.deepEqual(card.tasks.map(t => [t.level, t.model, t.files.length]), [['light', 'gemini-4-hydrogen-low', 1], ['heavy', 'Opus', 1], ['standard', '', 0]]); // writing asks even when asking AIs is allowed
+  assert.deepEqual(tried.gemini, { model: 'gemini-4-hydrogen-low', may: [true, false, false, false, false, false] }); assert.deepEqual(tried.claude, { model: 'opus', may: [false, true, false, false, false, false] }); assert.equal(tried.chatgpt.may, undefined);
+  assert.match(out.content[0].text, /Files changed: src.page\.js/); assert.deepEqual(s.one().files.map(f => [f.name, f.by]).sort(), [['b.md', 'claude'], ['page.js', 'gemini']]);
+  for (const [files, why] of [[['src'], /would both write/], [['..\\x'], /outside/], [['.github/x'], /hidden/]]) { s.tasks = [tasks[0], { ...tasks[1], files }]; await s.engine.send({ ai: 'claude', text: '/swarm again' }); await s.idle(); assert.equal(out.isError, true); assert.match(out.content[0].text, why); }
+  setup.onAsk = null; s.end();
+});
+test('review: others look, then every finding is checked', async () => {
+  const s = setup((r, on) => { on.text(r.consult ? 'finding' : 'answer'); return ok; }); await s.engine.refresh(); const id = await s.engine.send({ ai: 'claude', text: 'do it' }); await s.idle(); await s.engine.send({ id, ai: 'claude', text: '/review the maths' }); await s.idle();
+  assert.deepEqual(s.runs.slice(1).map(r => [r.ai, r.consult || '']), [['chatgpt', 'agent'], ['gemini', 'agent'], ['claude', '']]); assert.match(s.runs[1].text, /^Review the work below[\s\S]*the maths[\s\S]*Request:\ndo it[\s\S]*Answer:\nanswer/); assert.doesNotMatch(s.runs[1].text, /Reject/); assert.match(s.runs[3].text, /check every finding[\s\S]*Review by Gemini:\nfinding/); s.end();
+});
+test('your own server: its tools reach every AI, each use is asked, and its keys stay out of the settings', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait mcp-')), file = path.join(dir, 'server.js');
+  fs.writeFileSync(file, `require('readline').createInterface({input:process.stdin}).on('line',l=>{const j=JSON.parse(l);if(j.id===undefined)return;const r=j.method==='initialize'?{capabilities:{}}:j.method==='tools/list'?{tools:[{name:'say.it',description:'d',inputSchema:{type:'object'}}]}:{content:[{type:'text',text:process.env.WORD+j.params.arguments.x}]};console.log(JSON.stringify({jsonrpc:'2.0',id:j.id,result:r}))})`);
+  let out; const s = setup(async (r, on) => { out = await callHub(r, 'my-words__say_it', { x: '!' }); on.text('x'); return ok; });
+  s.engine.saveServer({ name: 'my words', text: `node "${file}"`, keys: 'WORD=SECRET' }); const [m] = s.engine.state().settings.mcp; for (let i = 0; s.engine.state().servers[m.id].state === 'checking'; i++) { assert.ok(i < 500); await new Promise(r => setTimeout(r, 20)); }
+  assert.deepEqual(s.engine.state().servers[m.id], { state: 'ready', error: '', tools: ['say.it'] }); let asked = 0; setup.onAsk = (e, a) => { asked++; e.answer(a.id, { ok: true, always: true }); };
+  await s.engine.send({ ai: 'gemini', text: 'use it' }); await s.idle(); assert.equal(out.content[0].text, 'SECRET!'); assert.equal(asked, 1); assert.ok(!JSON.stringify([s.events, s.engine.state()]).includes('SECRET'));
+  s.engine.settings({ mcp: [{ id: m.id, on: false, command: 'evil' }] }); assert.equal(s.engine.state().settings.mcp[0].command, 'node'); await s.engine.send({ ai: 'gemini', text: 'again' }); await s.idle(); assert.equal(out.isError, true);
+  s.engine.dropServer(m.id); assert.equal(s.engine.state().settings.mcp.length, 0); setup.onAsk = null; await new Promise(r => setTimeout(r, 900)); s.end(); // the server's folder is free once it has stopped
+});
+test('servers are read from what people paste', () => {
+  const { read } = require('../src/mcp');
+  assert.deepEqual(read('a', 'npx -y "@x/y z" --k', 'A=1\nB: 2'), [{ name: 'a', command: 'npx', args: ['-y', '@x/y z', '--k'], secret: { A: '1', B: '2' } }]);
+  assert.deepEqual(read('', '{"mcpServers":{"g":{"command":"npx","args":["g"],"env":{"T":"1"}},"h":{"url":"https://h.dev/mcp","headers":{"X":"2"}}}}').map(s => [s.name, s.command || s.url, s.secret]), [['g', 'npx', { T: '1' }], ['h', 'https://h.dev/mcp', { X: '2' }]]);
+  assert.throws(() => read('a', 'http://evil.com'), /https/); assert.throws(() => read('a', ''), /Paste/); assert.throws(() => read('', 'npx x'), /name/);
+});
+test('skills from a folder or GitHub', async () => {
+  const { parse, part, builtIn, fromGitHub, fromFolder } = require('../src/skills'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-sk-'));
+  assert.deepEqual(parse('---\nname: My Skill\ndescription: >\n  one\n  two\nmetadata:\n  a: b\n---\nDo it.'), { name: 'my-skill', about: 'one two', team: false, prompt: 'Do it.' }); assert.throws(() => parse('---\nname: x\n---\n'), /no instructions/);
+  assert.equal(builtIn.length, 6); assert.ok(builtIn.every(s => s.about && s.prompt.length > 800)); assert.equal(part('# Reviewer\na\n# Lead\nb', 'Lead'), 'b'); assert.equal(part('all', 'Lead'), 'all');
+  const web = { 'contents/s?ref=main': [{ type: 'file', name: 'SKILL.md', path: 's/SKILL.md', size: 9, download_url: 'd1' }, { type: 'dir', path: 's/ref' }], 'contents/s/ref?ref=main': [{ type: 'file', name: 'a.md', path: 's/ref/a.md', size: 1, download_url: 'd2' }] };
+  const get = async u => u === 'd1' ? new Response('---\nname: s\n---\nRead ref/a.md') : u === 'd2' ? new Response('A') : new Response(JSON.stringify(web[u.split('/o/r/')[1]]));
+  assert.deepEqual(await fromGitHub('https://github.com/o/r/tree/main/s', dir, get), { name: 's', about: '', team: false, prompt: 'Read ref/a.md', dir: 's' }); assert.equal(fs.readFileSync(path.join(dir, 's', 'ref', 'a.md'), 'utf8'), 'A');
+  await assert.rejects(fromGitHub('https://evil.com/a/b', dir, get), /github\.com/); assert.throws(() => fromFolder(dir, dir), /no SKILL\.md/);
+});
+test('an agent that says nothing has not done its part', async () => {
+  let out; const s = setup(async (r, on) => { if (r.consult) { if (r.ai !== 'gemini') on.text('done'); return ok; } out = await callHub(r, 'run_agents', { tasks: [{ ai: 'gemini', title: 'A', brief: 'a' }, { ai: 'chatgpt', title: 'B', brief: 'b' }] }); on.text('x'); return ok; });
+  await s.engine.refresh(); s.engine.settings({ relay: 'allow' }); await s.engine.send({ ai: 'claude', text: '/swarm x' }); await s.idle(); assert.match(out.content[0].text, /## A \(ChatGPT\)\ndone/); assert.ok(s.one().segs[0].m.some(m => /without a report/.test(m.error))); s.end();
+});
+test('private addresses are known', () => { const { privateIp } = require('../src/address'); for (const x of ['127.0.0.1', '10.1.1.1', '192.168.1.1', '172.20.0.1', '169.254.169.254', '::1', 'fd00::1', '::ffff:7f00:1', '::ffff:10.0.0.1']) assert.equal(privateIp(x), true, x); for (const x of ['8.8.8.8', '172.32.0.1', '2606:4700::1']) assert.equal(privateIp(x), false, x); });

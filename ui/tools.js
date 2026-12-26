@@ -1,0 +1,100 @@
+/* global BUILT, sure, $, esc, S, plait, AI, ic, nm, info, clip, slug, connectText, saveSettings, toast, part, R, draw, stale */
+// Skills, MCP servers and plugins: what your AIs can use, and how you add more.
+let tab = 'all', filter = '', working = '';
+const said = e => String(e?.message || e).replace(/^Error invoking remote method '\w+': (Error: )?/, '');
+const bad = e => toast(said(e));
+const sw = (a, v, on, name) => `<button class="switch acc" role="switch" data-a="${a}" data-v="${esc(v)}" aria-checked="${!!on}" aria-label="${esc(name)}" ${working ? 'disabled' : ''}><i></i></button>`;
+const item = (name, about, right) => `<li><span><b>${esc(name)}</b>${about ? `<small>${about}</small>` : ''}</span>${right}</li>`;
+const cmdList = c => c.slice(0, 200).map(c => `<p class="cmd"><b>/${esc(c.name)}</b> <span class="soft">${esc(clip(c.about || '', 170))}</span></p>`).join('') + (c.length > 200 ? '<p class="soft">Filter to see the rest.</p>' : '');
+
+function allSkills() { const own = S.settings.skills; return [...S.builtIn.map(b => { const k = own.find(s => s.name === b.name); return k ? { ...k, tag: 'Changed by you' } : { ...b, tag: 'Plait' }; }), ...own.filter(s => !S.builtIn.some(b => b.name === s.name)).map(s => ({ ...s, tag: 'Yours' }))]; }
+const skillList = () => `<ul class="skl">${allSkills().map(k => item('/' + k.name, esc(clip(k.about, 170)), `<em>${k.team ? 'Team' : 'One AI'}<br>${k.tag}</em><button class="b" data-a="skill" data-v="${esc(k.name)}" aria-label="Edit ${esc(k.name)}">Edit</button>`)).join('')}</ul>
+  <div class="acts"><button class="b up" data-a="skill" data-v="">${ic('plus')}Write a skill</button><button class="b up" data-a="skillFolder">Add from a folder</button><button class="b up" data-a="skillLink">Add from GitHub</button></div>`;
+function serverRow(s) {
+  const x = S.servers[s.id] || {}, n = x.tools?.length || 0;
+  return item(s.name, !s.on ? 'Off' : x.state === 'error' ? `<span class="warn">${esc(x.error)}</span>` : x.state === 'checking' ? 'Starting. The first time can take a minute.' : `${n} ${n === 1 ? 'tool' : 'tools'}${n ? `: ${esc(clip(x.tools.join(', ').replace(/_/g, ' '), 90))}` : ''}`,
+    `${x.state === 'error' && s.on ? `<button class="b" data-a="mcpTry" data-v="${s.id}">Try again</button>` : ''}<button class="b" data-a="mcpEdit" data-v="${s.id}" aria-label="Edit ${esc(s.name)}">Edit</button>${sw('mcpFlip', s.id, s.on, s.name)}`);
+}
+function toolsPage(m) {
+  const top = (extra = '') => `<div class="page"><div class="ph"><h1>Plugins and tools</h1><div class="r">${extra}</div></div>
+  <div class="seg3" role="group" aria-label="For which AI">${['all', ...BUILT].map(a => `<button class="b" data-a="tab" data-v="${a}" aria-pressed="${a === tab}">${a === 'all' ? 'All AIs' : nm(a)}</button>`).join('')}</div>`;
+  if (tab === 'all') {
+    m.innerHTML = `${top()}<p class="soft lead">What you add here works with every AI in Plait, also those you connected yourself.</p>
+    <div class="sec">Skills</div>${skillList()}
+    <div class="sec">MCP servers</div>${S.settings.mcp.length ? `<ul class="skl">${S.settings.mcp.map(serverRow).join('')}</ul>` : '<p class="soft">Servers give your AIs new tools, such as your calendar, a database or a browser they can click in.</p>'}
+    <div class="acts"><button class="b up" data-a="mcpEdit" data-v="">${ic('plus')}Add a server</button></div>
+    <div class="sec">Built in</div><ul class="skl">${item('Open web pages', 'Every AI can open links and see the page. Nobody is signed in there.', `<button class="b" data-a="toSet" data-v="ask">Change</button>`)}${item('See your screen', S.settings.screen ? 'Asks you each time.' : 'Off', `<button class="b" data-a="toSet" data-v="ask">Change</button>`)}${item('Ask each other and work as a team', 'See Working together in Settings.', `<button class="b" data-a="toSet" data-v="together">Change</button>`)}</ul></div>`; return;
+  }
+  const x = info(tab), q = filter.toLowerCase(), cmds = x.commands.filter(c => (c.name + ' ' + c.about).toLowerCase().includes(q)), dis = working ? 'disabled' : '';
+  m.innerHTML = `${top(`<button class="b up" data-a="refresh" data-v="${tab}" ${dis}>Check again</button>`)}<p class="soft lead">Only ${AI[tab]} uses these. Changes also apply in ${({ claude: 'Claude Code', chatgpt: 'Codex', gemini: 'Antigravity' })[tab]}.</p>
+  ${working ? `<p class="note" role="status">${esc(working)}</p>` : ''}${x.state === 'signin' || x.state === 'missing' || x.state === 'error' ? `<p class="empty">${connectText(tab)}</p>` : ''}${x.state === 'checking' && !x.commands.length ? '<p class="empty">Checking. This takes a few seconds.</p>' : `
+  <div class="sec">Plugins</div>${x.plugins.length ? `<ul class="skl">${x.plugins.map(p => item(p.name, '', `${p.options ? `<button class="b" data-a="plugSet" data-v="${esc(p.id)}" ${dis}>Options</button>` : ''}<button class="b" data-a="plugDrop" data-v="${esc(p.id || p.name)}" aria-label="Remove ${esc(p.name)}" ${dis}>Remove</button>${tab === 'chatgpt' ? `<em>${p.on ? 'On' : 'Off'}</em>` : sw('plugFlip', p.id || p.name, p.on, p.name)}`)).join('')}</ul>` : '<p class="soft">None yet.</p>'}
+  <div class="acts"><button class="b up" data-a="plugAdd" ${dis}>${ic('plus')}Add a plugin</button></div>
+  <div class="sec">MCP servers</div>${x.mcp.length ? `<ul class="skl">${x.mcp.map(s => item(s.name, s.on ? '' : esc(s.status || 'off'), `${s.own ? `<button class="b" data-a="srvDrop" data-v="${esc(s.name)}" aria-label="Remove ${esc(s.name)}" ${dis}>Remove</button>` : `<em>${/^plugin:/.test(s.name) || /^from /.test(s.status || '') ? 'From a plugin' : 'From your account'}</em>`}${s.flips ? sw('srvFlip', s.name, s.on, s.name) : ''}`)).join('')}</ul>` : '<p class="soft">None yet.</p>'}
+  <div class="acts"><button class="b up" data-a="srvAdd" ${dis}>${ic('plus')}Add a server</button></div>
+  <p class="soft note">${S.settings.load[tab] === 'full' ? '' : `Plain messages leave these out to save tokens. Typing one of ${AI[tab]}’s / skills loads them, or choose Full in Settings.`}</p>
+  <div class="sec">Skills and commands <span class="soft">${cmds.length}</span></div><input class="fld" id="tf" placeholder="Filter" value="${esc(filter)}" aria-label="Filter skills and commands"><div id="cm">${cmdList(cmds)}</div>`}</div>`;
+}
+const redraw = () => { if (R.v === 'tools') draw(); else if (R.v === 'settings') part('skills'); };
+async function busy(text, fn, done) { if (working) return; working = text; redraw(); try { await fn(); if (done) toast(done); return true; } catch (e) { bad(e); } finally { working = ''; redraw(); } }
+
+/* ---------- dialogs ---------- */
+function dialog(html, onsubmit, onclick) {
+  const d = $('prov'); d.innerHTML = `<form method="dialog">${html}</form>`;
+  d.onclick = e => { const b = e.target.closest('button'); if (e.target === d || b?.hasAttribute('data-close')) return d.close(); if (b) onclick?.(b, d); };
+  d.onsubmit = async e => { e.preventDefault(); e.stopPropagation(); const b = d.querySelector('.go'); if (b.disabled) return; b.disabled = true; $('pe').textContent = ''; try { await onsubmit(d); d.close(); } catch (x) { $('pe').textContent = said(x); } b.disabled = false; };
+  if (!d.open) d.showModal(); d.querySelector('[autofocus],input,textarea')?.focus(); return d;
+}
+const foot = (go, more = '') => `<p class="note" id="pe" role="alert"></p><div class="acts"><button class="b go acc">${go}</button>${more}<button type="button" class="b" data-close>Cancel</button></div>`;
+function skillForm(name, from) {
+  const L = S.settings.skills, at = L.findIndex(s => s.name === name), base = S.builtIn.find(s => s.name === name), k = from || L[at] || base || { name: '', about: '', prompt: '', team: false }, isNew = !!from || !name;
+  dialog(`<h2>${from ? `Add /${esc(k.name)}` : name ? `Edit /${esc(name)}` : 'Write a skill'}</h2>${from ? '<p class="soft hintx">Read the instructions before you add it. Your AIs will follow them.</p>' : base && at < 0 ? '<p class="soft hintx">Your changes are kept as your own version. You can go back to Plait’s at any time.</p>' : ''}
+    <label class="lbl" for="kn">Name, typed after /</label><input class="fld" id="kn" maxlength="40" value="${esc(k.name)}" placeholder="proofread" spellcheck="false" required ${base ? 'readonly' : ''}>
+    <label class="lbl" for="ka">What it does, and when to use it</label><input class="fld" id="ka" maxlength="400" value="${esc(k.about)}" placeholder="Shown in the menu"><label class="lbl" for="kp">Instructions for the AI</label><textarea class="fld" id="kp" maxlength="60000" required placeholder="1. What the result should be\n2. The steps, in order\n3. What to check before finishing\n4. The shape of the answer">${esc(k.prompt)}</textarea>
+    <div class="lbl">Who works on it</div><label class="op"><input type="radio" name="kt" value="" ${k.team ? '' : 'checked'}><span>One AI<small>Best for most skills. Uses the least of your plan.</small></span></label><label class="op"><input type="radio" name="kt" value="1" ${k.team ? 'checked' : ''}><span>One AI leads the others<small>For big tasks with separate parts. You approve the team first.</small></span></label>
+    ${foot(isNew ? 'Add' : 'Save', at >= 0 && !from ? `<button type="button" class="b" data-del>${base ? 'Use Plait’s version' : 'Delete'}</button>` : '')}`,
+  async d => {
+    const n = slug($('kn').value.replace(/^\/+/, '')); if (!n) throw new Error('Use letters or numbers in the name.');
+    if (n === 'ask' || (n !== name && allSkills().some(s => s.name === n))) throw new Error('That name is already used. Choose another.');
+    const s = { ...(k.dir && { dir: k.dir }), name: n, about: $('ka').value.trim(), prompt: $('kp').value.trim(), team: !!d.querySelector('[name=kt]:checked').value };
+    if (at >= 0 && !from) L[at] = s; else L.push(s); await saveSettings(); stale(); redraw();
+  }, (b, d) => { if (!b.hasAttribute('data-del')) return; L.splice(at, 1); saveSettings(); d.close(); redraw(); toast(base ? `/${k.name} is Plait’s version again.` : `/${k.name} deleted.`, () => { L.splice(at, 0, k); saveSettings(); redraw(); }); });
+}
+const IDEAS = [['Browser it can click in', 'browser', 'npx -y @playwright/mcp@latest', 'Opens a browser window of its own and works in it. By Microsoft. Needs Node.js.'], ['Control this computer', 'desktop', 'uvx windows-mcp serve', 'Clicks and types in your Windows programs. Made by CursorTouch, not by Plait. Needs uv. Allow each step yourself, and close anything private first.']];
+// ai: for one AI's own program. Otherwise the server belongs to Plait and serves every AI.
+async function serverForm({ id, ai }) {
+  const s = S.settings.mcp.find(x => x.id === id), line = s ? await plait.serverText(id) : '';
+  dialog(`<h2>${s ? `Edit ${esc(s.name)}` : ai ? `Add a server to ${AI[ai]}` : 'Add a server for all AIs'}</h2>${s || ai ? '' : `<div class="lbl">Ideas</div><div class="pre">${IDEAS.map((x, i) => `<button type="button" class="b up" data-idea="${i}">${x[0]}</button>`).join('')}</div><p class="soft hintx" id="in"></p>`}
+    <label class="lbl" for="sn">Name</label><input class="fld" id="sn" maxlength="30" value="${esc(s?.name || '')}" placeholder="notion" spellcheck="false">
+    <label class="lbl" for="st">Address, command or JSON</label><textarea class="fld short" id="st" spellcheck="false" required placeholder="https://mcp.example.com/mcp\nor: npx -y some-server\nor the JSON block from its instructions">${esc(line)}</textarea>
+    <label class="lbl" for="sk">Keys, if it needs any</label><textarea class="fld short" id="sk" spellcheck="false" autocomplete="off" placeholder="${s ? 'Leave empty to keep the saved keys' : 'API_KEY=…\nFor a web address: Authorization=Bearer …'}"></textarea>
+    <p class="soft hintx">${ai ? `Saved by ${({ claude: 'Claude Code', chatgpt: 'Codex', gemini: 'Antigravity' })[ai]} in its own settings.` : 'Keys are encrypted by Windows and only given to this server.'} A command runs a program on this computer, so add only servers you trust.</p>${foot(s ? 'Save' : 'Add', s ? '<button type="button" class="b" data-del>Remove</button>' : '')}`,
+  async () => { const x = { name: $('sn').value.trim(), text: $('st').value, keys: $('sk').value }; if (ai) { await plait.vendorServer(ai, 'add', x); toast(`Added to ${AI[ai]}.`); } else await plait.saveServer({ id, ...x }); },
+  async (b, d) => { if (b.dataset.idea) { const x = IDEAS[b.dataset.idea]; $('sn').value = x[1]; $('st').value = x[2]; $('in').textContent = x[3]; } if (b.hasAttribute('data-del')) { d.close(); if (await sure(`Remove ${s.name}?`, 'Its keys are deleted too.', 'Remove', true)) plait.dropServer(id).catch(bad); } });
+}
+const TRUST = 'A plugin can run programs on this computer and change what the AI does. Add only plugins from people you trust.';
+function plugForm() {
+  const ai = tab, shop = ai !== 'gemini'; let n = 0;
+  const d = dialog(`<h2>Add a plugin to ${AI[ai]}</h2><p class="soft hintx">${TRUST}</p>${shop ? `<input class="fld" id="pq" placeholder="Search" aria-label="Search plugins" autofocus><div class="found" id="pf" aria-live="polite"><p class="soft">Loading the list.</p></div><label class="lbl" for="ps">Add another source</label><input class="fld" id="ps" placeholder="owner/repository on GitHub" spellcheck="false">` : `<label class="lbl" for="pn">Name or folder</label><input class="fld" id="pn" placeholder="plugin@marketplace, or C:\\my-plugin" spellcheck="false" required autofocus>`}${foot(shop ? 'Add source' : 'Add')}`,
+  async () => { if (!shop) { await plait.plugin(ai, 'add', $('pn').value); toast('Plugin added.'); return; } if (!$('ps').value.trim()) throw new Error('Choose a plugin above, or type a source.'); await plait.plugin(ai, 'shop', $('ps').value); $('ps').value = ''; toast('Source added. Its plugins are in the list now.'); await look(); throw new Error(''); },
+  async b => { if (!b.dataset.get) return; b.disabled = true; b.textContent = 'Adding'; try { await plait.plugin(ai, 'add', b.dataset.get); b.textContent = 'Added'; toast('Plugin added.'); } catch (e) { b.disabled = false; b.textContent = 'Add'; $('pe').textContent = said(e); } });
+  async function look() { const mine = ++n; try { const r = await plait.catalog(ai, $('pq').value); if (mine !== n || !$('pf')) return; $('pf').innerHTML = r.list.length ? `<ul class="skl">${r.list.map(p => item(p.name, `${esc(clip(p.about, 130))} <i>${esc(p.shop)}</i>`, `<button type="button" class="b up" data-get="${esc(p.id)}">Add</button>`)).join('')}</ul>${r.total > r.list.length ? `<p class="soft">${r.total.toLocaleString()} found. Search to narrow them down.</p>` : ''}` : '<p class="soft">Nothing found.</p>'; } catch (e) { if ($('pf')) $('pf').innerHTML = `<p class="soft">${esc(said(e))}</p>`; } }
+  if (shop) { let t; $('pq').oninput = () => { clearTimeout(t); t = setTimeout(look, 160); }; $('pq').onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); }; look(); } return d;
+}
+async function plugOptions(name) {
+  let o; try { o = await plait.pluginOptions(name); } catch (e) { return bad(e); }
+  if (!o.length) return toast('This plugin has no options.');
+  dialog(`<h2>Options for ${esc(name.split('@')[0])}</h2>${o.map((x, i) => `<label class="lbl" for="o${i}">${esc(x.title)}</label><input class="fld" id="o${i}" data-k="${esc(x.key)}" type="${x.secret ? 'password' : 'text'}" autocomplete="off" value="${esc(x.value)}" placeholder="${x.set ? 'Saved. Leave empty to keep it' : esc(x.hint)}">${x.about ? `<p class="soft hintx">${esc(clip(x.about, 220))}</p>` : ''}`).join('')}${foot('Save')}`,
+    async d => { const v = Object.fromEntries([...d.querySelectorAll('[data-k]')].filter(i => i.value !== i.defaultValue).map(i => [i.dataset.k, i.value])); if (Object.keys(v).length) await plait.pluginConfigure(name, v); toast('Saved.'); });
+}
+const toolAct = {
+  tab(v) { tab = v; filter = ''; draw(); }, toSet(v) { setTimeout(() => document.querySelector(`.rail [data-v="${v}"]`)?.click(), 60); document.querySelector('[data-a="settings"]').click(); },
+  skill: v => skillForm(v), mcpEdit: v => serverForm({ id: v }), srvAdd: () => serverForm({ ai: tab }), plugAdd: plugForm, plugSet: plugOptions,
+  mcpFlip(v) { const s = S.settings.mcp.find(x => x.id === v); s.on = !s.on; saveSettings(); draw(); if (s.on) plait.checkServer(v); }, mcpTry(v) { plait.checkServer(v); },
+  async skillFolder() { try { const s = await plait.skillFrom(); if (s) skillForm('', s); } catch (e) { bad(e); } },
+  skillLink() { dialog(`<h2>Add a skill from GitHub</h2><label class="lbl" for="gl">Link to the skill’s folder</label><input class="fld" id="gl" placeholder="https://github.com/owner/repository/tree/main/skills/name" spellcheck="false" required><p class="soft hintx">The folder must hold a SKILL.md. You can read it before it is added.</p>${foot('Get it')}`, async () => { const s = await plait.skillFrom($('gl').value); setTimeout(() => skillForm('', s), 0); }); },
+  plugFlip(v) { const p = info(tab).plugins.find(x => (x.id || x.name) === v), ai = tab; busy(p.on ? `Turning ${p.name} off.` : `Turning ${p.name} on.`, () => plait.plugin(ai, p.on ? 'off' : 'on', v)); },
+  async plugDrop(v) { const ai = tab; if (await sure(`Remove ${v.split('@')[0]}?`, `It is removed from ${({ claude: 'Claude Code', chatgpt: 'Codex', gemini: 'Antigravity' })[ai]} as well.`, 'Remove', true)) busy(`Removing ${v.split('@')[0]}.`, () => plait.plugin(ai, 'remove', v), 'Plugin removed.'); },
+  srvFlip(v) { const s = info(tab).mcp.find(x => x.name === v), ai = tab; busy(`Changing ${v}.`, () => plait.vendorServer(ai, s.on ? 'off' : 'on', v)); },
+  async srvDrop(v) { const ai = tab; if (await sure(`Remove ${v}?`, `It is removed from ${({ claude: 'Claude Code', chatgpt: 'Codex', gemini: 'Antigravity' })[ai]} as well.`, 'Remove', true)) busy(`Removing ${v}.`, () => plait.vendorServer(ai, 'remove', v), 'Server removed.'); },
+};

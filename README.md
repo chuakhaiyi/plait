@@ -14,24 +14,33 @@ Claude, ChatGPT and Gemini each need their own program, signed in by you: Claude
 
 Plait looks for a new release when it opens and installs it when you close it. You can turn this off or check yourself in Settings, under About. The releases are private, so this needs [GitHub CLI](https://cli.github.com), signed in to an account that can see this repository. Plait checks each download against the fingerprint GitHub gives for it.
 
-## Skills
+## Skills, plugins and servers
 
 Type `/` in a message.
 
-- `/swarm`: one AI splits a big task and leads the others. You approve the team first.
+- `/swarm`: one AI splits a big task and leads the others. Each agent can write only the files it was given and cannot run commands. Simple parts go to a small model and hard parts to a strong one. You approve the team first.
 - `/compare` and `/review`: other AIs answer the same question, or check the last answer.
 - `@name question`: asks one other AI on the side.
-- `/council`, `/explain`, `/quiz`, and your own: edit them in Settings, under Skills.
+- `/council`, `/explain`, `/quiz`, and your own.
+
+Open **Plugins and tools** to change what your AIs can use:
+
+- **All AIs:** edit or write skills, add one from a folder or GitHub, and add MCP servers. Plait runs these servers itself, so they also work with AIs you connected.
+- **Claude, ChatGPT, Gemini:** add, remove and set up the plugins and servers of that AI's own program. These changes also apply outside Plait.
+
+Every AI can open web pages. Seeing your screen is off until you turn it on in Settings, under Permissions, and then asks each time. Controlling the computer is not built in; you can add a server for it.
 
 ## Where things are
 
+The setup asks for these folders. The usual ones are:
+
 - Conversations and settings: `%APPDATA%/Plait/plait.db`
-- Keys for added AIs: `%APPDATA%/Plait/keys.json`, encrypted by Windows for your account and never part of a backup
+- Keys for added AIs and servers: always `%APPDATA%/Plait/keys.json`, encrypted by Windows for your account and never part of a backup
 - Files the AIs work on: `Documents/Plait/<space name>`, or a folder you choose
 
 ## What the AIs may do
 
-They ask before they change a file or run a command. In Settings, under Permissions, you can allow file changes inside a space's folder. Files and folders whose name starts with a dot always ask, because they can hold settings that run programs. An AI that is asked by another one cannot change files.
+They ask before they change a file or run a command. In Settings, under Permissions, you can allow file changes inside a space's folder. Files and folders whose name starts with a dot always ask, because they can hold settings that run programs. An AI that is asked by another one cannot change files, except the files you approve for it in a team.
 
 Settings files inside a folder are not loaded, for the same reason. Your own Claude Code, Codex and Antigravity settings are.
 

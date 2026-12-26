@@ -36,7 +36,7 @@ Section
     ${EndIf}
     IntOp $8 560 * $7
     IntOp $8 $8 / 96
-    IntOp $9 420 * $7
+    IntOp $9 592 * $7
     IntOp $9 $9 / 96
     System::Call 'user32::GetSystemMetrics(i 0) i .r1'
     System::Call 'user32::GetSystemMetrics(i 1) i .r2'

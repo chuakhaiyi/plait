@@ -42,9 +42,10 @@ const FILES = [fn('list_files', 'List the files in the working folder.', {}), fn
 async function useTool(name, a, o, on) {
   if (name === 'list_files') return fs.readdirSync(o.cwd, { recursive: true }).filter(f => !/(^|[\\/])(node_modules|\.git)([\\/]|$)/.test(f)).slice(0, 300).join('\n') || 'The folder is empty.';
   if (name === 'read_file') { const f = inside(o.cwd, a.path); on.tool?.({ name: 'Read', detail: a.path }); return fs.readFileSync(f, 'utf8').slice(0, 60000); }
-  if (name === 'write_file' && !o.consult) {
+  if (name === 'write_file' && (!o.consult || o.may)) {
     const f = inside(o.cwd, a.path);
-    if (!(await on.ask({ kind: 'tool', name: 'Write', detail: a.path, path: f, full: String(a.content) })).ok) return 'The user said no.';
+    if (o.consult) { if (!o.may([f])) return 'Not part of your task. Write only the files your brief gives you.'; }
+    else if (!(await on.ask({ kind: 'tool', name: 'Write', detail: a.path, path: f, full: String(a.content) })).ok) return 'The user said no.';
     fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, String(a.content)); on.tool?.({ name: 'Write', detail: a.path, path: f }); return 'Saved.';
   }
   if (o.tool && o.tools?.some(t => t.function.name === name)) return o.tool(name, a);
@@ -64,8 +65,8 @@ function run(o, on) {
   const work = async () => {
     const model = o.model || (await info(p)).models[0]?.id; if (!model) throw new Error(`${p.name} has no model yet. Add one there, then check the connection.`);
     const messages = [...(o.system ? [{ role: 'system', content: o.system }] : []), { role: 'user', content: o.text }];
-    let tools = [...FILES.filter(t => !o.consult || t.function.name !== 'write_file'), ...(o.tools || [])];
-    for (let round = 0; round < 16; round++) {
+    let tools = [...FILES.filter(t => !o.consult || o.may || t.function.name !== 'write_file'), ...(o.tools || [])];
+    for (let round = 0; round < 30; round++) {
       const ask = extra => call(p, '/chat/completions', { method: 'POST', signal: stop.signal, body: JSON.stringify({ model, messages, stream: true, stream_options: { include_usage: true }, ...extra }) });
       let res; try { res = await ask(tools && { tools }); } catch (e) { if (!tools || ![400, 404, 422, 500].includes(e.status)) throw e; tools = null; res = await ask(); } // many small models have no tools
       let said = ''; const calls = [];
@@ -81,7 +82,7 @@ function run(o, on) {
       for (const c of todo) {
         let out; try { out = await useTool(c.function.name, JSON.parse(c.function.arguments || '{}'), o, on); } catch (e) { out = `Error: ${e.message}`; }
         if (stop.signal.aborted) throw new Error('Stopped.');
-        messages.push({ role: 'tool', tool_call_id: c.id, content: String(out) });
+        messages.push({ role: 'tool', tool_call_id: c.id, content: typeof out === 'string' ? out : (out?.content || []).map(x => x.type === 'text' ? x.text : `(${x.type} not shown)`).join('\n') });
       }
     }
     throw new Error(`${p.name} used tools too many times without finishing.`);

@@ -1,8 +1,8 @@
 // Setup, update and removal run instead of the app.
-const setup = require('./setup'), { createUpdater } = require('./update');
+const setup = require('./setup'), where = require('./where'), { createUpdater } = require('./update');
 const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, clipboard, safeStorage, Notification } = require('electron');
 const path = require('node:path'), fs = require('node:fs'), os = require('node:os');
-const { createStore } = require('./store'), { createHub } = require('./hub'), { createEngine } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom');
+const { createStore } = require('./store'), { createHub } = require('./hub'), { createEngine } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom'), browser = require('./browser'), plugins = require('./plugins'), skills = require('./skills');
 
 if (process.env.PLAIT_DATA) app.setPath('userData', process.env.PLAIT_DATA);
 app.setAppUserModelId('app.plait.desktop');
@@ -42,10 +42,13 @@ function swapIn(dir) {
 const oneFile = async o => (await dialog.showOpenDialog(win, { properties: ['openFile'], ...o })).filePaths[0];
 
 app.whenReady().then(() => {
-  const dir = app.getPath('userData'), root = process.env.PLAIT_FILES || path.join(app.getPath('documents'), 'Plait'); fs.mkdirSync(dir, { recursive: true });
+  // Setup may have put the conversations elsewhere. Keys stay here, because Windows ties them to this account.
+  const home = app.getPath('userData'), chose = where.read(home), dir = chose.data || home, root = process.env.PLAIT_FILES || chose.files || path.join(app.getPath('documents'), 'Plait');
+  if (chose.data && !fs.existsSync(path.parse(dir).root)) return setup.problem('Plait cannot find your conversations', `They are in ${dir}, and that drive is not connected. Connect it, then open Plait again.`, home);
+  fs.mkdirSync(dir, { recursive: true });
   try {
     swapIn(dir);
-    engine = createEngine({ store: createStore(path.join(dir, 'plait.db')), ais, custom, createHub, createSync, keys: createKeys(path.join(dir, 'keys.json'), safeStorage), data: dir, root,
+    engine = createEngine({ store: createStore(path.join(dir, 'plait.db')), ais, custom, createHub, createSync, keys: createKeys(path.join(home, 'keys.json'), safeStorage), data: dir, root, web: { page: browser.page, isLocal: browser.isLocal, see: () => browser.see(win) },
       emit: (type, d) => {
         if (type !== 'done') return tell(type, d);
         if (!settings().notify || !win || win.isFocused()) return;
@@ -53,6 +56,7 @@ app.whenReady().then(() => {
       } });
   } catch (e) { return setup.problem('Plait could not open its data', `Your data is in ${dir}. Nothing was changed. The reason given: ${e.message}`, dir); }
   const settings = () => engine.state().settings;
+  if (chose.first) { engine.settings({ startup: !!chose.first.startup, update: chose.first.update !== false }); where.write(home, { app: chose.app, data: chose.data, files: chose.files }); } // asked in setup, used once
 
   Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'editMenu' }, ...(app.isPackaged ? [] : [{ role: 'viewMenu' }]), { role: 'windowMenu' }]));
   const look = s => {
@@ -66,14 +70,19 @@ app.whenReady().then(() => {
   const on = (name, fn) => ipcMain.handle(name, (e, ...a) => { if (e.senderFrame !== win.webContents.mainFrame) throw new Error('Refused'); return fn(...a); });
   on('win', v => v === 'close' ? win.close() : v === 'min' ? win.minimize() : win.isMaximized() ? win.unmaximize() : win.maximize());
   on('clip', (v, x) => { const c = win.webContents; if (['cut', 'copy', 'paste'].includes(v)) c[v](); else if (v === 'replace') c.replaceMisspelling(String(x)); else if (v === 'learn') c.session.addWordToSpellCheckerDictionary(String(x)); else if (v === 'link') clipboard.writeText(String(x)); });
-  updater = createUpdater({ repo: require('../package.json').repo, version: app.getVersion(), dir: path.join(dir, 'updates'), gh: ais.find('gh')?.[0], tell: x => tell('update', x) });
+  updater = createUpdater({ repo: require('../package.json').repo, version: app.getVersion(), dir: path.join(home, 'updates'), gh: ais.find('gh')?.[0], tell: x => tell('update', x) });
   on('state', () => ({ ...engine.state(), update: updater.now }));
   on('checkUpdate', () => updater.check());
   on('installUpdate', () => { if (updater.install()) app.quit(); });
-  for (const f of ['open', 'send', 'stop', 'answer', 'edit', 'remove', 'restore', 'preview', 'refresh', 'addProvider', 'dropProvider', 'wipe']) on(f, (...a) => engine[f](...a));
+  for (const f of ['open', 'send', 'stop', 'answer', 'edit', 'remove', 'restore', 'preview', 'refresh', 'addProvider', 'dropProvider', 'wipe', 'saveServer', 'dropServer', 'checkServer', 'serverText']) on(f, (...a) => engine[f](...a));
   on('find', q => engine.find(String(q)));
   on('settings', s => { engine.settings(s); look(settings()); engine.startSync(); });
   on('login', async () => { await ais.codexLogin(web); await engine.refresh('chatgpt'); });
+  // These change the vendor program itself, so its list is read again afterwards.
+  const vendor = ai => { if (!ais.PROGRAM[ai]) throw new Error('Unknown AI'); return ai; }, then = fn => async (ai, ...a) => { await fn(vendor(ai), ...a); await engine.refresh(ai); };
+  on('catalog', (ai, q) => plugins.catalog(vendor(ai), String(q || ''))); on('plugin', then(plugins.plugin)); on('pluginOptions', n => plugins.options(n)); on('pluginConfigure', (n, v) => plugins.configure(n, v));
+  on('vendorServer', then((ai, verb, x) => verb === 'add' ? plugins.addServer(ai, x) : plugins.server(ai, verb, x)));
+  on('skillFrom', async link => { const to = path.join(dir, 'skills'); if (link) return skills.fromGitHub(link, to); const f = (await dialog.showOpenDialog(win, { title: 'Choose the folder that holds SKILL.md', properties: ['openDirectory'] })).filePaths[0]; return f && skills.fromFolder(f, to); });
   on('pickFiles', async () => (await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'] })).filePaths);
   on('pickFolder', async () => (await dialog.showOpenDialog(win, { title: 'Choose a folder you trust. AIs can read it, and may run setup files inside it.', properties: ['openDirectory', 'createDirectory'] })).filePaths[0]);
   on('openFolder', id => { const f = engine.folder(id); if (f && fs.statSync(f).isDirectory()) shell.openPath(f); });

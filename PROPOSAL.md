@@ -86,7 +86,11 @@ Plait does not copy `/research` and similar commands. Each AI already has them, 
 |---|---|
 | `@chatgpt question` or `/ask chatgpt question` | Asks another AI on the side, without handing the work over |
 | `/compare question` | Every connected AI answers separately, then the current one weighs the answers |
-| `/review` | Another AI checks the last answer |
+| `/review` | Up to two other AIs look for mistakes, then the current one checks each finding |
+| `/swarm task` | One AI leads the others. Each agent owns separate files, with a small or strong model to suit its part |
+| `/council question` | Several AIs research the same question, then one shows where they agree |
+
+How the skills are built follows published findings: [clear briefs and effort that fits the task](https://www.anthropic.com/engineering/multi-agent-research-system), [one review pass, because more rounds add false findings](https://arxiv.org/abs/2603.16244), [separate files for each coding agent](https://arxiv.org/abs/2606.00953), [shuffled answers without names, because judges favour a position](https://arxiv.org/abs/2406.07791), and [one step at a time when teaching](https://pmc.ncbi.nlm.nih.gov/articles/PMC12179260/).
 
 ## Not built yet
 

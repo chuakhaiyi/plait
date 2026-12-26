@@ -1,13 +1,13 @@
 {
   "name": "plait",
   "productName": "Plait",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "One desktop app for your own AIs.",
   "private": true,
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/unit.test.js test/sync.test.js",
+    "test": "node --test test/unit.test.js test/sync.test.js test/where.test.js",
     "build": "node build/build.js"
   },
   "dependencies": {

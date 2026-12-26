@@ -1,9 +1,10 @@
 /* global $, esc, plait, marked, DOMPurify, I, SP, HUE, ic, LOGO, AI, lanes, cord, pop, shut, op, toast */
 const reduced = matchMedia('(prefers-reduced-motion:reduce)'), dark = matchMedia('(prefers-color-scheme:dark)');
-let S, works, R = { v: 'home' }, pick = {}, files = [], fresh = false, tab = 'claude', filter = '', from = '', many = 60, cost = { key: '', n: 0, count: 0 };
+let S, works, R = { v: 'home' }, pick = {}, files = [], fresh = false, from = '', many = 60, cost = { key: '', n: 0, count: 0 };
 
 /* ---------- facts ---------- */
 let sorted, bags; const stale = () => { sorted = bags = null; };
+const narrow = matchMedia('(max-width:560px)'); narrow.onchange = () => document.body.classList.toggle('slim', S.settings.slim || narrow.matches);
 const all = () => (sorted ||= [...works.values()].filter(w => !w.chat).sort((a, b) => (b.at || b.created) - (a.at || a.created))).slice();
 const work = () => works.get(R.id), space = id => S.settings.spaces.find(s => s.id === id), last = w => w.segs.at(-1).ai;
 const names = w => [...new Set(w.segs.map(s => AI[s.ai]))].join(', ');
@@ -82,7 +83,7 @@ function meter(a) {
 }
 function nav() {
   const st = S.settings, cur = c => c ? ' aria-current="page"' : '', un = all().filter(loose).length, out = chats().length + all().filter(w => w.web && !space(w.sp)).length, needs = new Set(S.asks.map(a => a.work));
-  document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light'; document.body.classList.toggle('slim', st.slim);
+  document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light'; document.body.classList.toggle('slim', st.slim || narrow.matches);
   $('nav').innerHTML = `<div class="brand">${LOGO}<b>Plait</b><button class="b ico" data-a="slim" aria-label="Toggle sidebar" title="Toggle sidebar">${ic('side')}</button></div>
   <button class="nl" data-a="home" title="New"${cur(R.v === 'home')}>${ic('pen')}<span>New</span></button><button class="nl" data-a="find" title="Find">${ic('find')}<span>Find</span><kbd>Ctrl K</kbd></button>
   <button class="nl" data-a="tools" title="Plugins and tools"${cur(R.v === 'tools')}>${ic('plug')}<span>Plugins and tools</span></button>
@@ -113,7 +114,7 @@ function groups(L) {
 const usageLine = m => m.tokens ? `<span title="Tokens. In includes the AI's own instructions and plugins. Cached text was already read earlier and costs less.">${k(m.tokens.in - m.tokens.cached)} in, ${k(m.tokens.out)} out${m.tokens.cached ? `, ${k(m.tokens.cached)} cached` : ''}${m.model ? ` · ${esc(m.model)}` : ''}</span>` : '';
 function message(m, ai, id) {
   if (m.r === 'you') return `<div class="msg you">${esc(m.t)}${m.files?.length ? `<small>${ic('file')}${m.files.map(esc).join(', ')}</small>` : ''}</div>`;
-  if (m.r === 'aside') return `<details class="aside ${m.ai}" ${m.live || m.by === 'you' ? 'open' : ''}><summary>${nm(m.ai)} <span class="soft">${m.part ? esc(m.part) : m.by === 'you' ? 'answered on the side' : `was asked by ${AI[m.by]}`}</span>${ic('chev', 'chev')}</summary>${m.by === 'you' ? '' : `<p class="soft q">${esc(m.q)}</p>`}<div class="msg md ${m.live ? 'wait' : ''}" id="${id}">${md(m.t)}</div>${m.error ? `<p class="soft">${esc(m.error)}</p>` : ''}<p class="tok">${usageLine(m)}</p></details>`;
+  if (m.r === 'aside') return `<details class="aside ${m.ai}" ${m.live || m.by === 'you' ? 'open' : ''}><summary>${nm(m.ai)} <span class="soft">${m.part ? esc(m.part) : m.by === 'you' ? 'answered on the side' : `was asked by ${AI[m.by]}`}</span>${ic('chev', 'chev')}</summary>${m.by === 'you' ? '' : `<p class="soft q">${esc(m.q)}</p>`}<div class="msg md ${m.live ? 'wait' : ''}" id="${id}">${md(m.t)}</div>${m.error ? `<p class="soft">${esc(m.error)}</p>` : ''}${m.wrote?.length ? `<small class="soft">${ic('file')}Changed ${m.wrote.map(p => esc(p.split(/[\\/]/).pop())).join(', ')}</small>` : ''}<p class="tok">${usageLine(m)}</p></details>`;
   return `<div class="msg md ${ai} ${m.live ? 'wait' : ''}" id="${id}">${md(m.t)}</div>${m.live ? '' : `<p class="tok">${usageLine(m)}${notes(m)}${m.cut ? '<span>Stopped early</span>' : ''}<button class="b ico" data-a="copyMsg" data-v="${id}" aria-label="Copy" title="Copy">${ic('copy')}</button></p>`}`;
 }
 const seen = new WeakMap(); // drawn text of a finished message, kept while the message lives
@@ -139,7 +140,7 @@ function thread(w) {
 }
 const notes = m => m.note ? `<span>${esc(m.note)}</span>` : '';
 function askCard(a) {
-  if (a.kind === 'team') return `<section class="hand ${a.ai}" aria-label="Permission"><h2>${AI[a.ai]} wants to start ${a.tasks.length} agents</h2><ul class="team">${a.tasks.map(t => `<li><details><summary>${nm(t.ai)}<span>${esc(t.title)}</span>${ic('chev', 'chev')}</summary><p>${esc(t.brief)}</p></details></li>`).join('')}</ul><p class="soft">Each one uses its own plan. None of them can change your files.${a.tasks.some(t => BUILT.includes(t.ai)) ? ` ${[...new Set(a.tasks.map(t => t.ai).filter(x => BUILT.includes(x)))].map(x => AI[x]).join(', ')} can read this work’s folder and search the web.` : ''}</p><div class="acts"><button class="b go" data-a="yes" data-v="${a.id}">Start</button><button class="b" data-a="no" data-v="${a.id}">Do it without them</button></div></section>`;
+  if (a.kind === 'team') return `<section class="hand ${a.ai}" aria-label="Permission"><h2>${AI[a.ai]} wants to start ${a.tasks.length} agents</h2><ul class="team">${a.tasks.map(t => `<li><details><summary>${nm(t.ai)}<span>${esc(t.title)}<small>${[t.model ? esc(t.model) : ({ light: 'Small model', heavy: 'Strong model' })[t.level] || '', t.files?.length ? `writes ${esc(t.files.join(', '))}` : 'only reads'].filter(Boolean).join(' · ')}</small></span>${ic('chev', 'chev')}</summary><p>${esc(t.brief)}</p></details></li>`).join('')}</ul><p class="soft">Each one uses its own plan. ${a.tasks.some(t => t.files?.length) ? 'They can write only the files shown, and run no commands.' : 'None of them can change your files.'}${a.tasks.some(t => BUILT.includes(t.ai)) ? ` ${[...new Set(a.tasks.map(t => t.ai).filter(x => BUILT.includes(x)))].map(x => AI[x]).join(', ')} can read this work’s folder and search the web.` : ''}</p><div class="acts"><button class="b go" data-a="yes" data-v="${a.id}">Start</button><button class="b" data-a="no" data-v="${a.id}">Do it without them</button></div></section>`;
   if (a.kind === 'question') return `<form class="hand ${a.ai}" data-ask="${a.id}"><h2>${AI[a.ai]} has a question</h2>${a.questions.map((q, i) => `<fieldset data-q="${esc(q.id)}"><legend>${esc(q.text)}</legend>${q.options.map(o => `<label class="op"><input type="${q.many ? 'checkbox' : 'radio'}" name="q${i}" value="${esc(o.label)}"><span>${esc(o.label)}${o.note ? `<small>${esc(o.note)}</small>` : ''}</span></label>`).join('')}<input class="fld" name="own" placeholder="Or write your own answer" aria-label="Your own answer"></fieldset>`).join('')}<div class="acts"><button class="b go">Answer</button><button type="button" class="b up" data-a="no" data-v="${a.id}">Skip</button></div></form>`;
   return `<section class="hand ${a.to || a.ai}" aria-label="Permission"><h2>${a.kind === 'relay' ? `${AI[a.ai]} wants to ask ${AI[a.to]}` : `${AI[a.ai]} wants to use: ${esc(a.name)}`}</h2>${a.detail && a.detail !== a.full ? `<p class="soft">${esc(a.detail)}</p>` : ''}<pre>${esc(a.full)}</pre>${a.kind === 'relay' ? `<p class="soft">This text goes to ${AI[a.to]} and uses that plan.</p>` : ''}<div class="acts"><button class="b go" data-a="yes" data-v="${a.id}">Allow once</button>${a.canAlways ? `<button class="b up" data-a="always" data-v="${a.id}">${a.kind === 'relay' ? `Always ask ${AI[a.to]} here` : 'Allow in this work'}</button>` : ''}<button class="b" data-a="no" data-v="${a.id}">Don't allow</button></div></section>`;
 }
@@ -185,16 +186,6 @@ function draw(enter) {
   else { m.scrollTop = low && R.v === 'work' ? 1e7 : y; if ($('ask') && keep && $('ask').value !== keep) { $('ask').value = keep; $('ask').setSelectionRange(at, at); } if (had) $('ask')?.focus({ preventScroll: true }); if (oldBrief && $('brief')) $('brief').value = oldBrief; }
   fresh = false; paint();
 }
-function toolsPage(m) {
-  const x = info(tab), q = filter.toLowerCase(), cmds = x.commands.filter(c => (c.name + ' ' + c.about).toLowerCase().includes(q));
-  const li = (L, empty) => L.length ? `<ul class="tl">${L.map(t => `<li><span class="${t.on ? tab : 'soft'}">${ic(t.on ? 'ok' : 'shut')}</span>${esc(t.name)}${t.on ? '' : ` <span class="soft">${esc(t.status || 'off')}</span>`}</li>`).join('')}</ul>` : `<p class="soft">${empty}</p>`;
-  m.innerHTML = `<div class="page"><div class="ph"><h1>Plugins and tools</h1><div class="r"><button class="b up" data-a="refresh" data-v="${tab}">Check again</button></div></div><p class="soft lead">Each AI brings its own setup. What you add in Claude Code, Codex or Antigravity works here too.</p>
-  <div class="seg3" role="group" aria-label="AI">${BUILT.map(a => `<button class="b" data-a="tab" data-v="${a}" aria-pressed="${a === tab}">${nm(a)}</button>`).join('')}</div>
-  ${x.state === 'signin' || x.state === 'missing' || x.state === 'error' ? `<p class="empty">${connectText(tab)}</p>` : ''}${x.state === 'checking' && !x.commands.length ? '<p class="empty">Checking. This takes a few seconds.</p>' : `
-  <div class="sec">Plugins</div>${li(x.plugins, 'No plugins installed.')}<div class="sec">MCP servers</div>${li([{ name: 'plait: ask another AI, search your work', on: x.state === 'ready' }, ...x.mcp], '')}
-  <div class="sec">Skills and commands <span class="soft">${cmds.length}</span></div><input class="fld" id="tf" placeholder="Filter" value="${esc(filter)}" aria-label="Filter skills and commands"><div id="cm">${cmdList(cmds)}</div>`}</div>`;
-}
-const cmdList = c => c.slice(0, 200).map(c => `<p class="cmd"><b>/${esc(c.name)}</b> <span class="soft">${esc(clip(c.about, 170))}</span></p>`).join('') + (c.length > 200 ? '<p class="soft">Filter to see the rest.</p>' : '');
 const connectText = a => { const s = info(a).state; if (!BUILT.includes(a) && s !== 'error') return s === 'signin' ? 'Needs a key. Open Settings, choose this AI and press Edit.' : ''; return s === 'missing' ? `${({ claude: 'Claude Code', chatgpt: 'Codex', gemini: 'Antigravity CLI' })[a]} is not installed on this computer. Plait uses it to reach ${AI[a]}.` : s === 'signin' ? (a === 'chatgpt' ? 'Sign in with your ChatGPT account in your browser. Plait never sees your password.' : `Open a terminal, run "${a === 'claude' ? 'claude' : 'agy login'}" and sign in. Then check again here.`) : s === 'error' ? esc(clip(info(a).error || 'Something went wrong.', 260)) : ''; };
 
 /* ---------- record ---------- */
@@ -210,7 +201,7 @@ function panel() {
 
 /* ---------- slash menu ---------- */
 const slug = s => s.toLowerCase().replace(/[^\p{L}\p{N}.]+/gu, '-').replace(/^-|-$/g, ''); // the same rule as src/lib.js
-const plaitCmds = () => [['compare', 'Every connected AI answers, then this one weighs the answers'], ['review', 'Another AI checks the last answer'], ['swarm', 'Your AIs split a big task and work at the same time'], ...S.settings.skills.map(s => [s.name, s.about]), ...order().filter(a => ['ready', 'checking'].includes(info(a).state)).map(a => ['ask ' + slug(AI[a]), `Ask ${AI[a]} on the side`])];
+const plaitCmds = () => [...allSkills().map(s => [s.name, s.about]), ...order().filter(a => ['ready', 'checking'].includes(info(a).state)).map(a => ['ask ' + slug(AI[a]), `Ask ${AI[a]} on the side`])];
 let hot = 0;
 function slash() {
   const t = $('ask'), box = $('slash'), m = t && t.value.match(/^([/@])([^\n]*)$/); if (!m || document.activeElement !== t) return box.classList.remove('open');
@@ -258,9 +249,9 @@ const change = (id, x) => plait.edit(id, x).then(n => { if (n !== id && R.id ===
 const act = {
   home() { pick = {}; R = { v: 'home' }; draw(1); $('ask').focus(); }, find() { $('q').value = ''; hits(); $('find').showModal(); },
   space(v) { pick = {}; R = { v: 'space', id: v }; draw(1); }, work(v) { pick = {}; if ($('find').open) $('find').close(); opened(null); want = v; return plait.open(v).catch(oops); },
-  tools() { R = { v: 'tools' }; draw(1); }, tab(v) { tab = v; filter = ''; draw(); }, refresh(v) { plait.refresh(v); },
+  tools() { R = { v: 'tools' }; draw(1); }, refresh(v) { plait.refresh(v); },
   chats() { from = ''; many = 60; R = { v: 'chats' }; draw(1); }, from(v) { from = v; many = 60; draw(); }, moreChats() { many += 100; draw(); }, syncset() { act.settings(); act.jump('sync'); },
-  slim() { S.settings.slim = !S.settings.slim; saveSettings(); document.body.classList.toggle('slim', S.settings.slim); },
+  slim() { S.settings.slim = !S.settings.slim; saveSettings(); document.body.classList.toggle('slim', S.settings.slim || narrow.matches); },
   settings() { R = { v: 'settings' }; draw(1); }, toolsof(v) { tab = v; act.tools(); },
   async attach() { files.push(...await plait.pickFiles()); paint(); $('ask').focus(); }, unclip(v) { files.splice(+v, 1); paint(); },
   cmds() { const t = $('ask'); if (!t.value) t.value = '/'; t.focus(); hot = 0; slash(); paint(); },
@@ -365,8 +356,9 @@ plait.on((type, d) => {
   if (type === 'go') return act.work(d);
   if (type === 'gone') { works.delete(d); stale(); return; }
   if (type === 'info') { S.info[d.ai] = d.info; nav(); if (R.v === 'settings') part('ais'); else if (R.v === 'tools' && document.activeElement?.id !== 'tf') draw(); else paint(); return; }
+  if (type === 'servers') { S.servers = d; if (R.v === 'tools') draw(); return; }
   if (type === 'asks' || type === 'busy') { S[type] = d; if (fixed()) nav(); else draw(); return; }
   S[type] = d; stale(); nav();
 });
-plait.state().then(s => { S = s; works = new Map(s.works.map(w => [w.id, w])); Object.assign(act, setAct); $('main').addEventListener('scroll', () => { if (R.v === 'settings') spy(); }, { passive: true }); applyLook(); draw(1); $('ask').focus(); });
+plait.state().then(s => { S = s; works = new Map(s.works.map(w => [w.id, w])); Object.assign(act, setAct, toolAct); $('main').addEventListener('scroll', () => { if (R.v === 'settings') spy(); }, { passive: true }); applyLook(); draw(1); $('ask').focus(); });
 setInterval(() => { if (!$('pop').classList.contains('open')) nav(); paint(); }, 60000); // reset times pass while the window is open

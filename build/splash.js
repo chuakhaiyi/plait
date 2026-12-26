@@ -1,9 +1,9 @@
-// npx electron build/splash.js: redraws the pictures shown while the setup unpacks. Run it after changing the setup window.
+// npx electron build/splash.js [size]: redraws the pictures shown while the setup unpacks. Run it after changing the setup window.
 const { app, BrowserWindow } = require('electron'), fs = require('node:fs'), path = require('node:path');
 app.disableHardwareAcceleration(); app.on('window-all-closed', () => {});
 app.whenReady().then(async () => {
-  for (const z of [100, 125, 150, 200]) {
-    const w = 560 * z / 100, h = 420 * z / 100, win = new BrowserWindow({ width: w, height: h, useContentSize: true, frame: false, show: false, webPreferences: { offscreen: { deviceScaleFactor: 1 }, preload: path.join(__dirname, '../src/setup-preload.js') } });
+  for (const z of Number(process.argv.at(-1)) ? [Number(process.argv.at(-1))] : [100, 125, 150, 200]) {
+    const w = 560 * z / 100, h = 592 * z / 100, win = new BrowserWindow({ width: w, height: h, useContentSize: true, frame: false, show: false, webPreferences: { offscreen: { deviceScaleFactor: 1 }, preload: path.join(__dirname, '../src/setup-preload.js') } });
     require('electron').ipcMain.removeHandler('setup'); require('electron').ipcMain.handle('setup', () => ({}));
     await win.loadFile(path.join(__dirname, '../ui/setup.html'), { hash: 'splash' }); win.webContents.setZoomFactor(z / 100);
     await win.webContents.executeJavaScript(`document.querySelector('#x').remove();document.querySelector('#main').innerHTML='<h1>Getting Plait ready</h1><p>This takes a few seconds.</p>'`); await new Promise(r => setTimeout(r, 900));
@@ -13,4 +13,4 @@ app.whenReady().then(async () => {
     fs.writeFileSync(path.join(__dirname, `splash-${z}.bmp`), b); if (z === 100) fs.writeFileSync(path.join(__dirname, '../.tmp/splash.png'), img.toPNG()); win.destroy();
   }
   app.quit();
-});
+}).catch(e => { console.error(e); app.exit(1); });
