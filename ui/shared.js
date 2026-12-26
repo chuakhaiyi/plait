@@ -49,7 +49,7 @@ function pop(el,html,fn){const same=pop.anchor===el&&$('pop').classList.contains
  p.style.left=x+'px';p.style.top=y+'px';p.style.transformOrigin=`${r.left+r.width/2-x}px ${below?'top':'bottom'}`;p.classList.add('open');(p.querySelector('input')||p.querySelector('button'))?.focus({preventScroll:true,focusVisible:pop.keys})}
 function shut(focus){const p=$('pop');if(!p.classList.contains('open'))return;p.classList.remove('open');if(focus&&pop.anchor?.isConnected)pop.anchor.focus()}
 const op=(v,icon,t,sub,on)=>`<button class="op" data-p="${v}">${icon}<span>${t}${sub?`<small>${sub}</small>`:''}</span>${on?ic('ok','ok'):''}</button>`;
-function toast(t,u,name='Undo'){toast.undo=u||null;$('toast').innerHTML=`<span>${esc(t)}</span>${u?'<button class="b" data-a="undo">${name}</button>':'<span style="width:8px"></span>'}`;$('toast').classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').classList.remove('on'),u?7000:2600)}
+function toast(t,u,name='Undo'){toast.undo=u||null;$('toast').innerHTML=`<span>${esc(t)}</span>${u?`<button class="b" data-a="undo">${esc(name)}</button>`:'<span style="width:8px"></span>'}`;$('toast').classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').classList.remove('on'),u?7000:2600)}
 // Drag to reorder spaces: tracks the pointer 1:1, neighbours slide out of the way.
 document.addEventListener('pointerdown',e=>{const li=e.target.closest('#spaces li,#ais li');window.dragged=false;if(!li||e.button||e.target.closest('.edit')||li.parentElement.id==='ais'&&!e.target.closest('.grip'))return;const y0=e.clientY,ul=li.parentElement;let base=li.offsetTop,on=false;
  const mv=v=>{const d=v.clientY-y0;if(!on&&Math.abs(d)<6)return;if(!on){on=true;li.classList.add('drag')}
