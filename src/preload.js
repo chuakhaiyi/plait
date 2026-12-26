@@ -1,0 +1,7 @@
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const calls = ['state', 'open', 'find', 'send', 'stop', 'answer', 'edit', 'remove', 'restore', 'preview', 'settings', 'refresh', 'login', 'pickFiles', 'pickFolder', 'openFolder', 'showFile', 'win', 'clip', 'facts', 'importChats', 'backup', 'restoreBackup', 'wipe', 'dataFolder', 'report', 'addProvider', 'dropProvider', 'checkUpdate', 'installUpdate'];
+contextBridge.exposeInMainWorld('plait', {
+  ...Object.fromEntries(calls.map(c => [c, (...a) => ipcRenderer.invoke(c, ...a)])),
+  on: fn => { ipcRenderer.on('event', (_, type, data) => fn(type, data)); },
+  pathOf: file => webUtils.getPathForFile(file),
+});

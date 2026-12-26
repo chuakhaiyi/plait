@@ -1,0 +1,43 @@
+# Plait
+
+One Windows app for your own AIs: Claude, ChatGPT, Gemini, local models and any service that uses the OpenAI chat format. It keeps your work in spaces, shows which AI did what, and lets another AI carry on when one runs out. Design notes and sources are in [PROPOSAL.md](PROPOSAL.md).
+
+## Install
+
+Download `Plait-Setup-<version>.exe` from this repository's Releases page and open it. It installs for your Windows account only and needs no administrator rights.
+
+The file is not signed, so Windows SmartScreen may warn about it. Smart App Control, if it is on, blocks it.
+
+Claude, ChatGPT and Gemini each need their own program, signed in by you: Claude Code (`claude`), Codex (`codex`) and Antigravity CLI (`agy`). An AI that is missing or signed out is marked in the sidebar. You can add others in Settings, under Your AIs.
+
+## Updates
+
+Plait looks for a new release when it opens and installs it when you close it. You can turn this off or check yourself in Settings, under About. The releases are private, so this needs [GitHub CLI](https://cli.github.com), signed in to an account that can see this repository. Plait checks each download against the fingerprint GitHub gives for it.
+
+## Skills
+
+Type `/` in a message.
+
+- `/swarm`: one AI splits a big task and leads the others. You approve the team first.
+- `/compare` and `/review`: other AIs answer the same question, or check the last answer.
+- `@name question`: asks one other AI on the side.
+- `/council`, `/explain`, `/quiz`, and your own: edit them in Settings, under Skills.
+
+## Where things are
+
+- Conversations and settings: `%APPDATA%/Plait/plait.db`
+- Keys for added AIs: `%APPDATA%/Plait/keys.json`, encrypted by Windows for your account and never part of a backup
+- Files the AIs work on: `Documents/Plait/<space name>`, or a folder you choose
+
+## What the AIs may do
+
+They ask before they change a file or run a command. In Settings, under Permissions, you can allow file changes inside a space's folder. Files and folders whose name starts with a dot always ask, because they can hold settings that run programs. An AI that is asked by another one cannot change files.
+
+Settings files inside a folder are not loaded, for the same reason. Your own Claude Code, Codex and Antigravity settings are.
+
+## Develop
+
+- `npm install`, then `npm start`
+- `npm test` runs the logic tests. They use no AI plan.
+- `npm run build` makes `dist/Plait-Setup-<version>.exe`.
+- To release: raise the version in `package.json`, build, then `gh release create v<version> dist/Plait-Setup-<version>.exe`.

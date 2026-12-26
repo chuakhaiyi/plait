@@ -1,0 +1,22 @@
+{
+  "name": "plait",
+  "productName": "Plait",
+  "version": "1.0.1",
+  "description": "One desktop app for your own AIs.",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/unit.test.js test/sync.test.js",
+    "build": "node build/build.js"
+  },
+  "dependencies": {
+    "dompurify": "^3.5.2",
+    "marked": "^18.4.4"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "repo": "chuakhaiyi/plait"
+}

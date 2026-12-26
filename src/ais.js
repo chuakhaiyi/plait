@@ -1,0 +1,352 @@
+// The three AIs. Each one is the vendor's own program, unmodified, signed in by the user.
+// Plait never sees or stores a password or login token.
+const { spawn, execFile } = require('node:child_process');
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+
+const home = os.homedir();
+function find(name) {
+  const dirs = [...(process.env.PATH || '').split(path.delimiter), path.join(home, '.local', 'bin'),
+    path.join(process.env.LOCALAPPDATA || '', 'agy', 'bin'), path.join(process.env.APPDATA || '', 'npm'), path.join(process.env.ProgramFiles || '', 'GitHub CLI')].filter(path.isAbsolute);
+  for (const d of dirs) {
+    const exe = path.join(d, name + (process.platform === 'win32' ? '.exe' : ''));
+    if (fs.existsSync(exe)) return [exe];
+    const js = path.join(d, 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
+    if (name === 'codex' && fs.existsSync(js)) return ['node', js];
+  }
+  return null;
+}
+const PROGRAM = { claude: 'claude', chatgpt: 'codex', gemini: 'agy' };
+
+const live = new Set();
+function open(ai, args, opts = {}) {
+  const cmd = find(PROGRAM[ai]);
+  if (!cmd) throw Object.assign(new Error(`${PROGRAM[ai]} is not installed on this computer.`), { missing: true });
+  const env = { ...(opts.env || process.env) }; for (const k in env) if (/^(CLAUDECODE|CLAUDE_CODE_(ENTRYPOINT|SSE_PORT|SESSION\w*))$/.test(k)) delete env[k]; // Plait may itself be started from Claude Code
+  const child = spawn(cmd[0], [...cmd.slice(1), ...args], { windowsHide: true, ...opts, env });
+  live.add(child);
+  child.errors = '';
+  child.stderr.setEncoding('utf8').on('data', d => { child.errors = (child.errors + d).slice(-2000); });
+  child.stdin.on('error', () => {}); // the program may exit while we are still writing
+  child.on('close', () => live.delete(child));
+  return child;
+}
+// The programs start helpers of their own, so end the whole tree.
+function kill(child) {
+  if (child.exitCode !== null || !child.pid) return;
+  if (process.platform === 'win32') execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
+  else child.kill();
+}
+const killAll = () => live.forEach(kill);
+
+function eachLine(child, fn) {
+  let buf = '';
+  child.stdout.setEncoding('utf8').on('data', d => {
+    buf += d;
+    for (let i; (i = buf.indexOf('\n')) >= 0;) {
+      const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!l) continue;
+      let j; try { j = JSON.parse(l); } catch { continue; } // programs print stray notices
+      fn(j);
+    }
+  });
+}
+function rpc(child, { request = async () => { throw new Error('Not supported'); }, note = () => {} } = {}) {
+  let id = 0; const wait = new Map(), send = o => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n');
+  const fail = e => { for (const w of wait.values()) w.reject(e); wait.clear(); };
+  child.on('error', fail).on('close', () => fail(new Error(child.errors.trim().split('\n').at(-1) || 'The program closed unexpectedly.')));
+  eachLine(child, async j => {
+    if (j.method && j.id !== undefined) {
+      try { send({ id: j.id, result: await request(j.method, j.params) }); } catch (e) { send({ id: j.id, error: { code: -32601, message: e.message } }); }
+    } else if (j.method) note(j.method, j.params || {});
+    else if (wait.has(j.id)) {
+      const w = wait.get(j.id); wait.delete(j.id);
+      j.error ? w.reject(Object.assign(new Error(j.error.message), { data: j.error.data, code: j.error.code })) : w.resolve(j.result);
+    }
+  });
+  return { call: (method, params) => new Promise((resolve, reject) => { wait.set(++id, { resolve, reject }); send({ id, method, params }); }), tell: (method, params) => send({ method, params }) };
+}
+const text = (ai, args) => new Promise(done => {
+  const cmd = find(PROGRAM[ai]);
+  if (!cmd) return done('');
+  execFile(cmd[0], [...cmd.slice(1), ...args], { windowsHide: true, timeout: 45000, maxBuffer: 2e7 }, (e, out) => done(out || '')).stdin?.end();
+});
+const json = async (ai, args) => { try { return JSON.parse(await text(ai, args)); } catch { return null; } };
+const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]);
+
+/* One open program for one conversation. It stays open between turns, which is what makes the next answer fast.
+   connect(ai, o) gives { turn(text, on), close(), dead }.
+   o: { cwd, session, fork, model, effort, hub, consult, light, system, edits }. on: { text, tool, ask, session, usage }.
+   A turn resolves to { ok, error, limit, refused, tokens, model }. light: without the user's plugins, MCP servers and skills. */
+const connect = (ai, o) => ({ claude, chatgpt, gemini })[ai](o);
+// The plan does not include this model. Another one may work.
+const refusal = e => /model/i.test(e) && /not (supported|available|exist|found|included|allowed)|(no|not have|without) access|does not include/i.test(e);
+
+/* ---------- Claude ---------- */
+const claudeWindows = r => r && [['five_hour', '5 hours'], ['seven_day', 'Week'], ['seven_day_opus', 'Opus week'], ['seven_day_sonnet', 'Sonnet week']]
+  .filter(([k]) => r[k]).map(([k, name]) => ({ name, left: Math.max(0, Math.round(100 - r[k].utilization)), resets: Date.parse(r[k].resets_at) || null }));
+function claudeControl(child) {
+  let n = 0; const wait = new Map();
+  child.on('close', () => wait.forEach(r => r(null)));
+  return {
+    ask: (subtype, extra) => new Promise(r => { const id = 'p' + ++n; wait.set(id, r); child.stdin.write(JSON.stringify({ type: 'control_request', request_id: id, request: { subtype, ...extra } }) + '\n'); }),
+    got: j => { const r = wait.get(j.response?.request_id); if (r) { wait.delete(j.response.request_id); r(j.response.response || null); } },
+  };
+}
+const CLAUDE_IO = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
+function toolLine(name, i = {}) {
+  const p = i.file_path || i.notebook_path;
+  const detail = p ? path.basename(p) : i.command || i.query || i.pattern || i.url || i.skill || i.description || '';
+  return { name: name.replace(/^mcp__(.+?)__/, '$1: ').replace(/_/g, ' '), detail: String(detail).slice(0, 300), path: /^(Write|Edit|NotebookEdit)$/.test(name) ? p : undefined };
+}
+const CLAUDE_TOOLS = 'Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,AskUserQuestion';
+function claude(o) {
+  const args = [...CLAUDE_IO, '--include-partial-messages', '--permission-prompt-tool', 'stdio', '--permission-mode', 'default'], allow = o.light || o.consult ? ['WebSearch'] : [];
+  if (o.model) args.push('--model', o.model);
+  if (o.effort) args.push('--effort', o.effort);
+  if (o.session) args.push('--resume', o.session, ...(o.fork ? ['--fork-session'] : []));
+  // Without --strict-mcp-config a shorter tool list costs more, because every MCP tool is then loaded in full.
+  if (o.light) args.push('--setting-sources', '', '--strict-mcp-config', '--tools', o.consult === 'agent' ? 'Read,Glob,Grep,WebSearch,WebFetch' : o.consult ? 'WebSearch,WebFetch' : CLAUDE_TOOLS, '--disable-slash-commands', '--system-prompt', o.system);
+  // Settings inside a folder can start programs without asking, so only the user's own are loaded.
+  else args.push('--setting-sources', 'user', ...(o.system ? ['--append-system-prompt', o.system] : []), ...(o.consult ? ['--strict-mcp-config'] : []));
+  if (o.hub) { args.push('--mcp-config', JSON.stringify({ mcpServers: { plait: { type: 'http', url: o.hub.url, headers: { Authorization: 'Bearer ${PLAIT_TOKEN}' } } } })); allow.push('mcp__plait'); }
+  if (o.consult) { args.push('--no-session-persistence', '--disallowedTools=Write,Edit,NotebookEdit,Bash,PowerShell'); allow.push('WebFetch'); }
+  if (allow.length) args.push('--allowedTools=' + allow.join(','));
+  const child = open('claude', args, { cwd: o.cwd, env: { ...process.env, PLAIT_TOKEN: o.hub?.token || '' } }), ctl = claudeControl(child);
+  let cur = null; const conn = { dead: false };
+  const end = r => { const c = cur; cur = null; c?.resolve(r); };
+  child.on('error', e => { conn.dead = true; end({ ok: false, error: e.message }); });
+  child.on('close', () => { conn.dead = true; end({ ok: false, limit: cur?.limit, refused: refusal(child.errors), error: child.errors.trim() || 'Claude closed before it finished.' }); });
+  eachLine(child, async j => {
+    if (j.type === 'control_response') return ctl.got(j);
+    if (!cur) return; const { on } = cur;
+    if (j.type === 'system' && j.subtype === 'init') { cur.model = j.model; if (!o.consult) on.session?.(j.session_id); return; }
+    if (j.type === 'control_request' && j.request.subtype === 'can_use_tool') {
+      const q = j.request, isQ = q.tool_name === 'AskUserQuestion';
+      const a = o.consult ? { ok: false } : await on.ask(isQ
+        ? { kind: 'question', questions: (q.input.questions || []).map(x => ({ id: x.question, text: x.question, many: !!x.multiSelect, options: (x.options || []).map(p => ({ label: p.label, note: p.description })) })) }
+        : { kind: 'tool', ...toolLine(q.tool_name, q.input), full: q.input.command || q.input.plan || JSON.stringify(q.input, null, 2) });
+      const response = a.ok ? { behavior: 'allow', updatedInput: isQ ? { ...q.input, answers: Object.fromEntries(Object.entries(a.answers).map(([k, v]) => [k, v.join(', ')])) } : q.input }
+        : { behavior: 'deny', message: 'The user said no.' };
+      child.stdin.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: j.request_id, response } }) + '\n');
+      return;
+    }
+    if (j.type === 'rate_limit_event') { if (j.rate_limit_info.status === 'rejected') cur.limit = { resets: j.rate_limit_info.resetsAt * 1000 || null }; return; }
+    if (j.parent_tool_use_id) return; // helpers' inner chatter
+    if (j.type === 'stream_event' && j.event.type === 'content_block_delta' && j.event.delta.type === 'text_delta') {
+      cur.held += j.event.delta.text;
+      if (!cur.wrote && cur.held.length < 12) return; // an error is also streamed as text, so wait for the first words
+      cur.wrote = true; on.text(cur.held); cur.held = '';
+    }
+    if (j.type === 'assistant' && !j.isApiErrorMessage && !j.error) for (const c of j.message.content) if (c.type === 'tool_use' && c.name !== 'ToolSearch') on.tool?.(toolLine(c.name, c.input));
+    if (j.type === 'result') {
+      const u = j.usage || {}, cached = u.cache_read_input_tokens || 0, error = j.is_error ? j.result || j.errors?.join('\n') || 'Claude stopped with an error.' : '';
+      if (!j.is_error) { if (cur.held) { cur.wrote = true; on.text(cur.held); } else if (!cur.wrote && j.result) on.text(j.result); } // built-in commands answer without streaming
+      end({ ok: !j.is_error, limit: j.is_error ? cur.limit : null, model: cur.model, error, refused: refusal(error),
+        tokens: { in: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + cached, cached, out: u.output_tokens || 0 } });
+      const use = await within(ctl.ask('get_usage'), 20000); if (use?.rate_limits) on.usage?.(claudeWindows(use.rate_limits));
+    }
+  });
+  conn.turn = (text, on) => new Promise(resolve => {
+    cur = { on, resolve, limit: null, model: '', wrote: false, held: '' };
+    child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: text } }) + '\n');
+  });
+  conn.close = () => { conn.dead = true; end({ ok: false, error: 'Stopped.' }); kill(child); };
+  return conn;
+}
+async function claudeInfo(cwd) {
+  const child = open('claude', [...CLAUDE_IO, '--setting-sources', 'user'], { cwd }), ctl = claudeControl(child);
+  eachLine(child, j => j.type === 'control_response' && ctl.got(j));
+  try {
+    const init = await within(ctl.ask('initialize'), 45000);
+    if (!init) throw new Error(child.errors.trim() || 'Claude Code did not answer.');
+    const [use, mcp, plugins] = await Promise.all([within(ctl.ask('get_usage'), 25000), within(ctl.ask('mcp_status'), 15000), json('claude', ['plugin', 'list', '--json'])]);
+    return { state: init.account && (init.account.email || init.account.subscriptionType || init.account.apiKeySource) ? 'ready' : 'signin', windows: claudeWindows(use?.rate_limits) || [],
+      commands: (init.commands || []).map(c => ({ name: c.name, about: c.description })), models: (init.models || []).map(m => ({ id: m.value === 'default' ? '' : m.value, name: m.displayName })),
+      mcp: (mcp?.mcpServers || []).map(s => ({ name: s.name, on: s.status === 'connected', status: s.status })), plugins: (plugins || []).map(p => ({ name: (p.id || p.name || '').split('@')[0], on: p.enabled !== false })) };
+  } finally { kill(child); }
+}
+
+/* ---------- ChatGPT, through Codex ---------- */
+const codexWindows = r => ['primary', 'secondary'].map(k => r?.rateLimits?.[k]).filter(Boolean).map(w => ({
+  name: w.windowDurationMins > 11000 ? `${Math.round(w.windowDurationMins / 1440)} days` : w.windowDurationMins >= 10000 ? 'Week' : w.windowDurationMins ? `${Math.round(w.windowDurationMins / 60)} hours` : 'Limit', left: Math.max(0, 100 - w.usedPercent), resets: w.resetsAt ? w.resetsAt * 1000 : null }));
+async function codexOpen(handlers, env = {}) {
+  const child = open('chatgpt', ['app-server'], { env: { ...process.env, ...env } }), c = rpc(child, handlers);
+  await c.call('initialize', { clientInfo: { name: 'plait', title: 'Plait', version: '0.1.0' } });
+  c.tell('initialized');
+  return { child, ...c, close: () => kill(child) };
+}
+// What a plain conversation does not need. Each one adds instructions to every message.
+const CODEX_OFF = ['apps', 'plugins', 'remote_plugin', 'hooks', 'browser_use', 'browser_use_external', 'browser_use_full_cdp_access', 'in_app_browser', 'computer_use', 'image_generation', 'multi_agent', 'goals', 'tool_suggest', 'skill_search', 'skill_mcp_dependency_install', 'sleep_tool', 'workspace_dependencies', 'code_mode_host'];
+const codexLight = servers => ({ mcp_servers: Object.fromEntries(servers.map(n => [n, { enabled: false }])), features: Object.fromEntries(CODEX_OFF.map(f => [f, false])), agents: { enabled: false }, project_doc_max_bytes: 0,
+  include_permissions_instructions: false, include_collaboration_mode_instructions: false, skills: { include_instructions: false, bundled: { enabled: false } } });
+function chatgpt(o) {
+  let c, cur = null, thread, model = ''; const conn = { dead: false };
+  const end = r => { const x = cur; cur = null; x?.resolve({ tokens: x.tokens, model, ...r }); };
+  const request = async (method, p) => {
+    if (o.consult || !cur) { if (method === 'mcpServer/elicitation/request') return { action: 'decline' }; if (method === 'item/permissions/requestApproval') return { permissions: {} }; return { decision: 'decline' }; }
+    const { on } = cur;
+    if (method === 'item/commandExecution/requestApproval') return { decision: (await on.ask({ kind: 'tool', name: 'Run a command', detail: p.command || p.reason || '', full: [p.reason, p.command, p.cwd && `Folder: ${p.cwd}`, p.networkApprovalContext && `Network: ${JSON.stringify(p.networkApprovalContext)}`].filter(Boolean).join('\n\n') })).ok ? 'accept' : 'decline' };
+    if (method === 'item/fileChange/requestApproval') { const files = cur.files.get(p.itemId) || []; return { decision: (await on.ask({ kind: 'tool', name: 'Change files', detail: files.map(f => path.basename(f.path)).join(', ') || p.grantRoot || p.reason || '', paths: files.map(f => f.path), full: [p.reason, p.grantRoot && `Folder: ${p.grantRoot}`, ...files.map(f => `${f.path}\n${f.diff || ''}`)].filter(Boolean).join('\n\n') || 'Changes to files in this folder.' })).ok ? 'accept' : 'decline' }; }
+    if (method === 'item/permissions/requestApproval') return { permissions: (await on.ask({ kind: 'tool', name: 'Get more access', detail: p.reason || '', full: JSON.stringify(p.permissions, null, 2) })).ok ? p.permissions : {} };
+    if (method === 'item/tool/requestUserInput') {
+      const a = await on.ask({ kind: 'question', questions: p.questions.map(q => ({ id: q.id, text: q.question, many: false, options: (q.options || []).map(x => ({ label: x.label, note: x.description })) })) });
+      return { answers: a.ok ? Object.fromEntries(Object.entries(a.answers).map(([k, v]) => [k, { answers: v }])) : {} };
+    }
+    if (method === 'mcpServer/elicitation/request') {
+      if (p.serverName === 'plait') return { action: 'accept', content: {} }; // Plait asks for itself, see engine.js
+      if (p.mode === 'url' || p.requestedSchema?.required?.length) return { action: 'decline' };
+      return (await on.ask({ kind: 'tool', name: p.serverName || 'Plugin', detail: p.message, full: p.message })).ok ? { action: 'accept', content: {} } : { action: 'decline' };
+    }
+    throw new Error('Plait does not support this request.');
+  };
+  const note = (method, p) => {
+    if (!cur) return; const { on } = cur;
+    if (method === 'item/agentMessage/delta') { if (cur.last && cur.last !== p.itemId) on.text('\n\n'); cur.last = p.itemId; cur.streamed.add(p.itemId); on.text(p.delta); }
+    if (method === 'item/completed' && p.item.type === 'agentMessage' && !cur.streamed.has(p.item.id)) on.text(p.item.text);
+    if (method === 'item/started') {
+      const i = p.item;
+      if (i.type === 'commandExecution') on.tool?.({ name: 'Command', detail: i.command.slice(0, 300) });
+      if (i.type === 'fileChange') { cur.files.set(i.id, i.changes); i.changes.forEach(c => on.tool?.({ name: 'Edit', detail: path.basename(c.path), path: c.path })); }
+      if (i.type === 'mcpToolCall') on.tool?.({ name: `${i.server}: ${i.tool.replace(/_/g, ' ')}`, detail: '' });
+      if (i.type === 'webSearch') on.tool?.({ name: 'Web search', detail: i.query });
+    }
+    if (method === 'thread/tokenUsage/updated') { const u = p.tokenUsage.last; cur.tokens.in += u.inputTokens; cur.tokens.cached += u.cachedInputTokens; cur.tokens.out += u.outputTokens; }
+    if (method === 'turn/completed') finish(p.turn, on);
+  };
+  const limits = async on => { try { const w = codexWindows(await within(c.call('account/rateLimits/read'), 5000)); on.usage?.(w); return w; } catch { return []; } }; // usage is a nicety, the answer is not
+  async function finish(turn, on) {
+    const e = turn.error, ok = turn.status === 'completed', out = e?.codexErrorInfo === 'usageLimitExceeded', windows = out ? await limits(on) : [];
+    end({ ok, error: e?.message || (ok ? '' : 'ChatGPT was interrupted.'), refused: refusal(e?.message || ''), limit: out ? { resets: windows.find(w => !w.left)?.resets || null } : null });
+    if (!out) limits(on);
+  }
+  const ready = (async () => {
+    c = await codexOpen({ request, note }, { PLAIT_TOKEN: o.hub?.token || '' });
+    if (conn.dead) { c.close(); throw new Error('Stopped.'); }
+    c.child.on('close', () => { conn.dead = true; end({ ok: false, error: c.child.errors.trim() || 'Codex closed before it finished.' }); });
+    const config = o.light ? codexLight(Object.keys((await c.call('config/read', { includeLayers: false })).config?.mcp_servers || {})) : {};
+    config.projects = { [o.cwd]: { trust_level: 'untrusted' } }; // or Codex trusts the folder and starts the programs its settings name
+    if (o.effort) config.model_reasoning_effort = o.effort;
+    if (o.hub) (config.mcp_servers ||= {}).plait = { url: o.hub.url, bearer_token_env_var: 'PLAIT_TOKEN', tool_timeout_sec: 900 };
+    const ask = o.consult || o.edits !== 'allow';
+    const rules = `Commands run in a sandbox that ${ask ? 'can only read' : 'can write only inside the working folder'}. If one needs more, run it with sandbox_permissions "require_escalated" and a short question in justification: the user then allows or refuses it.`;
+    const p = { cwd: o.cwd, sandbox: ask ? 'read-only' : 'workspace-write', approvalPolicy: o.consult ? 'never' : 'on-request', ...(o.model && { model: o.model }), config,
+      ...(o.light ? { baseInstructions: o.system, ...(!o.consult && { developerInstructions: rules }) } : o.system && { developerInstructions: o.system }) };
+    const t = await (o.session ? c.call(o.fork ? 'thread/fork' : 'thread/resume', { threadId: o.session, ...p }) : c.call('thread/start', { ...p, ephemeral: !!o.consult }));
+    model = t.model; thread = t.thread.id;
+  })();
+  ready.catch(() => {});
+  conn.turn = (text, on) => new Promise(resolve => {
+    cur = { on, resolve, tokens: { in: 0, cached: 0, out: 0 }, streamed: new Set(), files: new Map() };
+    (async () => {
+      await ready; if (!o.consult) on.session?.(thread);
+      const input = [{ type: 'text', text }], name = text.match(/^\/(\S+)/)?.[1];
+      if (name) { const s = (await c.call('skills/list', { cwds: [o.cwd] })).data.flatMap(d => d.skills).find(s => s.name === name); if (s) input.unshift({ type: 'skill', name: s.name, path: s.path }); }
+      await c.call('turn/start', { threadId: thread, input });
+    })().catch(e => { end({ ok: false, error: e.message, refused: refusal(e.message) }); conn.close(); });
+  });
+  conn.close = () => { conn.dead = true; end({ ok: false, error: 'Stopped.' }); c?.close(); };
+  return conn;
+}
+async function codexInfo(cwd) {
+  const c = await codexOpen();
+  try {
+    const safe = (m, p) => c.call(m, p).catch(() => null);
+    const [acc, limits, skills, mcp, plugins, models] = await within(Promise.all([safe('account/read', {}), safe('account/rateLimits/read'), safe('skills/list', { cwds: [cwd] }), safe('mcpServerStatus/list', {}), safe('plugin/installed', {}), safe('model/list', {})]), 60000) || [];
+    return { state: acc?.account ? 'ready' : 'signin', windows: codexWindows(limits),
+      commands: (skills?.data || []).flatMap(d => d.skills).filter(s => s.enabled).map(s => ({ name: s.name, about: s.shortDescription || s.description })), models: [{ id: '', name: 'Default' }, ...(models?.data || []).map(m => ({ id: m.id, name: m.displayName }))],
+      mcp: (mcp?.data || []).map(s => ({ name: s.name, on: !s.toolsError, status: s.toolsError ? 'error' : 'connected' })), plugins: (plugins?.marketplaces || []).flatMap(m => m.plugins).filter(p => p.installed).map(p => ({ name: p.name, on: p.enabled })) };
+  } finally { kill(c.child); }
+}
+// OpenAI's own browser sign-in. The program keeps the login, Plait only opens the page.
+async function codexLogin(openUrl) {
+  let ended; const result = new Promise(r => { ended = r; });
+  const c = await codexOpen({ note: (m, p) => m === 'account/login/completed' && ended(p) });
+  try {
+    const r = await c.call('account/login/start', { type: 'chatgpt' });
+    if (!/^https:\/\/([\w-]+\.)*openai\.com\//.test(r.authUrl || '')) throw new Error('Codex gave an unexpected sign-in address.');
+    openUrl(r.authUrl);
+    const p = await within(result, 300000);
+    if (!p?.success) throw new Error(p?.error || 'Sign-in was not finished in five minutes.');
+  } finally { kill(c.child); }
+}
+
+/* ---------- Gemini, through Antigravity ---------- */
+const agyWindows = u => (u?.command?.data?.groups || []).filter(g => /gemini/i.test(g.name)).flatMap(g => g.buckets)
+  .map(b => ({ name: b.window === '5h' ? '5 hours' : 'Week', left: Math.round(b.remaining_fraction * 100), resets: Date.parse(b.reset_time) || null }));
+const agyUsage = async () => agyWindows(await json('gemini', ['usage', '--json']));
+async function agyOpen(cwd, handlers, dir) {
+  const child = open('gemini', ['acp', ...(dir ? ['--gemini-dir', dir] : [])], { cwd }), c = rpc(child, handlers);
+  await c.call('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'plait', version: '0.1.0' } });
+  return { child, ...c, close: () => kill(child) };
+}
+const geminiOnly = s => (s.models?.availableModels || []).filter(m => /^gemini/.test(m.modelId));
+let agyAsked = 0;
+// light is a folder of Plait's own here: Antigravity reads plugins and rules from the folder it is given, and has no switch for them.
+function gemini(o) {
+  let c, cur = null, session, model = ''; const conn = { dead: false };
+  const end = r => { const x = cur; cur = null; x?.resolve({ model, ...r }); };
+  const request = async (method, p) => {
+    if (method !== 'session/request_permission') throw new Error('Plait does not support this request.');
+    const t = p.toolCall || {}, pick = k => p.options.find(x => x.kind === k), file = t.kind === 'edit' ? t.locations?.[0]?.path : undefined;
+    // Plait asks for its own tools itself, see engine.js. The whole call must look right, so that no other tool can pass by naming Plait in its input.
+    const raw = t.rawInput || {}, plait = o.hub && t.name === 'call_mcp_tool' && raw.ServerName === 'plait' && /^(ask_ai|run_agents|search_work|read_work)$/.test(raw.ToolName) && Object.keys(raw).every(k => ['ServerName', 'ToolName', 'Arguments'].includes(k));
+    const ok = plait || (o.consult || !cur ? ['search', 'fetch'].includes(t.kind) || (o.consult === 'agent' && t.kind === 'read' && t.locations?.length && t.locations.every(l => !path.relative(o.cwd, path.resolve(o.cwd, l.path)).startsWith('..') && !path.isAbsolute(path.relative(o.cwd, path.resolve(o.cwd, l.path))))) : (await cur.on.ask({ kind: 'tool', name: (t.name || t.kind || 'Tool').replace(/_/g, ' '), detail: t.title || '', path: file, full: t.rawInput ? JSON.stringify(t.rawInput, null, 2) : t.title || '' })).ok);
+    const choice = pick(ok ? 'allow_once' : 'reject_once');
+    return { outcome: choice ? { outcome: 'selected', optionId: choice.optionId } : { outcome: 'cancelled' } };
+  };
+  const note = (method, p) => {
+    const u = p.update; if (method !== 'session/update' || !u || !cur?.asked) return;
+    if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') cur.on.text(u.content.text);
+    if (u.sessionUpdate === 'tool_call') cur.on.tool?.({ name: (u.name || u.kind || 'Tool').replace(/_/g, ' '), detail: (u.title || '').slice(0, 300), path: u.kind === 'edit' ? u.locations?.[0]?.path : undefined });
+  };
+  const ready = (async () => {
+    if (o.light) fs.mkdirSync(o.light, { recursive: true });
+    c = await agyOpen(o.cwd, { request, note }, o.light);
+    if (conn.dead) { c.close(); throw new Error('Stopped.'); }
+    c.child.on('close', () => { conn.dead = true; end({ ok: false, error: c.child.errors.trim() || 'Gemini closed before it finished.' }); });
+    const setup = { cwd: o.cwd, mcpServers: o.hub ? [{ type: 'http', name: 'plait', url: o.hub.url, headers: [{ name: 'Authorization', value: `Bearer ${o.hub.token}` }] }] : [], ...(o.system && { _meta: { antigravity: { systemPrompt: { append: o.system } } } }) };
+    const s = o.session ? { sessionId: o.session, ...(await c.call('session/resume', { sessionId: o.session, ...setup })) } : await c.call('session/new', setup);
+    const own = geminiOnly(s), current = s.models?.currentModelId;
+    // Antigravity can also serve other companies' models. Here "Gemini" must mean Gemini.
+    const want = o.model || (own.length && !own.some(m => m.modelId === current) ? own[0].modelId : '');
+    if (want) await c.call('session/set_model', { sessionId: s.sessionId, modelId: want });
+    session = s.sessionId; model = want || current || '';
+  })();
+  ready.catch(() => {});
+  conn.turn = (text, on) => new Promise(resolve => {
+    cur = { on, resolve };
+    (async () => {
+      await ready; if (!o.consult) on.session?.(session);
+      if (!cur) return; cur.asked = true;
+      const r = await c.call('session/prompt', { sessionId: session, prompt: [{ type: 'text', text }] }), u = r.usage || {}, ok = r.stopReason === 'end_turn';
+      end({ ok, error: ok ? '' : `Gemini stopped: ${r.stopReason}`, tokens: { in: (u.inputTokens || 0) + (u.cachedReadTokens || 0), cached: u.cachedReadTokens || 0, out: u.outputTokens || 0 } });
+      if (Date.now() - agyAsked > 300000) { agyAsked = Date.now(); on.usage?.(await agyUsage()); } // asking starts another program
+    })().catch(async e => {
+      // Antigravity reports a used-up quota as plain text, so the usage figures decide.
+      let limit = null;
+      if (/quota|limit|exhaust|429/i.test(e.message)) { const w = await agyUsage(); on.usage?.(w); const out = w.find(x => x.left <= 0); if (out) limit = { resets: out.resets }; }
+      end({ ok: false, error: e.message, limit, refused: !limit && refusal(e.message) }); conn.close();
+    });
+  });
+  conn.close = () => { conn.dead = true; end({ ok: false, error: 'Stopped.' }); c?.close(); };
+  return conn;
+}
+async function agyInfo(cwd) {
+  let commands = [];
+  const c = await agyOpen(cwd, { note: (m, p) => { if (p.update?.sessionUpdate === 'available_commands_update') commands = p.update.availableCommands; } });
+  try {
+    const s = await within(c.call('session/new', { cwd, mcpServers: [] }).catch(e => ({ error: e.message })), 45000) || { error: 'Antigravity did not answer.' };
+    if (s.error) return { state: /auth|login|sign/i.test(s.error) ? 'signin' : 'error', error: s.error, windows: [], commands: [], models: [], mcp: [], plugins: [] };
+    const [windows, plugins, mcp] = await Promise.all([agyUsage(), json('gemini', ['plugin', 'list', '--json']), text('gemini', ['mcp', 'list'])]);
+    return { state: 'ready', windows, commands: commands.map(x => ({ name: x.name, about: x.description })), models: [{ id: '', name: 'Default' }, ...geminiOnly(s).map(m => ({ id: m.modelId, name: m.name }))],
+      mcp: [...mcp.split('\n').slice(1).map(l => l.trim().split(/\s{2,}/)).filter(x => x.length > 2).map(x => ({ name: x[0], on: x[2] === 'enabled', status: x[2] })), ...(plugins || []).flatMap(p => (p.mcpServers || []).map(n => ({ name: n, on: p.enabled, status: `from ${p.name}` })))],
+      plugins: (plugins || []).map(p => ({ name: p.name, on: p.enabled })) };
+  } finally { kill(c.child); }
+}
+
+const INFO = { claude: claudeInfo, chatgpt: codexInfo, gemini: agyInfo };
+async function info(ai, cwd) {
+  try { return await INFO[ai](cwd); } catch (e) { return { state: e.missing ? 'missing' : 'error', error: e.message, windows: [], commands: [], models: [], mcp: [], plugins: [] }; }
+}
+
+module.exports = { find, PROGRAM, codexOpen, agyOpen, connect, refusal, info, codexLogin, killAll, claudeWindows, codexWindows, agyWindows, toolLine };

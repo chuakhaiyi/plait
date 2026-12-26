@@ -1,0 +1,92 @@
+// Plait's own installer, updater, uninstaller and problem window. main.js loads this before anything else.
+// PLAIT_SETUP_TARGET and PLAIT_SETUP_DRY are for tests: another folder, and a log file in place of the registry and shortcuts.
+const { app, BrowserWindow, ipcMain, shell, Menu } = require('electron');
+const path = require('node:path'), os = require('node:os'), { execFile, spawn } = require('node:child_process');
+const fs = require('original-fs'); // Electron's own fs treats app.asar as a folder and would unpack it while copying
+
+const has = f => process.argv.includes(f), mode = ['--setup', '--update', '--uninstall'].find(has), quiet = has('--quiet'), dry = process.env.PLAIT_SETUP_DRY;
+const target = process.env.PLAIT_SETUP_TARGET || path.join(process.env.LOCALAPPDATA || os.homedir(), 'Programs', 'Plait');
+const exe = path.join(target, 'Plait.exe'), from = path.dirname(process.execPath), KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Plait';
+const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+const log = (...a) => { if (dry) fs.appendFileSync(dry, `${Date.now()} ${a.join(' ')}\n`); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const system = f => path.join(process.env.SystemRoot, 'System32', f);
+
+function open(hash, handlers) {
+  const win = new BrowserWindow({ width: 560, height: 420, frame: false, resizable: false, maximizable: false, show: false, title: 'Plait', backgroundColor: '#181c21', icon: path.join(__dirname, '../ui/icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'setup-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  Menu.setApplicationMenu(null);
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); win.webContents.on('will-navigate', e => e.preventDefault());
+  ipcMain.handle('setup', (e, name, x) => { if (e.senderFrame === win.webContents.mainFrame && Object.hasOwn(handlers, name)) return handlers[name](x || {}); });
+  win.once('ready-to-show', () => { win.show(); log('window visible'); });
+  win.loadFile(path.join(__dirname, '../ui/setup.html'), { hash });
+  return { win, say: d => { if (!win.isDestroyed()) win.webContents.send('setup', d); } };
+}
+
+// Something stopped Plait from starting.
+function problem(title, text, dir) {
+  app.whenReady().then(() => open('problem', { state: () => ({ title, text }), folder: () => shell.openPath(dir), close: () => app.exit(1) }));
+}
+
+async function reg(...a) { if (dry) return log('DRY reg', JSON.stringify(a)); await new Promise((ok, no) => execFile(system('reg.exe'), a, { windowsHide: true }, e => e ? no(new Error('Windows did not accept the installation entry.')) : ok())); }
+const LINK = { desktop: () => path.join(app.getPath('desktop'), 'Plait.lnk'), start: () => path.join(app.getPath('appData'), 'Microsoft/Windows/Start Menu/Programs/Plait.lnk') };
+// The same lock as the app: a running Plait is told to close, and none can start while we work.
+async function alone() {
+  for (let i = 0; i < 60; i++) { if (app.requestSingleInstanceLock({ quit: true })) return; await sleep(250); }
+  throw new Error('Plait is still running. Close it and try again.');
+}
+async function retry(fn) { for (let i = 0; ; i++) try { return fn(); } catch (e) { if (i >= 40) throw e; await sleep(250); } }
+const clear = d => fs.rmSync(d, { recursive: true, force: true });
+
+async function copy(to, step) {
+  const files = fs.readdirSync(from, { recursive: true, withFileTypes: true }).filter(f => f.isFile()).map(f => path.join(f.parentPath, f.name)), size = f => fs.statSync(f).size;
+  const all = files.reduce((n, f) => n + size(f), 0); let done = 0;
+  for (const f of files) { const d = path.join(to, path.relative(from, f)); fs.mkdirSync(path.dirname(d), { recursive: true }); await fs.promises.copyFile(f, d); done += size(f); step(Math.round(done / all * 95)); }
+}
+async function install({ desktop }, step) {
+  if (same(from, target)) throw new Error('This copy of Plait is already installed.');
+  if (fs.existsSync(target) && fs.readdirSync(target).length && !fs.existsSync(path.join(target, 'resources', 'app.asar'))) throw new Error(`${target} already holds something else.`);
+  const next = target + '.new', old = target + '.old'; clear(next); clear(old);
+  try { await copy(next, step); await alone(); } catch (e) { clear(next); throw e; }
+  const had = fs.existsSync(target); if (had) await retry(() => fs.renameSync(target, old)); // fails while a file in it is in use
+  try { await retry(() => fs.renameSync(next, target)); } catch (e) { if (had) fs.renameSync(old, target); throw e; }
+  log('swapped');
+  for (const [name, type, v] of [['DisplayName', 'REG_SZ', 'Plait'], ['DisplayVersion', 'REG_SZ', app.getVersion()], ['Publisher', 'REG_SZ', 'Plait'], ['DisplayIcon', 'REG_SZ', exe], ['InstallLocation', 'REG_SZ', target],
+    ['UninstallString', 'REG_SZ', `"${exe}" --uninstall`], ['EstimatedSize', 'REG_DWORD', '320000'], ['NoModify', 'REG_DWORD', '1'], ['NoRepair', 'REG_DWORD', '1']]) await reg('add', KEY, '/v', name, '/t', type, '/d', v, '/f');
+  // An update leaves shortcuts alone, because you may have removed one on purpose.
+  if (mode === '--setup') for (const k of desktop === false ? ['start'] : ['start', 'desktop']) dry ? log('DRY link', LINK[k]()) : shell.writeShortcutLink(LINK[k](), 'create', { target: exe, cwd: target, description: 'Plait', appUserModelId: 'app.plait.desktop' });
+  app.releaseSingleInstanceLock(); step(100);
+  try { clear(old); } catch { /* the next update removes it */ }
+}
+const launch = () => { log('started app'); spawn(exe, [], { detached: true, stdio: 'ignore', cwd: target }).unref(); };
+
+async function uninstall({ data }) {
+  // Only ever removes the folder Plait installs to, so running this from another copy cannot delete that copy's folder.
+  if (!same(from, target)) throw new Error('This copy of Plait was not installed, so there is nothing to remove.');
+  await alone(); const mine = app.getPath('userData');
+  for (const k in LINK) dry ? log('DRY unlink', LINK[k]()) : fs.rmSync(LINK[k](), { force: true });
+  if (!dry) app.setLoginItemSettings({ openAtLogin: false, path: exe });
+  await reg('delete', KEY, '/f');
+  // A program cannot delete its own folder, so cmd does it once we are gone. The paths travel as variables, never as command text.
+  const env = { ...process.env, PLAIT_DEL: target, PLAIT_DEL2: data ? mine : target };
+  spawn(system('cmd.exe'), ['/d', '/v:off', '/c', 'for /l %i in (1,1,30) do @if exist "%PLAIT_DEL%" (rmdir /s /q "%PLAIT_DEL%" 2>nul & ping -n 2 127.0.0.1 >nul)', '&', 'if exist "%PLAIT_DEL2%" rmdir /s /q "%PLAIT_DEL2%"'],
+    { env, detached: true, stdio: 'ignore', windowsHide: true, cwd: process.env.SystemRoot, windowsVerbatimArguments: true }).unref();
+  log('uninstall handed over', data ? 'with data' : 'data kept');
+}
+
+function start() {
+  app.setPath('sessionData', fs.mkdtempSync(path.join(os.tmpdir(), 'plait-setup-'))); app.disableHardwareAcceleration();
+  app.on('window-all-closed', () => app.exit(0));
+  app.whenReady().then(async () => {
+    if (quiet) { try { await install({}, () => {}); app.exit(0); } catch (e) { log('FAILED', e.message); app.exit(1); } return; }
+    let busy = false, ui; const kind = mode.slice(2);
+    const go = async o => {
+      if (busy) return; busy = true; ui.say({ busy: true });
+      try { await (kind === 'uninstall' ? uninstall(o) : install(o, n => ui.say({ percent: n }))); ui.say({ done: true }); if (kind === 'update') { launch(); await sleep(700); app.exit(0); } }
+      catch (e) { log('FAILED', e.message); ui.say({ error: e.message }); } busy = false;
+    };
+    ui = open(kind, { state: () => ({ version: app.getVersion(), target, again: fs.existsSync(exe) }), go, launch: () => { launch(); app.exit(0); }, close: () => { if (!busy) app.exit(0); }, ready: () => { if (kind === 'update') go({}); } });
+  });
+}
+if (mode) start();
+module.exports = { active: !!mode, installed: same(from, target), problem };

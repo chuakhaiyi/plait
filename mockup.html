@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ledger mockup</title>
+<style>
+:root{--bg:#e9ecec;--side:#dfe4e4;--paper:#fbfcfc;--ink:#17211f;--mute:#5a6664;--line:#cfd6d5;--sel:#e3eae8;--claude:#8a3f6b;--chatgpt:#97650a;--gemini:#1c6f6b;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#121716;--side:#171d1c;--paper:#1c2322;--ink:#e6ecea;--mute:#9aa8a5;--line:#303a38;--sel:#28312f;--claude:#dc92bd;--chatgpt:#dcaa52;--gemini:#6cc4be;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:grid;grid-template-rows:auto 1fr auto;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+button,input,textarea{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer;text-align:left}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:4px}
+h1,h2,h3,p,ul{margin:0;padding:0}
+.mute{color:var(--mute)}
+header{display:flex;gap:16px;align-items:center;padding:10px 16px}
+header b{font-weight:650}
+#find{flex:1;max-width:460px;margin:0 auto;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--mute);display:flex;justify-content:space-between;gap:12px}
+.main{display:grid;grid-template-columns:190px minmax(0,1fr) 290px;min-height:0;border-top:1px solid var(--line)}
+nav{background:var(--side);padding:14px 10px;overflow:auto}
+nav button{display:flex;justify-content:space-between;width:100%;padding:6px 10px;border-radius:7px;color:var(--mute)}
+nav button[aria-current=true]{background:var(--paper);color:var(--ink);font-weight:600}
+nav h3{font-size:12px;font-weight:500;color:var(--mute);padding:16px 10px 4px}
+#center{background:var(--paper);overflow:auto;padding:24px 28px}
+aside{background:var(--paper);border-left:1px solid var(--line);padding:24px 20px;overflow:auto}
+h1{font:650 25px/1.2 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.01em;text-wrap:balance}
+h2{font-size:15px;font-weight:650}
+.bar{display:flex;flex-wrap:wrap;gap:4px;margin:14px 0 6px}
+.bar button{padding:4px 10px;border-radius:7px;color:var(--mute)}
+.bar button[aria-pressed=true]{background:var(--sel);color:var(--ink);font-weight:600}
+.bar .gap{flex:1}
+.head{margin:20px 0 4px;font-weight:600;color:var(--mute)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 130px 52px;gap:4px 16px;align-items:center;width:100%;padding:11px 12px;border-top:1px solid var(--line)}
+.row:hover,.row[aria-selected=true]{background:var(--sel)}
+.row strong{display:block;font-weight:600}
+.row small{font-size:13px;color:var(--mute)}
+.row time{text-align:right;color:var(--mute);font-size:13px}
+.rib{display:flex;gap:3px;height:16px}
+.rib i{display:flex;align-items:center;justify-content:center;background:var(--c);border-radius:3px;min-width:16px}
+.rib svg{width:8px;height:8px;fill:var(--paper)}
+.ai{display:inline-flex;align-items:center;gap:7px;font-weight:600;color:var(--c)}
+.ai svg{width:10px;height:10px;fill:var(--c);flex:none}
+.claude{--c:var(--claude)}.chatgpt{--c:var(--chatgpt)}.gemini{--c:var(--gemini)}
+.who{list-style:none;margin:14px 0}
+.who li{padding:9px 0;border-top:1px solid var(--line)}
+.btn{display:block;width:100%;text-align:center;padding:8px 12px;border:1px solid var(--line);border-radius:8px;margin-top:8px}
+.btn:hover{background:var(--sel)}
+.btn.pri{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.seg{position:relative;padding:4px 0 18px 22px;margin-top:8px;max-width:68ch}
+.seg:before{content:"";position:absolute;left:4px;top:8px;bottom:4px;width:3px;border-radius:2px;background:var(--c)}
+.seg p{margin-top:8px}
+.you{color:var(--mute)}
+.seam{border:1px solid var(--ink);border-radius:10px;padding:16px 18px;margin:6px 0 18px;max-width:72ch}
+.seam textarea{width:100%;min-height:150px;margin:10px 0 4px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);resize:vertical}
+.seam .acts{display:flex;flex-wrap:wrap;gap:8px}.seam .btn{width:auto}
+.weeks{display:grid;grid-template-columns:120px repeat(5,minmax(70px,1fr));margin-top:16px;overflow:auto}
+.weeks>*{border-top:1px solid var(--line);padding:9px 6px;min-height:46px}
+.weeks button{display:block;width:100%;margin-bottom:4px;font-size:12px}
+footer{display:flex;flex-wrap:wrap;gap:4px 24px;padding:8px 16px;border-top:1px solid var(--line);font-size:13px}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);padding:0;width:min(580px,92vw);margin-top:12vh}
+dialog::backdrop{background:#0006}
+dialog input{width:100%;border:0;border-bottom:1px solid var(--line);background:none;padding:15px 18px;font-size:17px;outline:0}
+#hits{max-height:50vh;overflow:auto;padding:6px}#hits .row{border:0;border-radius:8px;grid-template-columns:minmax(0,1fr) 110px}#hits time{display:none}
+#statement pre{white-space:pre-wrap;font:inherit;padding:18px;margin:0;max-height:55vh;overflow:auto}
+#statement div{display:flex;gap:8px;padding:0 18px 18px}
+@media(max-width:1020px){.main{grid-template-columns:160px minmax(0,1fr);overflow:auto}nav{grid-row:span 2}#center,aside{overflow:visible}aside{border-left:0;border-top:1px solid var(--line)}}
+@media(max-width:640px){.main{display:block}nav{display:flex;gap:4px;overflow:auto}nav h3{display:none}nav button{width:auto;white-space:nowrap;gap:6px}#center,aside{padding:18px 16px}.row{grid-template-columns:minmax(0,1fr) auto}.row .rib{grid-row:2;grid-column:1/3}}
+</style>
+</head>
+<body>
+<header><b>Ledger</b><button id="find"><span>Find any work, or ask who did it</span><span>Ctrl K</span></button><span class="mute">Mockup, sample data</span></header>
+<div class="main"><nav id="nav" aria-label="Projects"></nav><main id="center"></main><aside id="side" aria-label="Who did what"></aside></div>
+<footer id="foot" aria-label="Remaining usage"></footer>
+<dialog id="palette" aria-label="Find work"><input id="q" placeholder="Try: osmosis, or gemini" aria-label="Search"><div id="hits"></div></dialog>
+<dialog id="statement" aria-label="AI-use statement"><pre id="stext"></pre><div><button class="btn pri" id="copy">Copy</button><button class="btn" id="closeS">Close</button></div></dialog>
+<script>
+const AI={claude:['Claude','<circle cx="5" cy="5" r="5"/>'],chatgpt:['ChatGPT','<rect width="10" height="10"/>'],gemini:['Gemini','<path d="M5 0 10 10H0z"/>']};
+const usage={claude:'out until 14:20',chatgpt:'plenty left',gemini:'usage unknown'};
+// segment: [ai, what it did, turns, you asked, it answered]
+const W=[
+{id:1,p:'Biology 201',h:'Essay 2',t:'Osmosis essay',k:'Assignment',d:'Tue',day:1,due:'Due Friday',limit:1,files:['osmosis-draft-3.docx','rubric.pdf'],s:[
+ ['claude','Outline and first draft',9,'Help me plan an essay on osmosis in plant cells. The rubric is attached.','Three sections would cover the rubric: water potential, turgor, and the potato-cylinder evidence.'],
+ ['gemini','Found four sources',4,'Find sources for the turgor section.','Four that fit, with the claim each one supports.'],
+ ['claude','Rewrote sections 1 and 2',6,'Tighten sections 1 and 2 and keep my wording where you can.','Both are revised. I was starting section 3 when the limit arrived.']]},
+{id:2,p:'Biology 201',h:'Essay 2',t:'Lab report: enzyme rates',k:'Assignment',d:'Mon',day:0,due:'Handed in',files:['rates.xlsx'],s:[['chatgpt','Checked the calculations, made the graph',11,'Check my rate calculations.','Rows 4 and 7 use minutes, the others use seconds.']]},
+{id:3,p:'Biology 201',h:'Exam prep',t:'Flashcards, chapters 4 to 6',k:'Study',d:'3 Dec',day:-1,due:'',files:[],s:[['gemini','Made 42 flashcards',3,'Make flashcards from these notes.','42 cards, grouped by chapter.']]},
+{id:4,p:'History',h:'Term paper',t:'Causes of the 1848 revolutions',k:'Research',d:'Wed',day:2,due:'Due 12 Jan',files:['notes.md'],s:[['gemini','Source search',7,'What are the main schools of thought?','Three, and they disagree about food prices.'],['claude','Compared the arguments',8,'Compare them.','The disagreement is mostly about timing.']]},
+{id:5,p:'App code',h:'Budget app',t:'Fix the login redirect',k:'Coding',d:'Thu',day:3,due:'',files:['auth.ts','auth.test.ts'],s:[['claude','Found the cause',5,'Login sends me to a blank page.','The return address is lost on refresh.'],['chatgpt','Wrote the fix and a test',6,'Continue from the brief.','Fixed in auth.ts, with a test.']]},
+{id:6,p:'Unfiled',h:'Needs a project',t:'Photosynthesis questions',k:'Study',d:'Today',day:4,due:'Suggested: Biology 201',files:[],s:[['chatgpt','Answered three questions',3,'Why are leaves green?','They reflect green light more than red or blue.']]}];
+const P=['Unfiled','Biology 201','History','App code'];
+let proj='Biology 201',type='All',view='List',sel=1,open=false;
+const $=i=>document.getElementById(i),w=()=>W.find(x=>x.id===sel);
+const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const svg=a=>`<svg viewBox="0 0 10 10" aria-hidden="true">${AI[a][1]}</svg>`;
+const name=a=>`<span class="ai ${a}">${svg(a)}${AI[a][0]}</span>`;
+const msgs=n=>n+(n===1?" message":" messages");
+const names=x=>[...new Set(x.s.map(s=>AI[s[0]][0]))].join(', ');
+const rib=x=>`<span class="rib" aria-hidden="true">${x.s.map(s=>`<i class="${s[0]}" style="flex:${s[2]}">${svg(s[0])}</i>`).join('')}</span>`;
+const row=x=>`<button class="row" data-id="${x.id}" aria-selected="${x.id===sel}" role="option"><span><strong>${x.t}</strong><small>${names(x)}${x.due?' · '+x.due:''}</small></span>${rib(x)}<time>${x.d}</time></button>`;
+const brief=()=>`Goal: finish the osmosis essay, 1,200 words, due Friday.
+Rules: rubric.pdf. Course allows AI for editing, with a statement.
+Done: outline, four sources, sections 1 and 2 revised.
+Stopped at: section 3, potato-cylinder evidence. Not started.
+Decided: keep my wording; no first person.
+Next: draft section 3 from the lab results, then check citations.`;
+function draw(){
+ $('nav').innerHTML=P.map(p=>`<button data-p="${p}" aria-current="${p===proj}"><span>${p}</span><span>${W.filter(x=>x.p===p).length}</span></button>`).join('');
+ $('foot').innerHTML=Object.keys(AI).map(a=>`<span>${name(a)} <span class="mute">${usage[a]}</span></span>`).join('');
+ const x=w();
+ if(open)$('center').innerHTML=`<button class="mute" data-back>← ${x.p}</button><h1 style="margin:10px 0 2px">${x.t}</h1><p class="mute">${x.k}${x.due?' · '+x.due:''}</p>`+x.s.map(s=>`<section class="seg ${s[0]}">${name(s[0])} <span class="mute">${s[1]}</span><p class="you">You: ${esc(s[3])}</p><p>${esc(s[4])}</p></section>`).join('')+(x.limit?`<section class="seam" aria-label="Continue with another AI"><h2>Claude is out until 14:20. Continue with ChatGPT?</h2><p class="mute">First in your order for essays, has usage left, and can open both files.</p><textarea id="brief" aria-label="Handoff brief, editable">${brief()}</textarea><p class="mute">Sends this brief, osmosis-draft-3.docx and rubric.pdf to ChatGPT.</p><div class="acts"><button class="btn pri" data-go>Continue with ChatGPT</button><button class="btn" data-wait>Wait for Claude</button></div></section>`:'');
+ else{
+  const L=W.filter(x=>(view==='Week'||x.p===proj)&&(type==='All'||x.k===type));
+  const bar=`<div class="bar">${['All','Assignment','Research','Coding','Study'].map(t=>`<button data-t="${t}" aria-pressed="${t===type}">${t}</button>`).join('')}<span class="gap"></span>${['List','Week'].map(v=>`<button data-v="${v}" aria-pressed="${v===view}">${v}</button>`).join('')}</div>`;
+  const list=[...new Set(L.map(x=>x.h))].map(h=>`<p class="head">${h}</p><div role="listbox" aria-label="${h}">${L.filter(x=>x.h===h).map(row).join('')}</div>`).join('');
+  const week=`<div class="weeks"><span></span>${['Mon','Tue','Wed','Thu','Fri'].map(d=>`<span class="mute">${d}</span>`).join('')}${P.map(p=>`<span>${p}</span>`+[0,1,2,3,4].map(d=>`<span>${L.filter(x=>x.p===p&&x.day===d).map(x=>`<button data-id="${x.id}">${rib(x)}${x.t}</button>`).join('')}</span>`).join('')).join('')}</div>`;
+  $('center').innerHTML=`<h1>${view==='Week'?'This week':proj}</h1>${bar}${L.length?(view==='Week'?week:list):'<p class="mute" style="margin-top:24px">Nothing of this type here yet.</p>'}`;
+ }
+ $('side').innerHTML=`<h2>Who did what</h2><p class="mute">${x.t}</p><ul class="who">${x.s.map(s=>`<li>${name(s[0])}<br>${s[1]} <span class="mute">· ${msgs(s[2])}</span></li>`).join('')}</ul>${x.files.length?`<h2>Files</h2><p class="mute">${x.files.join('<br>')}</p>`:''}<div style="margin-top:14px">${open?'':'<button class="btn pri" data-open>Open</button>'}<button class="btn" data-st>AI-use statement</button></div>`;
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.p){proj=d.p;open=false;view='List';sel=W.find(x=>x.p===proj).id}
+ else if(d.t)type=d.t; else if(d.v)view=d.v;
+ else if(d.id){const inPal=b.closest('#hits');open=sel===+d.id&&!inPal&&view==='List';sel=+d.id;proj=w().p;if(inPal){$('palette').close();view='List';type='All'}}
+ else if('open' in d)open=true; else if('back' in d)open=false;
+ else if('go' in d){const x=w();x.s.push(['chatgpt','Continuing section 3',1,$('brief').value,'I have the brief and both files. Starting section 3 from the lab results.']);x.limit=0}
+ else if('wait' in d){w().limit=0}
+ else if('st' in d){const x=w();$('stext').textContent=`AI-use statement: ${x.t}\n\nI used these tools for this work:\n\n`+x.s.map(s=>`${AI[s[0]][0]}: ${s[1].toLowerCase()} (${msgs(s[2])}).`).join('\n')+`\n\nWhat I checked and changed: [write this yourself]. Full records are available on request.\n\nCheck this against your course rules before you submit it.`;$('statement').showModal();return}
+ else if(b.id==='find')return pal();
+ else if(b.id==='closeS')return $('statement').close();
+ else if(b.id==='copy'){navigator.clipboard?.writeText($('stext').textContent).then(()=>b.textContent='Copied',()=>b.textContent='Copy failed');return}
+ else return;
+ draw();
+});
+function hits(){const q=$('q').value.toLowerCase();const r=W.filter(x=>(x.t+x.p+x.k+names(x)+x.s.map(s=>s[1]+s[3]+s[4]).join()).toLowerCase().includes(q));$('hits').innerHTML=r.map(row).join('')||'<p class="mute" style="padding:12px">No matching work.</p>'}
+function pal(){$('q').value='';hits();$('palette').showModal()}
+$('q').oninput=hits;$('q').onkeydown=e=>{if(e.key==='Enter')$('hits').querySelector('button')?.click()};
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();if(!$('palette').open)pal()}});
+draw();
+</script>
+</body>
+</html>
