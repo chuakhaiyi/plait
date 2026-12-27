@@ -113,7 +113,7 @@ function claude(o) {
   if (o.effort) args.push('--effort', o.effort);
   if (o.session) args.push('--resume', o.session, ...(o.fork ? ['--fork-session'] : []));
   // Without --strict-mcp-config a shorter tool list costs more, because every MCP tool is then loaded in full.
-  if (o.light) args.push('--setting-sources', '', '--strict-mcp-config', '--tools', o.consult === 'agent' ? 'Read,Glob,Grep,WebSearch,WebFetch' + write : o.consult ? 'WebSearch,WebFetch' : CLAUDE_TOOLS + (o.run ? ',Bash' : ''), '--disable-slash-commands', '--system-prompt', o.system);
+  if (o.light) args.push('--setting-sources', '', '--strict-mcp-config', '--tools', o.consult === 'agent' ? 'Read,Glob,Grep,WebSearch,WebFetch' + write : o.consult ? 'WebSearch,WebFetch' : CLAUDE_TOOLS + (o.run || o.edits === 'full' ? ',Bash' : ''), '--disable-slash-commands', '--system-prompt', o.system);
   // Settings inside a folder can start programs without asking, so only the user's own are loaded.
   else args.push('--setting-sources', 'user', ...(o.system ? ['--append-system-prompt', o.system] : []), ...(o.consult ? ['--strict-mcp-config'] : []));
   if (o.hub) { args.push('--mcp-config', JSON.stringify({ mcpServers: { plait: { type: 'http', url: o.hub.url, headers: { Authorization: 'Bearer ${PLAIT_TOKEN}' } } } })); allow.push('mcp__plait'); }
@@ -240,9 +240,11 @@ function chatgpt(o) {
     config.projects = { [o.cwd]: { trust_level: 'untrusted' } }; // or Codex trusts the folder and starts the programs its settings name
     if (o.effort) config.model_reasoning_effort = o.effort;
     if (o.hub) (config.mcp_servers ||= {}).plait = { url: o.hub.url, bearer_token_env_var: 'PLAIT_TOKEN', tool_timeout_sec: 3600 };
-    const ask = o.consult || o.edits !== 'allow';
-    const rules = `Commands run in a sandbox that ${ask ? 'can only read' : 'can write only inside the working folder'}. If one needs more, run it with sandbox_permissions "require_escalated" and a short question in justification: the user then allows or refuses it. Change text files with apply_patch, not with a command, so that the user can see what changes.`;
-    const p = { cwd: o.cwd, sandbox: ask ? 'read-only' : 'workspace-write', approvalPolicy: o.consult && !o.may ? 'never' : 'on-request', ...(o.model && { model: o.model }), config,
+    const full = !o.consult && o.edits === 'full', ask = o.consult || o.edits === 'ask';
+    const rules = full
+      ? 'Commands run without a sandbox. Change text files with apply_patch when practical so that the user can see what changes.'
+      : `Commands run in a sandbox that ${ask ? 'can only read' : 'can write only inside the working folder'}. If one needs more, run it with sandbox_permissions "require_escalated" and a short question in justification: the user then allows or refuses it. Change text files with apply_patch, not with a command, so that the user can see what changes.`;
+    const p = { cwd: o.cwd, sandbox: full ? 'danger-full-access' : ask ? 'read-only' : 'workspace-write', approvalPolicy: full || (o.consult && !o.may) ? 'never' : 'on-request', ...(o.model && { model: o.model }), config,
       ...(o.light ? { baseInstructions: o.system, ...((!o.consult || o.may) && { developerInstructions: o.may ? 'Commands can only read. Change files with apply_patch, and never ask for more access.' : rules }) } : o.system && { developerInstructions: o.system }) };
     const t = await (o.session ? c.call(o.fork ? 'thread/fork' : 'thread/resume', { threadId: o.session, ...p }) : c.call('thread/start', { ...p, ephemeral: !!o.consult }));
     model = t.model; thread = t.thread.id;
@@ -307,7 +309,7 @@ function gemini(o) {
     const raw = t.rawInput || {}, plait = o.hub && t.name === 'call_mcp_tool' && raw.ServerName === 'plait' && /^[\w-]+$/.test(raw.ToolName) && Object.keys(raw).every(k => ['ServerName', 'ToolName', 'Arguments'].includes(k));
     const wants = [...(t.locations || []).map(l => l.path), ...Object.entries(raw).filter(([k, v]) => /(file|path)$/i.test(k) && typeof v === 'string').map(([, v]) => v)];
     const ok = plait || (o.web === 'allow' && t.kind === 'fetch' && !nearby(raw)) || (o.consult && t.kind === 'edit' && t.locations?.length && !!o.may?.(wants)) || (o.consult || !cur ? (t.kind === 'search' && !(t.locations || []).some(l => path.relative(o.cwd, path.resolve(o.cwd, l.path)).startsWith('..') || path.isAbsolute(path.relative(o.cwd, path.resolve(o.cwd, l.path))))) || (o.consult === 'agent' && t.kind === 'read' && t.locations?.length && t.locations.every(l => !path.relative(o.cwd, path.resolve(o.cwd, l.path)).startsWith('..') && !path.isAbsolute(path.relative(o.cwd, path.resolve(o.cwd, l.path))))) : (await cur.on.ask({ kind: 'tool', name: (t.name || t.kind || 'Tool').replace(/_/g, ' '), detail: t.title || '', path: file, paths: t.kind === 'edit' ? wants : undefined, full: t.rawInput ? JSON.stringify(t.rawInput, null, 2) : t.title || '' })).ok);
-    const choice = pick(ok ? 'allow_once' : 'reject_once');
+    const choice = pick(ok ? 'allow_once' : 'reject_once') || (ok && pick('allow_always'));
     return { outcome: choice ? { outcome: 'selected', optionId: choice.optionId } : { outcome: 'cancelled' } };
   };
   const note = (method, p) => {

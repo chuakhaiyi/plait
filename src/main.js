@@ -28,6 +28,7 @@ function createWindow() {
   win.webContents.on('will-navigate', (e, url) => { e.preventDefault(); web(url); });
   win.webContents.session.setPermissionRequestHandler((_, p, done) => done(p === 'clipboard-sanitized-write'));
   for (const [name, big] of [['maximize', true], ['unmaximize', false]]) win.on(name, () => win.webContents.send('event', 'big', big));
+  win.on('focus', () => win.flashFrame(false));
   win.webContents.on('context-menu', (_, p) => win.webContents.send('event', 'menu', { x: p.x, y: p.y, editable: p.isEditable, selected: !!p.selectionText.trim(), canPaste: p.editFlags.canPaste, word: p.misspelledWord, suggestions: p.dictionarySuggestions.slice(0, 4), link: /^https?:/.test(p.linkURL) ? p.linkURL : '' }));
   win.once('ready-to-show', () => { if (!(process.argv.includes(HIDDEN) && engine.state().settings.tray)) win.show(); });
   win.on('close', e => {
@@ -53,9 +54,13 @@ app.whenReady().then(() => {
     restore.swapIn(dir); store = createStore(path.join(dir, 'plait.db'));
     engine = createEngine({ store, ais, custom, createHub, createSync, createVault, keys: createKeys(path.join(home, 'keys.json'), safeStorage), data: dir, root, web: { page: browser.page, isLocal: browser.isLocal, see: () => browser.see(win), pdf: viewer.toPdf },
       emit: (type, d) => {
-        if (type !== 'done') return tell(type, d);
+        tell(type, d);
+        if (type !== 'done') return;
         if (!settings().notify || !win || win.isFocused()) return;
-        notify({ title: d.ok ? 'Answer ready' : 'Plait needs you', body: d.t }, () => { show(); tell('go', d.id); });
+        const title = d.kind === 'ask' ? 'Permission needed' : d.kind === 'question' ? 'Question from AI' : d.kind === 'limit' ? 'Limit reached' : d.kind === 'error' ? 'Needs attention' : d.ok ? 'Chat done' : 'Plait needs you';
+        const body = d.detail ? `${d.t} — ${d.detail}` : d.t;
+        win.flashFrame(true);
+        notify({ title, body, silent: false }, () => { show(); tell('go', d.id); });
       } });
   } catch (e) { try { store?.close(); } catch { /* already closed */ } return setup.problem('Plait could not open its data', `Your data is in ${dir}. Nothing was changed. The reason given: ${e.message}`, dir, restore.earlier(dir) && (() => { restore.goBack(dir); app.relaunch(); app.exit(0); })); }
   const settings = () => engine.state().settings;
@@ -86,7 +91,7 @@ app.whenReady().then(() => {
   on('state', () => ({ ...engine.state(), update: updater.now }));
   on('checkUpdate', () => updater.check());
   on('installUpdate', () => { if (updater.install()) app.quit(); });
-  for (const f of ['open', 'send', 'stop', 'answer', 'edit', 'remove', 'restore', 'preview', 'refresh', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff', 'memory', 'dropNote', 'addNote']) on(f, (...a) => engine[f](...a));
+  for (const f of ['open', 'send', 'stop', 'recall', 'answer', 'edit', 'remove', 'restore', 'preview', 'refresh', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff', 'memory', 'dropNote', 'addNote']) on(f, (...a) => engine[f](...a));
   on('find', q => engine.find(String(q)));
   on('settings', s => { engine.settings(s); look(settings()); engine.startSync(); });
   on('login', async () => { await ais.codexLogin(web); await engine.refresh('chatgpt'); });

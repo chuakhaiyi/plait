@@ -42,14 +42,14 @@ const PARTS = {
   together: () => line('AIs asking each other', 'One AI can put a question to another. It uses both plans.', seg('relay', [['ask', 'Ask me'], ['allow', 'Always allow'], ['off', 'Off']]))
     + line('How much the next AI gets', 'When you switch, it receives the messages it has not seen, newest first.', seg('history', [['short', 'Short'], ['normal', 'Normal'], ['long', 'Long']])),
   skills: () => `<p class="lead">Type / and the name in any message. A skill can stay with one AI, or let that AI lead the others.</p>${skillList()}`,
-  ask: () => line('Changing files in the space’s folder', 'Anything outside the folder always asks.', seg('edits', [['ask', 'Ask me'], ['allow', 'Allow']]))
-    + line('Commands and plugins', 'Plait shows the exact command first. You can allow it for one piece of work.', '<span class="soft">Always asks</span>')
+  ask: () => line('Permission mode', 'How much an AI can do without asking first. You can also switch this directly in the chat box.', seg('edits', [['ask', 'Ask me'], ['allow', 'Auto-edit'], ['full', 'No guardrails']]))
+    + line('Commands and plugins', 'In Ask me and Auto-edit, Plait shows the exact command first. No guardrails runs them without asking.', `<span class="soft">${S.settings.edits === 'full' ? 'Allowed (No guardrails)' : 'Always asks'}</span>`)
     + line('Opening web pages', 'AIs can open links and read pages by themselves. Addresses on your computer or home network always ask.', seg('web', [['allow', 'Allow'], ['ask', 'Ask me'], ['off', 'Off']]))
     + line('Seeing your screen', 'An AI can ask for one picture of your main screen. You decide each time.', flip('screen', 'Let AIs ask to see the screen'))
     + line('Controlling the computer', 'Not built in, because a page or file could trick an AI into clicking. If you want it, add a server for it.', '<button class="b" data-a="tools">Plugins and tools</button>'),
   write: () => line('Send with', '', seg('enter', [['enter', 'Enter'], ['ctrl', 'Ctrl + Enter']]))
     + line('Suggest a space while I type', 'Matches your words with work you already have. Runs on this computer.', flip('suggest', 'Suggest a space'))
-    + line('Tell me when an answer is ready', 'Only when Plait is not in front.', flip('notify', 'Notifications')),
+    + line('Notifications', 'Alert you when an AI needs permission or finishes a chat you are not viewing.', flip('notify', 'Notifications')),
   look: () => group('Colours', line('Theme', '', seg('theme', [['system', 'Windows'], ['light', 'Light'], ['dark', 'Dark']]))
     + line('Background', 'Tints the whole app.', range('tint', 'Background colour'))
     + line('Tint strength', '', seg('tintc', [['0', 'None'], ['1', 'Soft'], ['3', 'Strong']]))

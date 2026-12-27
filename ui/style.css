@@ -463,3 +463,59 @@ button.aim,.aim>.nl{background:var(--lift);box-shadow:var(--edge),var(--s2);tran
 #carry>div{grid-template-columns:minmax(0,1fr)}.carrying #tip{display:none}
 .slim #spaces{scrollbar-width:none}.slim #spaces::-webkit-scrollbar{display:none}.nl .sp{flex:none}
 #pop .seg3{flex-wrap:wrap}
+
+/* living braid in the sidebar when a chat in that space is running elsewhere */
+.weave{margin-left:auto;flex:none;width:28px;height:14px;display:flex;align-items:center;overflow:hidden;-webkit-mask:linear-gradient(90deg,transparent,#000 18% 82%,transparent);mask:linear-gradient(90deg,transparent,#000 18% 82%,transparent);transition:opacity .16s}
+.weave svg{width:28px;height:14px;fill:none;stroke-linecap:round;overflow:visible}
+.weave .wb{animation:weave 1.35s linear infinite}
+.weave .s1{stroke-width:2.1}.weave .s2{stroke-width:1.6}
+@keyframes weave{to{transform:translateX(-28px)}}
+#spaces li:hover .weave{opacity:0}
+.slim .nl .weave{display:flex;position:absolute;left:50%;bottom:2px;margin:0;width:22px;height:8px;transform:translateX(-50%)}
+.slim .nl .weave svg{width:22px;height:8px}
+
+/* living cord on a running chat row */
+.row.running{background:color-mix(in oklch,var(--ai) 6%,transparent)}
+.row.running:hover{background:color-mix(in oklch,var(--ai) 11%,transparent)}
+.row.running small{color:var(--ai);font-weight:550}
+.row.running .cord .flow{stroke:var(--sheet);stroke-width:2.2;opacity:.82;stroke-dasharray:12 28;animation:cordFlow 1.25s linear infinite}
+.row.running .cord>svg{transform-box:fill-box;transform-origin:center;animation:knotBreathe 2s ease-in-out infinite}
+@keyframes cordFlow{to{stroke-dashoffset:-40}}
+@keyframes knotBreathe{50%{transform:scale(1.13)}}
+
+/* recall & edit on the last sent message */
+.you-acts{display:flex;justify-content:flex-end;align-items:center;gap:4px;margin:-2px 0 6px}
+.b.recall{min-height:28px;padding:0 9px;border-radius:9px;font-size:13px;font-weight:500;color:var(--soft);gap:5px;opacity:.75}
+.b.recall .i{width:14px;height:14px}
+.b.recall:hover,.b.recall:focus-visible{opacity:1;color:var(--ink)}
+
+/* permission selector in the chat composer */
+.b.perm{color:var(--soft);font-weight:500}
+.b.perm .i{width:17px;height:17px}
+.b.perm:hover{color:var(--ink)}
+.b.perm.allow{color:var(--ink)}
+.b.perm.full{color:oklch(.53 .16 25);background:color-mix(in oklch,oklch(.53 .16 25) 11%,transparent);font-weight:580}
+.b.perm.full:hover{background:color-mix(in oklch,oklch(.53 .16 25) 18%,transparent)}
+:root[data-theme=dark] .b.perm.full{color:oklch(.79 .14 25);background:color-mix(in oklch,oklch(.79 .14 25) 14%,transparent)}
+:root[data-theme=dark] .b.perm.full:hover{background:color-mix(in oklch,oklch(.79 .14 25) 22%,transparent)}
+.perm-ic{display:flex;color:var(--soft)}.perm-ic.allow{color:var(--ink)}.perm-ic.full{color:oklch(.53 .16 25)}:root[data-theme=dark] .perm-ic.full{color:oklch(.79 .14 25)}
+
+/* in-app notifications for permission requests and finished chats */
+#notes{position:fixed;right:22px;bottom:22px;z-index:42;display:flex;flex-direction:column;gap:10px;width:min(350px,calc(100vw - 32px));pointer-events:none}
+#notes:empty{display:none}
+.note-card{position:relative;display:flex;align-items:flex-start;gap:4px;padding:10px 8px 10px 16px;border-radius:17px;background:color-mix(in oklch,var(--lift) 92%,transparent);backdrop-filter:blur(24px) saturate(1.4);box-shadow:var(--edge),var(--s3);pointer-events:auto;overflow:hidden;animation:noteIn .32s var(--spring)}
+.note-card::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:4px;border-radius:0 4px 4px 0;background:var(--ai,var(--accent))}
+.note-card.urgent::before{background:var(--chatgpt)}
+.note-go{flex:1;min-width:0;display:flex;align-items:flex-start;gap:11px;padding:2px 4px;border-radius:11px;text-align:left;transition:background .15s}
+.note-go:hover{background:var(--hover)}
+.note-ic{display:grid;place-items:center;width:30px;height:30px;flex:none;border-radius:10px;background:color-mix(in oklch,var(--ai,var(--accent)) 13%,transparent);color:var(--ai,var(--accent));margin-top:2px}
+.note-card.urgent .note-ic{background:color-mix(in oklch,var(--chatgpt) 16%,transparent);color:var(--chatgpt)}
+.note-ic .i{width:17px;height:17px}
+.note-body{flex:1;min-width:0;display:grid;gap:1px}
+.note-body small{font-size:12.5px;font-weight:620;color:var(--ai,var(--accent))}
+.note-card.urgent .note-body small{color:var(--chatgpt)}
+.note-body strong{font-size:14.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.note-body em{font-style:normal;font-size:13.5px;color:var(--soft);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.note-x{flex:none;width:30px;min-height:30px;border-radius:9px}
+.note-x .i{width:15px;height:15px}
+@keyframes noteIn{from{opacity:0;transform:translateY(14px) scale(.96)}}

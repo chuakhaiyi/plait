@@ -368,3 +368,75 @@ test('the page scripts share one set of names, so none may be used twice', () =>
   const ui = path.join(__dirname, '../ui'), L = [...fs.readFileSync(path.join(ui, 'index.html'), 'utf8').matchAll(/src="([\w-]+\.js)"/g)].map(m => m[1]);
   assert.ok(L.length > 5); assert.doesNotThrow(() => new (require('vm').Script)(L.map(f => fs.readFileSync(path.join(ui, f), 'utf8')).join('\n;')));
 });
+test('recalling the last sent message rewinds it, stops a running answer, and drops an empty work', async () => {
+  let hold, release;
+  const s = setup(async (r, on, n) => {
+    on.session(r.ai + '-' + n);
+    if (n === 3) { on.text('partial'); await new Promise(res => { release = res; }); return { ok: false, error: 'Stopped.' }; }
+    on.text('reply ' + n); return ok;
+  });
+  // First message recalled -> empty work is removed cleanly
+  const first = await s.engine.send({ ai: 'claude', text: 'typo prompt' }); await s.idle();
+  const r0 = await s.engine.recall(first);
+  assert.equal(r0.text, 'typo prompt'); assert.equal(r0.ai, 'claude'); assert.equal(r0.empty, true);
+  assert.equal(s.engine.state().works.length, 0);
+
+  // Second turn recalled while actively running -> stops cleanly and rewinds only the second turn
+  const id = await s.engine.send({ ai: 'claude', text: 'first ok' }); await s.idle();
+  const sending = s.engine.send({ id, ai: 'claude', text: 'second typo' });
+  await new Promise(r => setTimeout(r, 30));
+  assert.ok(s.engine.state().busy.includes(id));
+  const rec = s.engine.recall(id);
+  release();
+  await sending;
+  const r1 = await rec;
+  assert.equal(r1.text, 'second typo'); assert.equal(r1.empty, false);
+  assert.equal(s.engine.state().busy.length, 0);
+  const w = s.one();
+  assert.deepEqual(w.segs[0].m.map(m => [m.r, m.t]), [['you', 'first ok'], ['ai', 'reply 2']]);
+  assert.equal(w.sessions['claude:light'], undefined); // invalidated so next send rebuilds cleanly
+  s.end();
+});
+test('no-guardrails mode allows tools without asking, unblocks pending asks, and still asks clarifying questions', async () => {
+  const got = [], asked = [];
+  const s = setup(async (r, on, n) => {
+    if (n === 1) {
+      got.push((await on.ask({ kind: 'tool', name: 'Bash', full: 'rm -rf temp' })).ok);
+      got.push((await on.ask({ kind: 'question', questions: [{ id: 'q1', text: 'Which?', options: [{ label: 'A' }] }] })).ok);
+    } else {
+      got.push((await on.ask({ kind: 'tool', name: 'Bash', full: 'echo hi' })).ok);
+    }
+    on.text('done'); return ok;
+  });
+  setup.onAsk = (e, a) => {
+    asked.push(a.kind);
+    if (a.kind === 'question') e.answer(a.id, { ok: true, answers: { q1: ['A'] } });
+  };
+  s.engine.settings({ edits: 'full' });
+  await s.engine.send({ ai: 'claude', text: 'run it' }); await s.idle();
+  assert.deepEqual(got, [true, true]);
+  assert.deepEqual(asked, ['question']); // tool did not ask, clarifying question did
+
+  // Switching to full while a tool ask is already waiting unblocks it immediately
+  s.engine.settings({ edits: 'ask' });
+  setup.onAsk = (e, a) => { asked.push(a.kind); if (a.kind === 'tool') e.settings({ edits: 'full' }); };
+  await s.engine.send({ ai: 'claude', text: 'wait then allow' }); await s.idle();
+  assert.deepEqual(got, [true, true, true]);
+  assert.deepEqual(asked, ['question', 'tool']);
+  setup.onAsk = null; s.end();
+});
+test('done notifications distinguish permission asks, questions, and finished answers', async () => {
+  const s = setup(async (r, on) => {
+    await on.ask({ kind: 'tool', name: 'Bash', detail: 'npm test', full: 'npm test' });
+    await on.ask({ kind: 'question', questions: [{ id: 'q', text: 'Ship it?', options: [{ label: 'Yes' }] }] });
+    on.text('all set'); return ok;
+  });
+  setup.onAsk = (e, a) => e.answer(a.id, { ok: true, answers: { q: ['Yes'] } });
+  await s.engine.send({ ai: 'claude', text: 'check' }); await s.idle();
+  const done = s.events.filter(([t]) => t === 'done').map(([, d]) => d);
+  assert.deepEqual(done.map(d => [d.kind, d.ok, d.ai]), [['ask', false, 'claude'], ['question', false, 'claude'], ['reply', true, 'claude']]);
+  assert.match(done[0].detail, /Bash: npm test/);
+  assert.match(done[1].detail, /Ship it\?/);
+  assert.match(done[2].detail, /Claude finished/);
+  setup.onAsk = null; s.end();
+});

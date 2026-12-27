@@ -62,8 +62,8 @@ function land() {
 /* ---------- a list's own menu ---------- */
 function rowMenu(id, x, y) {
   const w = works.get(id) || act.known(id); if (!w) return; const spot = { getBoundingClientRect: () => ({ left: x, top: y, bottom: y, width: 1 }), contains: () => false, isConnected: false };
-  pop(spot, w.chat ? op('move', ic('tray'), 'Keep in a space') + op('export', ic('down'), 'Save as a file') : op('name', ic('pen'), 'Rename') + op('pin', ic('up'), w.pin ? 'Unpin' : 'Pin to the top') + op('move', ic('tray'), 'Move to a space') + op('export', ic('down'), 'Save as a file') + op('rep', ic('auto'), 'Repeat this') + op('del', ic('bin'), 'Delete'), v => {
-    shut(); if (v === 'pin') return change(id, { pin: !w.pin }); if (v === 'export') return exportMenu(spot, { id }); if (v === 'del') return act.drop(id); if (v === 'rep') return act.repeat(id);
+  pop(spot, w.chat ? op('move', ic('tray'), 'Keep in a space') + op('export', ic('down'), 'Save as a file') : op('name', ic('pen'), 'Rename') + op('label', ic('tag'), 'Label', w.label || 'No label') + op('pin', ic('up'), w.pin ? 'Unpin' : 'Pin to the top') + op('move', ic('tray'), 'Move to a space') + op('export', ic('down'), 'Save as a file') + op('rep', ic('auto'), 'Repeat this') + op('del', ic('bin'), 'Delete'), v => {
+    shut(); if (v === 'label') return act.label(id, spot); if (v === 'pin') return change(id, { pin: !w.pin }); if (v === 'export') return exportMenu(spot, { id }); if (v === 'del') return act.drop(id); if (v === 'rep') return act.repeat(id);
     if (v === 'move') return pop(spot, [...S.settings.spaces.map(s => op(s.id, spIcon(s), esc(s.name), '', s.id === w.sp)), w.chat ? '' : op('', spIcon(), 'Unfiled', '', !space(w.sp))].join('') || '<p class="soft" style="padding:10px">Make a space first.</p>', sp => { shut(); moveTo(id, sp); });
     pop(spot, `<label class="lbl" for="rn">New name</label><input class="fld" id="rn" maxlength="90" value="${esc(w.t)}">`, () => {}); $('rn').select(); $('rn').onkeydown = e => { if (e.key !== 'Enter') return; const t = e.target.value.trim(); shut(); if (t) change(id, { t }); };
   });
@@ -102,7 +102,7 @@ const rich = (el, text) => { const c = reading.bare(el.cloneNode(true)); return 
 
 const moreAct = {
   copyCode(v, el) { navigator.clipboard.writeText(el.parentElement.querySelector('pre').textContent.replace(/\n$/, '')).then(() => toast('Copied'), () => toast('Could not copy. Select the text instead.')); },
-  unfold(v, el) { const on = el.previousElementSibling.classList.toggle('all'); el.textContent = on ? 'Show less' : 'Show all'; },
+  unfold(v, el) { const msg = el.closest('.you-acts')?.previousElementSibling || el.previousElementSibling; const on = msg.classList.toggle('all'); el.textContent = on ? 'Show less' : 'Show all'; },
   async seeChange(v, el) { if (el.nextElementSibling?.matches('.diff')) return el.nextElementSibling.remove(); const [key, i] = v.split('|'); try { const c = (await plait.changed(R.id, key))[+i]; el.insertAdjacentHTML('afterend', `<pre class="diff">${c?.known ? lines(c.lines) : 'This file is not text, or is too large to show.'}</pre>`); } catch (e) { oops(e); } },
   async undoFiles(v) { if (!await sure('Undo these changes?', 'The files this answer wrote go back to how they were before it. Files changed since then, or that may be yours, are left alone.', 'Undo changes')) return; try { const left = await plait.undo(R.id, v); for (const s of work().segs) { const i = s.m.findIndex(m => m.key === v); if (i >= 0) s.m[i] = { ...s.m[i], undone: true, left }; } draw(); toast(left.length ? `Done, except ${left.length} that changed since.` : 'The files are back as they were.'); } catch (e) { oops(e); } },
   fnext() { lookAt(look.at + 1); }, fprev() { lookAt(look.at - 1); }, fshut() { unfind(); $('ask')?.focus(); },

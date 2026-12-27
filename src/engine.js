@@ -139,7 +139,12 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
   function approve(w, ai, q, key) {
     const ok = always.get(w.id) || always.set(w.id, new Set()).get(w.id), auto = autos.find(a => a.id === running.get(w.id)?.auto);
     if (key && (ok.has(key) || auto?.always?.includes(key))) return Promise.resolve({ ok: true });
-    emit('done', { id: w.id, t: w.t, ok: false }); // nobody may be looking
+    const detail = q.kind === 'question' ? (q.questions?.[0]?.text || 'Has a question')
+      : q.kind === 'team' ? `Wants to start ${q.tasks.length === 1 ? 'one agent' : `${q.tasks.length} agents`}`
+      : q.kind === 'relay' ? `Wants to ask ${NAME[q.to]}`
+      : q.kind === 'auto' ? `Wants to ${q.how === 'remove' ? 'delete' : q.how === 'change' ? 'change' : 'create'} an automation`
+      : `${q.name}${q.detail ? `: ${clip(q.detail, 60)}` : ''}`;
+    emit('done', { id: w.id, t: w.t, ok: false, kind: q.kind === 'question' ? 'question' : 'ask', ai, detail: clip(detail, 120) }); // nobody may be looking
     return new Promise(resolve => {
       const id = crypto.randomUUID();
       if (!q.diff) q = { ...q, diff: preview(folderFor(w), q.edit) }; delete q.edit;
@@ -215,7 +220,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       },
       tool(t) { any = true; sign(); if (into) return; if (cur) delete cur.live; const file = t.path && path.resolve(cwd, t.path); if (file) { addFile(w, file, ai); wrote(w, file); } else if (h && !DOES_NOT_WRITE.test(t.name)) { h.loose = true; h.writes++; } const m = { r: 'tool', name: t.name, t: t.detail || '', at: Date.now() }; if (t.id) used.set(t.id, m); seg.m.push(m); save(w); },
       result(id, ok, out) { sign(); const m = used.get(id); if (m && !ok) { m.ok = false; m.out = String(out).trim().slice(-400); save(w); } },
-      ask: q => settings.edits === 'allow' && q.kind === 'tool' && files(cwd, q) ? Promise.resolve({ ok: true }) : approve(w, ai, q, askKey(cwd, ai, q)),
+      ask: q => q.kind !== 'question' && (settings.edits === 'full' || (settings.edits === 'allow' && q.kind === 'tool' && files(cwd, q))) ? Promise.resolve({ ok: true }) : approve(w, ai, q, askKey(cwd, ai, q)),
       session(id) { if (consult) return; const s = w.sessions[at] ||= { seen: 0 }; if (s.id !== id) { s.id = id; delete s.fork; } },
       usage: x => usage(ai, x),
     };
@@ -306,7 +311,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       if (!tasks.length || tasks.some(t => !t.brief)) throw new Error('Give 1 to 8 parts, each with a brief.');
       if (settings.relay === 'off') throw new Error('The user turned this off.');
       share(folderFor(w), tasks); for (const t of tasks) t.model = info[t.ai].models.find(m => m.id === modelFor(t.ai, t.level))?.name || modelFor(t.ai, t.level) || '';
-      const quiet = settings.relay === 'allow' && (settings.edits === 'allow' || !tasks.some(t => t.files.length));
+      const quiet = settings.edits === 'full' || (settings.relay === 'allow' && (settings.edits === 'allow' || !tasks.some(t => t.files.length)));
       if (!quiet && !(await approve(w, ai, { kind: 'team', name: '', detail: '', full: '', tasks: tasks.map(({ writes, ...t }) => t) }, null)).ok) throw new Error('The user said no. Do the task yourself.');
       return team(w, ai, tasks, signal);
     }
@@ -315,7 +320,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       if (!a.ai || a.ai === ai || !ready(a.ai)) throw new Error('Choose one of these: ' + (others({ ai }).map(x => x.id).join(', ') || 'no other AI is connected.'));
       const q = String(a.question || ''), h = running.get(w.id) || {}; h.asked = (h.asked || 0) + 1;
       if (h.asked > 12) throw new Error('That is enough questions to other AIs for one answer. Finish with what you have.');
-      if (settings.relay !== 'allow' && !(await approve(w, ai, { kind: 'relay', to: a.ai, name: `Ask ${NAME[a.ai]}`, detail: '', full: q }, `${ai}|ask|${a.ai}`)).ok) throw new Error('The user said no.');
+      if (settings.edits !== 'full' && settings.relay !== 'allow' && !(await approve(w, ai, { kind: 'relay', to: a.ai, name: `Ask ${NAME[a.ai]}`, detail: '', full: q }, `${ai}|ask|${a.ai}`)).ok) throw new Error('The user said no.');
       while ((h.now || 0) >= 4) { if (h.stopped) throw new Error('Stopped.'); await new Promise(r => setTimeout(r, 200)); }
       h.now = (h.now || 0) + 1; try { return await consult(w, w.segs.at(-1), a.ai, q, ai, { helper: scope(running.get(w.id), signal) }); } finally { h.now--; }
     }
@@ -337,7 +342,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     if (name === 'automation') return automation(w, ai, a);
     if (name === 'open_page' && web && settings.web !== 'off') return openPage(w, ai, a);
     if (name === 'see_screen' && web && settings.screen) {
-      if (!(await approve(w, ai, { kind: 'tool', name: 'See your screen', detail: clip(String(a.why || ''), 200), full: `A picture of your main screen goes to ${NAME[ai]}, with everything that is visible on it. Plait’s own window is left out. Close anything private first.` }, null)).ok) throw new Error('The user said no.');
+      if (settings.edits !== 'full' && !(await approve(w, ai, { kind: 'tool', name: 'See your screen', detail: clip(String(a.why || ''), 200), full: `A picture of your main screen goes to ${NAME[ai]}, with everything that is visible on it. Plait’s own window is left out. Close anything private first.` }, null)).ok) throw new Error('The user said no.');
       return { content: [{ type: 'image', data: await web.see(), mimeType: 'image/jpeg' }] };
     }
     if (name === 'read_skill_file') {
@@ -346,19 +351,19 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     }
     const own = extra().find(x => x.name === name);
     if (own) {
-      if (!(await approve(w, ai, { kind: 'tool', name: `${own.s.name}: ${own.t.name.replace(/_/g, ' ')}`, detail: '', full: JSON.stringify(a, null, 2) }, `${ai}|mcp|${own.s.id}|${own.t.name}`)).ok) throw new Error('The user said no.');
+      if (settings.edits !== 'full' && !(await approve(w, ai, { kind: 'tool', name: `${own.s.name}: ${own.t.name.replace(/_/g, ' ')}`, detail: '', full: JSON.stringify(a, null, 2) }, `${ai}|mcp|${own.s.id}|${own.t.name}`)).ok) throw new Error('The user said no.');
       const seg = w.segs.at(-1); if (provider(ai)) { seg.m.push({ r: 'tool', name: `${own.s.name}: ${own.t.name}`, t: '', at: Date.now() }); save(w); }
       return mcp.call(own.s, own.t.name, a);
     }
     if (name === 'run_check') {
       const s = spaceOf(w); if (!s?.check) throw new Error('No check is set for this folder.');
-      if (!s.auto && !(await approve(w, ai, { kind: 'tool', name: 'Run the check', detail: s.check, full: s.check }, `${ai}|check|${folderFor(w)}|${s.check}`)).ok) throw new Error('The user said no. Say that the check was not run.');
+      if (settings.edits !== 'full' && !s.auto && !(await approve(w, ai, { kind: 'tool', name: 'Run the check', detail: s.check, full: s.check }, `${ai}|check|${folderFor(w)}|${s.check}`)).ok) throw new Error('The user said no. Say that the check was not run.');
       const m = await runCheck(w, w.segs.at(-1), s.check, scope(running.get(w.id), signal)); return `${m.ok ? 'Passed.' : 'Failed.'}\n\n${m.out || '(It printed nothing.)'}`;
     }
     const part = t => { const near = a.find ? t.toLowerCase().indexOf(String(a.find).toLowerCase()) : -1, at = Math.max(0, Math.floor(Number(a.start)) || (near > 1000 ? near - 1000 : 0)); return `${at ? `(From character ${at})\n` : ''}${t.slice(at, at + REPORT)}${t.length > at + REPORT ? `\n\n(More follows. Call again with start ${at + REPORT}.)` : ''}`; };
     if (name === 'read_work') { const own = flat(w).find(m => m.ref && m.ref === a.id); if (own) return part(own.t); }
     if (name === 'search_work' || name === 'read_work') {
-      if (!(await approve(w, ai, { kind: 'tool', name: 'Look through your saved work', detail: String(a.query || ''), full: 'This AI will be able to read your other conversations in Plait, including ones you had with other AIs.' }, `${ai}|work`)).ok) throw new Error('The user said no.');
+      if (settings.edits !== 'full' && !(await approve(w, ai, { kind: 'tool', name: 'Look through your saved work', detail: String(a.query || ''), full: 'This AI will be able to read your other conversations in Plait, including ones you had with other AIs.' }, `${ai}|work`)).ok) throw new Error('The user said no.');
       if (name === 'read_work') { const x = get(String(a.id)); return `${x.t}\n\n${part(flat(x).map(line).filter(Boolean).join('\n\n'))}`; }
       const words = String(a.query || '').split(/\s+/).filter(x => /[\p{L}\p{N}]/u.test(x)).map(k => new Set(store.find(k)));
       const hits = [...heads.values()].filter(x => words.every(k => k.has(x.id))).slice(0, 20);
@@ -387,14 +392,14 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     const p = pages.real(flat(w), a), cwd = folderFor(w), own = new Set(w.files.filter(f => f.by).map(f => f.path.toLowerCase())); let f = p.file;
     for (let n = 2; fs.existsSync(path.join(cwd, f)) && !own.has(path.join(cwd, f).toLowerCase()); n++) f = p.file.replace(/\.\w+$/, x => ` (${n})${x}`); // a file of the user's with that name stays
     const to = custom.inside(cwd, f), q = { kind: 'tool', name: 'Write', detail: f, path: to, full: `${p.title}\n\n${p.t}` };
-    if (!(settings.edits === 'allow' && files(cwd, q)) && !(await approve(w, ai, q, askKey(cwd, ai, q))).ok) throw new Error('The user said no.');
+    if (settings.edits !== 'full' && !(settings.edits === 'allow' && files(cwd, q)) && !(await approve(w, ai, q, askKey(cwd, ai, q))).ok) throw new Error('The user said no.');
     const x = await pages.save(p, a.as, web?.pdf), at = path.join(cwd, f); addFile(w, at, ai); wrote(w, at); fs.writeFileSync(to, x); save(w);
     return `Saved in the working folder as ${f}. The user can open it from the chat. Do not repeat its text.`;
   }
   async function openPage(w, ai, a) {
     let url; try { url = new URL(String(a.url)); } catch { throw new Error('That is not a full link.'); } if (!/^https?:$/.test(url.protocol) || url.username) throw new Error('Only web links can be opened.');
     const local = await web.isLocal(url.href); // this computer or the home network: a page there may show private things
-    if ((local || settings.web === 'ask') && !(await approve(w, ai, { kind: 'tool', name: 'Open a page', detail: local ? 'This address is on your computer or home network.' : '', full: url.href }, `${ai}|page|${local ? url.href : url.host}`)).ok) throw new Error('The user said no.');
+    if (settings.edits !== 'full' && (local || settings.web === 'ask') && !(await approve(w, ai, { kind: 'tool', name: 'Open a page', detail: local ? 'This address is on your computer or home network.' : '', full: url.href }, `${ai}|page|${local ? url.href : url.host}`)).ok) throw new Error('The user said no.');
     if (provider(ai)) { w.segs.at(-1).m.push({ r: 'tool', name: 'Open a page', t: url.href, at: Date.now() }); save(w); }
     const p = await web.page(url.href, { look: !!a.look, local });
     const at = Math.max(0, Math.floor(Number(a.start)) || 0), text = `${p.title}\n${p.url}${p.status >= 400 ? `\nThe site answered with error ${p.status}.` : ''}\n\n${p.text.slice(at, at + 12000) || '(No text here.)'}${p.text.length > at + 12000 ? `\n(More follows. Call again with start ${at + 12000}.)` : ''}${p.links.length && !at ? `\n\nLinks:\n${p.links.join('\n')}` : ''}`;
@@ -437,6 +442,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     let seg = w.segs.at(-1);
     if (!seg || (seg.ai !== ai && cmd?.cmd !== 'ask')) { seg = { ai, m: [] }; w.segs.push(seg); }
     const helper = new Set(); helper.auto = auto; helper.at = [w.segs.length - 1, seg.m.length];
+    let finish; helper.done = new Promise(r => { finish = r; });
     seg.m.push({ r: 'you', t: text, at: Date.now(), files: added.map(f => path.basename(f)) });
     w.at = Date.now(); w.limit = null; if (!self) delete w.resume;
     running.set(w.id, helper); emit('busy', [...running.keys()]); save(w);
@@ -444,14 +450,21 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     const over = (a, b) => { const x = path.relative(a, b); return !x.startsWith('..') && !path.isAbsolute(x); };
     for (const [k, h] of running) if (k !== w.id && h.near && (over(h.cwd, cwd) || over(cwd, h.cwd))) { h.near.add(helper); helper.near.add(h); }
     go(w, seg, ai, text, cmd, added, before, helper).catch(e => { w.error = e.message; }).finally(() => {
+      if (helper.recalled) {
+        store.del('wip:' + w.id); dropAsks(w.id); running.delete(w.id); full.delete(w.id); emit('busy', [...running.keys()]); finish(); return;
+      }
       if (heads.has(w.id)) { const list = mine(helper, changes.compare(helper.before, helper.before && changes.look(cwd))), told = flat(w).length, ses = w.sessions[kind(w, ai)], a = list.length && 'undo:' + w.id + ':' + crypto.randomUUID(); if (a) store.set(a, list); store.del('wip:' + w.id);
         if (a) { const card = filesCard(a, list); if (spaceOf(w)?.check && helper.writes) card.check = helper.checked !== helper.writes ? 'none' : helper.passed ? 'passed' : 'failed'; seg.m.push(card); if (ses?.seen === told) ses.seen++; } }
-      dropAsks(w.id); if (heads.has(w.id)) save(w); running.delete(w.id); if (heads.has(w.id)) save(w); full.delete(w.id); emit('busy', [...running.keys()]); learn(w.sp);
+      dropAsks(w.id); if (heads.has(w.id)) save(w); running.delete(w.id); if (heads.has(w.id)) save(w); full.delete(w.id); emit('busy', [...running.keys()]); learn(w.sp); finish();
       // Nobody may be there to choose, so an automation passes the work on when an AI reaches its limit.
       const other = auto && w.limit && !helper.stopped && !closed && heads.has(w.id) && standIn(ai); if (other) { send({ id: w.id, ai: other, text: 'Continue this work.\n\n' + brief(w), auto }).catch(() => {}); return; }
       const next = !helper.stopped && !w.error && !w.limit && !closed && heads.has(w.id) && w.queue?.shift();
       if (next) { if (next.auto) next.ai = standIn(next.ai) || next.ai; save(w); send({ id: w.id, ...next }).catch(e => { const x = get(w.id); x.error = e.message; (x.queue ||= []).unshift(next); save(x); }); return; }
-      if (!helper.stopped) emit('done', { id: w.id, t: w.t, ok: !w.error && !w.limit });
+      if (!helper.stopped) {
+        const kind = w.limit ? 'limit' : w.error ? 'error' : 'reply';
+        const detail = w.limit ? `${NAME[w.limit.ai]} reached its limit` : w.error ? clip(w.error, 120) : `${NAME[ai]} finished`;
+        emit('done', { id: w.id, t: w.t, ok: !w.error && !w.limit, kind, ai, detail });
+      }
     });
     return w.id;
   }
@@ -475,7 +488,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       const all = flat(w).slice(0, before), answer = all.findLast(m => m.r === 'ai' && m.t), papers = pages.newest(all.slice(all.findLastIndex(m => m.r === 'you' && !command(m.t)))), by = AIS.filter(a => a !== answer.ai && ready(a) && (!cmd.only || cmd.only.includes(a))).sort((a, b) => settings.order.indexOf(a) - settings.order.indexOf(b)).slice(0, 2);
       if (!by.length) throw new Error('Connect a second AI to use /review.');
       const q = all.slice(0, all.indexOf(answer)).findLast(m => m.r === 'you' && !command(m.t)), cwd = folderFor(w), own = w.files.map(f => f.path).filter(p => within(cwd, p) && fs.existsSync(p)).map(p => path.relative(cwd, p)), p = skillNamed('review').prompt;
-      const c = spaceOf(w)?.check && !helper.stopped && (spaceOf(w).auto || (await approve(w, ai, { kind: 'tool', name: 'Run the check', detail: spaceOf(w).check, full: spaceOf(w).check }, `${ai}|check|${cwd}|${spaceOf(w).check}`)).ok) && await runCheck(w, seg, spaceOf(w).check, helper);
+      const c = spaceOf(w)?.check && !helper.stopped && (settings.edits === 'full' || spaceOf(w).auto || (await approve(w, ai, { kind: 'tool', name: 'Run the check', detail: spaceOf(w).check, full: spaceOf(w).check }, `${ai}|check|${cwd}|${spaceOf(w).check}`)).ok) && await runCheck(w, seg, spaceOf(w).check, helper);
       const it = `${cmd.text ? `Look closely at: ${cmd.text}\n\n` : ''}Request:\n${q?.t || w.t}\n\nAnswer:\n${answer.t}${papers.map(m => `\n\nPage "${m.title}", part of the answer:\n${m.t}`).join('')}${own.length ? `\n\nFiles that belong to it: ${own.join(', ')}` : ''}${c ? `\n\nThe check "${c.t}" ${c.ok ? 'passed' : 'failed'}:\n${shorten(c.out, 3000)}` : ''}`;
       const got = await Promise.allSettled(by.map(a => consult(w, seg, a, `${skillPart(p, 'Reviewer')}\n\n${it}`, 'you', { part: 'Review' })));
       if (helper.stopped) return; const good = got.map((g, i) => g.status === 'fulfilled' && `Review by ${NAME[by[i]]}:\n${g.value}`).filter(Boolean); if (!good.length) throw new Error('No AI could finish the review.');
@@ -636,9 +649,40 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       for (const s of was.spaces) if (s.folder && !settings.spaces.some(x => x.id === s.id)) for (const h of [...heads.values()].filter(h => h.sp === s.id && !h.cwd)) { const x = get(h.id); x.cwd = s.folder; save(x); } // its works keep their files
       if (was.keep !== settings.keep) for (const s of settings.spaces) { const had = was.keep.filter(k => k.sp === s.id), has = settings.keep.filter(k => k.sp === s.id); if (had.length !== has.length || has.some((k, i) => k.id !== had[i].id)) learn(s.id); }
       for (const a of AIS) if ((was.models[a] || '') !== (settings.models[a] || '') && info[a].refused?.length) setInfo(a, { refused: info[a].refused.filter(m => m !== (settings.models[a] || '')) }); // chosen again: worth another try
+      if (settings.edits === 'full') for (const a of [...asks.values()]) if (a.show.kind !== 'question' && a.show.kind !== 'auto') a.resolve({ ok: true });
     },
     startSync() { sync?.use(settings.sync); }, focus(yes) { sync?.focus(yes); },
     stop(id) { const h = running.get(id); if (!h) return; h.stopped = true; dropAsks(id); h.forEach(c => c.close()); },
+    async recall(id) {
+      if (isChat(id) || !heads.has(id)) return null;
+      const h = running.get(id);
+      if (h) { h.stopped = true; h.recalled = true; dropAsks(id); h.forEach(c => c.close()); await h.done; }
+      if (!heads.has(id)) return null;
+      const w = get(id);
+      let si = -1, mi = -1;
+      for (let i = w.segs.length - 1; i >= 0; i--) {
+        const j = w.segs[i].m.findLastIndex(m => m.r === 'you');
+        if (j >= 0) { si = i; mi = j; break; }
+      }
+      if (si < 0) return null;
+      const seg = w.segs[si], msg = seg.m[mi], ai = seg.ai;
+      const files = (msg.files || []).map(name => w.files.findLast(f => f.name === name)?.path).filter(p => p && fs.existsSync(p));
+      seg.m.length = mi;
+      w.segs.length = si + 1;
+      while (w.segs.length && !w.segs.at(-1).m.length) w.segs.pop();
+      delete w.error; w.limit = null; delete w.resume;
+      const left = flat(w).length;
+      for (const [k, ses] of Object.entries(w.sessions || {})) {
+        if (k === ai || k.startsWith(ai + ':') || (ses?.seen || 0) > left) delete w.sessions[k];
+      }
+      if (!w.segs.length) {
+        heads.delete(id); full.delete(id); store.drop(id); emit('gone', id); learn(w.sp);
+        return { text: msg.t, ai, sp: w.sp, files, empty: true };
+      }
+      w.at = w.segs.at(-1).m.at(-1)?.at || w.created;
+      save(w); emit('open', { ...w, again: true }); learn(w.sp);
+      return { text: msg.t, ai, sp: w.sp, files, empty: false };
+    },
     answer(id, a) { asks.get(id)?.resolve({ ok: !!a.ok, always: !!a.always, answers: a.answers || {} }); },
     async edit(id, x) { if (isChat(id)) id = await adopt(id); const w = get(id), was = w.sp; for (const k of ['t', 'label', 'sp', 'due', 'statement']) if (typeof x[k] === 'string') w[k] = x[k]; if (typeof x.t === 'string') w.named = true; if (typeof x.pin === 'boolean') w.pin = x.pin; if (x.limit === null) { w.limit = null; delete w.resume; } if (typeof x.resume === 'boolean') { x.resume ? w.resume = true : delete w.resume; } if (Array.isArray(x.queue)) w.queue = (w.queue || []).filter((_, i) => x.queue.includes(i)); if (x.error === null) delete w.error; if (typeof x.sp === 'string') { learn(was); learn(w.sp); } save(w); return id; },
     remove(id) { const w = get(id); gone.add(id); heads.delete(id); this.stop(id); full.delete(id); store.drop(id); emit('gone', id); learn(w.sp); if (w.link) { taking.delete(chatId(w.link)); sayChats(w.link.ai); } return w; },
