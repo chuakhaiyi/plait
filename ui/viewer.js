@@ -171,7 +171,7 @@ const view = (() => {
   document.addEventListener('click', e => {
     const x = e.target.closest?.('[data-view]'); if (x) { const f = DO[x.dataset.view] || now?.act?.[x.dataset.view]; f?.(x.dataset.v || '', x); if (now?.act?.[x.dataset.view] && x.isConnected && bar.contains(x) && !edit) chrome(); return; }
     // A link to a file next to the work opens here.
-    const a = e.target.closest?.('.talk a[href],.vb .doc a[href]'), h = a?.getAttribute('href'); if (h && !/^([a-z][\w+.-]*:|#|\/\/)/i.test(h) && R.v === 'work') { e.preventDefault(); let f = h.split('#')[0]; try { f = decodeURI(f); } catch { /* as written */ } const near = el.contains(a) && cur()?.file; open(R.id, { file: near && /[\\/]/.test(near) && !/^\//.test(f) ? near.replace(/[^\\/]*$/, '') + f : f }); }
+    const a = e.target.closest?.('.talk a[href],.vb .doc a[href]'), h = a?.getAttribute('href'); if (h && !/^([a-z][\w+.-]*:|#|\/\/)/i.test(h) && R.v === 'work') { e.preventDefault(); let f = h.split('#')[0].replace(/^plait-file\//, ''); try { f = decodeURI(f); } catch { /* as written */ } const near = el.contains(a) && cur()?.file; open(R.id, { file: near && /[\\/]/.test(near) && !/^(\/|[a-z]:)/i.test(f) ? near.replace(/[^\\/]*$/, '') + f : f }); }
   });
   el.addEventListener('keydown', e => {
     const ctrl = e.ctrlKey && !e.altKey, k = e.key.toLowerCase();

@@ -144,12 +144,15 @@ function message(m, ai, id) {
 }
 const short = t => t.replace(/^"?(?:[^"\n]*[\\/])?(?:powershell|pwsh|bash|cmd|sh)(?:\.exe)?"?\s+(?:-(?!c)\w+\s+(?:\w+\s+)?)*(?:-Command|-lc|-c|\/c)\s+/i, ''); // the program that runs a command says nothing
 const seen = new WeakMap(); // drawn text of a finished message, kept while the message lives
+// Plait's own tools, in words. Each company's program writes their names in its own way.
+const DOES = { recall: 'Looked in the memory', remember: 'Kept a note', page: 'Wrote a page', ask_ai: 'Asked another AI', run_agents: 'Led a team', ask_user: 'Asked you', search_work: 'Searched your work', read_work: 'Read your work', run_check: 'Ran the check', open_page: 'Opened a web page', see_screen: 'Looked at your screen', automation: 'Set up an automation', read_skill_file: 'Read the skill' };
+const didName = n => DOES[/^(?:mcp__plait__|plait[:.\/]\s*)(\w+)$/.exec(n)?.[1]] || n;
 function body(s, si, skip = 0) {
   const h = [];
   for (let i = Math.max(0, skip); i < s.m.length; i++) {
     if (s.m[i].r !== 'tool') { const m = s.m[i], id = `m-${si}-${i}`; let x = m.r === 'page' ? view.card(m, id) : seen.get(m); if (x === undefined) { x = message(m, s.ai, id); if (!m.live) seen.set(m, x); } h.push(x); continue; }
     const t = []; while (s.m[i]?.r === 'tool') t.push(s.m[i++]); i--;
-    h.push(`<details class="did"><summary class="soft">${ic('plug')}${t.length > 1 ? `${t.length} steps, last: ` : ''}${esc(t.at(-1).name)} ${esc(clip(short(t.at(-1).t), 60))}${ic('chev', 'chev')}</summary>${t.map(x => `<p><b>${esc(x.name)}</b> ${esc(short(x.t))}</p>`).join('')}</details>`);
+    h.push(`<details class="did"><summary class="soft">${ic('plug')}${t.length > 1 ? `${t.length} steps, last: ` : ''}${esc(didName(t.at(-1).name))} ${esc(clip(short(t.at(-1).t), 60))}${ic('chev', 'chev')}</summary>${t.map(x => `<p><b>${esc(didName(x.name))}</b> ${esc(short(x.t))}</p>`).join('')}</details>`);
   }
   return h;
 }
