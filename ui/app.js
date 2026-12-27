@@ -70,15 +70,17 @@ async function price(ai) {
 }
 const PERMS = [
   ['ask', 'shield', 'Ask me', 'Ask before changing files, running commands, or using tools'],
-  ['allow', 'shield', 'Auto-edit', 'Edit files in the space’s folder without asking; commands still ask'],
+  ['allow', 'shieldOk', 'Auto-edit', 'Edit files in the space’s folder without asking; commands still ask'],
   ['full', 'shieldOff', 'No guardrails', 'Run commands, edit files, and use tools without asking'],
 ];
+// No guardrails needs a clear yes, wherever it is switched on.
+const allowAll = async mode => mode !== 'full' || S.settings.edits === 'full' || sure('Turn off the guardrails?', `Every AI in every chat can run commands, change files and use tools without asking you, until you switch back.${S.asks.some(a => a.kind !== 'question' && a.kind !== 'auto') ? ' Permission requests that are waiting now are approved too.' : ''}`, 'Turn off guardrails', true);
 function paint() {
   const c = $('ask')?.closest('.comp'); if (!c) return; keepDraft(); const files = draft().f;
   const p = plan(), busy = R.v === 'work' && S.busy.includes(R.id); c.className = 'comp ' + p.ai;
   $('aiB').innerHTML = nm(p.ai) + ic('chev', 'chev');
   if ($('spB')) $('spB').innerHTML = spIcon(p.sp) + `<span>${p.sp ? esc(p.sp.name) : 'Unfiled'}</span>` + ic('chev', 'chev');
-  if ($('permB')) { const cur = PERMS.find(x => x[0] === S.settings.edits) || PERMS[0]; $('permB').className = `b perm ${cur[0]}`; $('permB').innerHTML = ic(cur[1]) + `<span>${cur[2]}</span>` + ic('chev', 'chev'); $('permB').title = `Permissions: ${cur[2]} — ${cur[3]}`; }
+  if ($('permB')) { const cur = PERMS.find(x => x[0] === S.settings.edits) || PERMS[0]; $('permB').className = `b perm p-${cur[0]}`; $('permB').setAttribute('aria-label', `Permissions: ${cur[2]}`); $('permB').innerHTML = ic(cur[1]) + `<span>${cur[2]}</span>` + ic('chev', 'chev'); $('permB').title = `${cur[2]}: ${cur[3]}`; }
   const b = c.querySelector('.send'), full = p.t.trim() || files.length, stop = busy && !full; b.disabled = !busy && !full; b.dataset.busy = stop ? 1 : ''; b.setAttribute('aria-label', stop ? 'Stop' : busy ? 'Send when this answer is done' : 'Send');
   if (b.dataset.icon !== String(stop)) { b.dataset.icon = stop; b.innerHTML = ic(stop ? 'stop' : 'send'); }
   if (R.v === 'work') price(p.ai);
@@ -136,7 +138,7 @@ function status(w) {
   if (w.limit) return `${AI[w.limit.ai]} reached its limit. Ready to continue.`;
   return (w.due ? `Due ${due(w.due)}. ` : '') + (w.last || names(w));
 }
-const row = (w, spot) => { const live = !w.chat && S.busy.includes(w.id), c = live ? cord(w).replace(/<path class="a"[^>]*d="([^"]+)"\/>/g, '$&<path class="flow" d="$1"/>') : cord(w); return `<button class="row ${held.has(w.id) ? 'held' : ''} ${live ? `running ${last(w)}` : ''}" data-a="work" data-v="${esc(w.id)}"><span><strong>${w.pin ? ic('up', 'pin') : ''}${esc(w.t)}</strong><small>${spot?.t ? lit(spot.t) : esc(status(w))}</small></span>${c}<time>${when(w.at || w.created)}</time></button>`; };
+const row = (w, spot) => { const live = !w.chat && S.busy.includes(w.id), c = live ? cord(w).replace(/^(.*)(<path class="a"[^>]*d="([^"]+)"\/>)/s, '$1$2<path class="flow" d="$3"/>') : cord(w); return `<button class="row ${held.has(w.id) ? 'held' : ''} ${live ? `running ${last(w)}` : ''}" data-a="work" data-v="${esc(w.id)}"><span><strong>${w.pin ? ic('up', 'pin') : ''}${esc(w.t)}</strong><small>${spot?.t ? lit(spot.t) : esc(status(w))}</small></span>${c}<time>${when(w.at || w.created)}</time></button>`; };
 const words = () => $('q').value.toLowerCase().split(/\s+/).filter(x => /[\p{L}\p{N}]/u.test(x));
 const lit = t => { const ws = words().map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')); return ws.length ? t.split(new RegExp(`(${ws.join('|')})`, 'gi')).map((x, i) => i % 2 ? `<mark>${esc(x)}</mark>` : esc(x)).join('') : esc(t); };
 function groups(L) {
@@ -328,8 +330,8 @@ const act = {
   sp(v, el) { const c = plan().sp?.id; pop(el, S.settings.spaces.map(s => op(s.id, spIcon(s), esc(s.name), '', s.id === c)).join('') + op('', spIcon(), 'Unfiled', '', !c), x => { pick.sp = x; shut(); paint(); $('ask').focus(); }); },
   perm(v, el) {
     const c = S.settings.edits || 'ask';
-    pop(el, '<p class="lbl">Permissions</p>' + PERMS.map(([id, icon, name, sub]) => op(id, `<span class="perm-ic ${id}">${ic(icon)}</span>`, name, sub, id === c)).join('') + '<p class="soft" style="padding:8px 10px 4px;font-size:13px">Clarifying questions from an AI still ask you.</p>', x => {
-      S.settings.edits = x; saveSettings(); shut(); paint(); $('ask')?.focus();
+    pop(el, '<p class="lbl">Permissions</p>' + PERMS.map(([id, icon, name, sub]) => op(id, `<span class="perm-ic p-${id}">${ic(icon)}</span>`, name, sub, id === c)).join('') + '<p class="soft" style="padding:8px 10px 4px;font-size:13px">Applies to every chat. An AI can still ask you questions.</p>', x => {
+      shut(); allowAll(x).then(ok => { if (ok) { S.settings.edits = x; saveSettings(); paint(); } $('ask')?.focus(); });
     });
   },
   group(v, el) { pop(el, [['label', 'Label'], ['ai', 'AI'], ['due', 'Due date'], ['none', 'Nothing']].map(([g, t]) => op(g, '', t, '', S.settings.group === g)).join(''), x => { S.settings.group = x; saveSettings(); shut(); draw(); }); },
@@ -372,29 +374,32 @@ const act = {
     const w = work(), q = w?.queue?.[+v]; if (!q) return;
     try {
       await plait.edit(w.id, { queue: w.queue.map((_, i) => i).filter(i => i !== +v) });
-      const d = draft(); d.t = q.text; d.f = q.files ? [...q.files] : []; d.at = Date.now(); storeDrafts();
+      const t = putBack(q.text, q.files);
       if (q.ai) pick.ai = q.ai;
-      const box = $('ask'); if (box) { box.value = q.text; box.focus(); box.setSelectionRange(q.text.length, q.text.length); }
+      const box = $('ask'); if (box) { box.value = t; box.focus(); box.setSelectionRange(t.length, t.length); }
       paint();
     } catch (e) { oops(e); }
   },
   async recall() {
     const w = work(); if (!w || w.chat) return;
+    const all = w.segs.flatMap(s => s.m), after = all.slice(all.findLastIndex(m => m.r === 'you') + 1);
+    if (after.some(m => m.t || m.r === 'files') && !await sure('Take this message back?', `The answer to it is removed from this chat.${after.some(m => m.r === 'files') ? ' Files it changed stay as they are, and can no longer be undone from here.' : ''}`, 'Recall and edit')) return;
     try {
+      let t;
       const res = await plait.recall(w.id);
       if (!res) return;
       if (res.empty) {
         pick = { ai: res.ai, ...(res.sp && space(res.sp) ? { sp: res.sp } : {}) };
         R = res.sp && space(res.sp) ? { v: 'space', id: res.sp } : { v: 'home' };
-        const d = draft(); d.t = res.text; d.f = res.files || []; d.at = Date.now(); storeDrafts();
+        t = putBack(res.text, res.files);
         draw(1);
       } else {
         pick = { ai: res.ai };
-        const d = draft(); d.t = res.text; d.f = res.files || []; d.at = Date.now(); storeDrafts();
+        t = putBack(res.text, res.files);
         draw();
       }
       const box = $('ask');
-      if (box) { box.value = res.text; box.focus(); box.setSelectionRange(res.text.length, res.text.length); }
+      if (box) { box.value = t; box.focus(); box.setSelectionRange(t.length, t.length); }
       paint();
     } catch (e) { oops(e); }
   },
@@ -406,6 +411,8 @@ const act = {
   openAlert(v) { dropAlert(v); act.work(v); },
   dropAlert(v) { dropAlert(v); },
 };
+// A message taken back goes above anything already typed, so neither is lost.
+const putBack = (text, files) => { const d = draft(); d.t = [text, d.t.trim()].filter(Boolean).join('\n\n'); d.f = [...new Set([...(files || []), ...d.f])]; d.at = Date.now(); storeDrafts(); return d.t; };
 const copy = t => navigator.clipboard.writeText(t).then(() => toast('Copied'), () => toast('Could not copy. Select the text instead.'));
 let spots = {};
 async function hits() { const v = $('q').value.toLowerCase().trim(), q = v ? words() : [''], found = (v ? await (window.__search = plait.find(v)) : [[]]).map(x => new Set(x)); if ($('q').value.toLowerCase().trim() !== v) return; const r = [...all(), ...chats()].filter(w => { const t = (w.t + ' ' + (space(w.sp)?.name || '') + ' ' + w.label + ' ' + names(w)).toLowerCase(); return q.length && q.every((x, i) => t.includes(x) || found[i]?.has(w.id)); }).slice(0, 40); spots = v ? await plait.spots(v, r.filter(w => !w.chat).slice(0, 20).map(w => w.id)) : {}; if ($('q').value.toLowerCase().trim() !== v) return; $('hits').innerHTML = r.map(w => row(w, spots[w.id])).join('') || '<p class="empty">No work matches. Try one word from the title, or an AI\'s name.</p>'; }
@@ -481,10 +488,11 @@ function chime(urgent) {
 function renderAlerts() {
   const box = $('notes'); if (!box) return;
   box.innerHTML = [...alertMap.values()].map(a => {
+    const fresh = !a.shown; a.shown = true; // only a new card moves in
     const urgent = a.kind === 'ask' || a.kind === 'question';
-    const label = a.kind === 'ask' ? 'Permission needed' : a.kind === 'question' ? 'Question from AI' : a.kind === 'limit' ? 'Limit reached' : a.kind === 'error' ? 'Needs attention' : 'Chat done';
+    const label = a.kind === 'ask' ? `${AI[a.ai] || 'An AI'} needs permission` : a.kind === 'question' ? `${AI[a.ai] || 'An AI'} has a question` : a.kind === 'limit' ? 'Limit reached' : a.kind === 'error' ? 'Needs attention' : 'Chat done';
     const icon = a.kind === 'ask' ? 'shield' : a.kind === 'reply' ? 'ok' : a.kind === 'limit' ? 'clock' : a.ai && I[a.ai] ? a.ai : 'who';
-    return `<div class="note-card ${a.ai || 'acc'} ${urgent ? 'urgent' : ''}" role="${urgent ? 'alert' : 'status'}"><button class="note-go" data-a="openAlert" data-v="${esc(a.id)}"><span class="note-ic">${ic(icon)}</span><span class="note-body"><small>${esc(label)}</small><strong>${esc(a.t || 'Untitled')}</strong>${a.detail ? `<em>${esc(a.detail)}</em>` : ''}</span></button><button class="b ico note-x" data-a="dropAlert" data-v="${esc(a.id)}" aria-label="Dismiss" title="Dismiss">${ic('shut')}</button></div>`;
+    return `<div class="note-card ${a.ai || 'acc'} ${fresh ? 'in' : ''}" role="${urgent ? 'alert' : 'status'}"><button class="note-go" data-a="openAlert" data-v="${esc(a.id)}"><span class="note-ic">${ic(icon)}</span><span class="note-body"><small>${esc(label)}</small><strong>${esc(a.t || 'Untitled')}</strong>${a.detail ? `<em>${esc(a.detail)}</em>` : ''}</span></button><button class="b ico note-x" data-a="dropAlert" data-v="${esc(a.id)}" aria-label="Dismiss" title="Dismiss">${ic('shut')}</button></div>`;
   }).join('');
 }
 function dropAlert(id) {
