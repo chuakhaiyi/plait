@@ -68,6 +68,7 @@ const PARTS = {
     + line('Update by itself', 'Looks when Plait opens, and installs when you close it.', flip('update', 'Update by itself'))
     + line('Use less memory', 'Draws without the graphics card. Turn this off if scrolling is not smooth. Changes the next time you open Plait.', flip('lean', 'Use less memory'))
     + line('Help', 'Independent app. Not made or endorsed by Anthropic, OpenAI or Google.', '<button class="b up" data-a="copyInfo">Copy details for support</button>')
+    + line('Thanks to', 'Ideas in Plait’s own skills come from pstack by Lauren Tan, which is open source under the MIT licence.', '<a class="b up" href="https://github.com/cursor/plugins/tree/main/pstack">See pstack</a>')
     + `<div class="set tall"><div><b>Shortcuts</b></div><dl class="keys">${[['Ctrl N', 'New'], ['Ctrl K', 'Find'], ['Ctrl ,', 'Settings'], ['/', 'Commands and skills'], ['@', 'Ask another AI'], ['/swarm', 'Start a team'], ['Esc', 'Close or stop']].map(([a, b]) => `<div><dt>${a.split(' ').map(x => `<kbd>${x}</kbd>`).join('')}</dt><dd>${b}</dd></div>`).join('')}</dl></div>`,
 };
 function settingsPage(m) {

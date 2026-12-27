@@ -86,7 +86,7 @@ test('one AI can ask another through Plait, only with a yes, and a bad token get
   await s.engine.refresh();
   setup.onAsk = (e, a) => { assert.equal(a.kind, 'relay'); e.answer(a.id, { ok: true }); };
   const id = await s.engine.send({ ai: 'claude', text: 'ask gemini' }); await s.idle();
-  assert.equal(said[0], 401); assert.equal(said[1], 4); assert.equal(said[2].content[0].text, '42');
+  assert.equal(said[0], 401); assert.equal(said[1], 5); assert.equal(said[2].content[0].text, '42');
   const m = s.one().segs[0].m; assert.deepEqual(m.map(x => x.r), ['you', 'aside', 'ai']); assert.equal(m[1].by, 'claude'); assert.equal(s.runs[1].hub, null);
   setup.onAsk = (e, a) => e.answer(a.id, { ok: false });
   await s.engine.send({ id, ai: 'claude', text: 'again' }); await s.idle(); assert.equal(said[5].isError, true);
@@ -226,7 +226,7 @@ test('servers are read from what people paste', () => {
 test('skills from a folder or GitHub', async () => {
   const { parse, part, builtIn, fromGitHub, fromFolder } = require('../src/skills'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-sk-'));
   assert.deepEqual(parse('---\nname: My Skill\ndescription: >\n  one\n  two\nmetadata:\n  a: b\n---\nDo it.'), { name: 'my-skill', about: 'one two', team: false, prompt: 'Do it.' }); assert.throws(() => parse('---\nname: x\n---\n'), /no instructions/);
-  assert.equal(builtIn.length, 6); assert.ok(builtIn.every(s => s.about && s.prompt.length > 800)); assert.equal(part('# Reviewer\na\n# Lead\nb', 'Lead'), 'b'); assert.equal(part('all', 'Lead'), 'all');
+  assert.equal(builtIn.length, 7); assert.ok(builtIn.every(s => s.about && s.prompt.length > 800)); assert.equal(part('# Reviewer\na\n# Lead\nb', 'Lead'), 'b'); assert.equal(part('all', 'Lead'), 'all');
   const web = { 'contents/s?ref=main': [{ type: 'file', name: 'SKILL.md', path: 's/SKILL.md', size: 9, download_url: 'd1' }, { type: 'dir', path: 's/ref' }], 'contents/s/ref?ref=main': [{ type: 'file', name: 'a.md', path: 's/ref/a.md', size: 1, download_url: 'd2' }] };
   const get = async u => u === 'd1' ? new Response('---\nname: s\n---\nRead ref/a.md') : u === 'd2' ? new Response('A') : new Response(JSON.stringify(web[u.split('/o/r/')[1]]));
   assert.deepEqual(await fromGitHub('https://github.com/o/r/tree/main/s', dir, get), { name: 's', about: '', team: false, prompt: 'Read ref/a.md', dir: 's' }); assert.equal(fs.readFileSync(path.join(dir, 's', 'ref', 'a.md'), 'utf8'), 'A');
@@ -310,4 +310,51 @@ test('a removed space leaves its work its files, and a missing drive stops nothi
   const s = setup((r, on) => { on.text('a'); return ok; }); s.engine.settings({ spaces: [{ id: 'b', name: 'Bio' }] }); const id = await s.engine.send({ ai: 'claude', sp: 'b', text: 'go' }); await s.idle();
   const was = s.engine.folder(id); s.engine.settings({ spaces: [] }); assert.equal(s.engine.folder(id), was);
   s.engine.settings({ root: 'Q:\\nowhere' }); await s.engine.refresh(); assert.equal(s.engine.state().info.claude.state, 'ready'); await assert.rejects(s.engine.send({ ai: 'claude', text: 'x' }), /cannot use the folder/); s.end();
+});
+
+const { cleanWhen, nextRun, sayWhen } = require('../ui/when');
+test('when an automation runs', () => {
+  const from = new Date(2026, 11, 25, 9, 0).getTime(), at = w => new Date(nextRun(cleanWhen(w, from), from)).toString().slice(0, 21); // a Friday
+  assert.equal(at({ days: ['mon', 'fri'], at: '8:00' }), 'Mon Dec 28 2026 08:00'); assert.equal(at({ days: ['fri'], at: '08:00' }), 'Fri Jan 01 2027 08:00'); assert.equal(at({ at: '10:30' }), 'Fri Dec 25 2026 10:30');
+  assert.equal(at({ in_minutes: 90 }), 'Fri Dec 25 2026 10:30'); assert.equal(at({ every_hours: 2 }), 'Fri Dec 25 2026 11:00');
+  assert.equal(nextRun(cleanWhen({ date: '2026-12-25', at: '08:00' }), from), null); assert.equal(nextRun(cleanWhen({}), from), null);
+  for (const w of [{ at: '25:00' }, { days: ['mon'] }, { date: '2026-02-31', at: '08:00' }, { every_hours: .1 }]) assert.throws(() => cleanWhen(w));
+  assert.match(sayWhen({ days: ['mon', 'tue', 'wed', 'thu', 'fri'], at: '08:00' }), /^Every weekday at/); assert.match(sayWhen({ days: ['sun', 'mon'], at: '08:00' }), /^Every Monday and Sunday at/); assert.equal(sayWhen({}), 'When you press Run');
+});
+const due = (s, id) => { s.engine.state().autos.find(a => a.id === id).next = Date.now() - 1; s.engine.tick(); };
+test('an automation runs when due, each step by its own AI, and passes on what the last run found', async () => {
+  const s = setup((r, on) => { on.text(`by ${r.ai}`); return ok; }); await s.engine.refresh();
+  const id = s.engine.saveAuto({ name: 'News', when: { at: '08:00' }, steps: [{ ai: 'gemini', text: 'find' }, { ai: 'claude', text: 'sum up' }] }), a = () => s.engine.state().autos[0];
+  s.engine.tick(); assert.equal(s.runs.length, 0); due(s, id); await s.idle();
+  assert.deepEqual(s.runs.map(r => r.ai), ['gemini', 'claude']); assert.match(s.runs[1].text, /Gemini: by gemini[\s\S]*sum up/); assert.doesNotMatch(s.runs[0].text, /<last_run>/);
+  assert.equal(s.one().auto, id); assert.equal(s.one().t, 'News'); assert.ok(a().next > Date.now()); s.engine.tick(); assert.equal(s.runs.length, 2);
+  await s.engine.runAuto(id); await s.idle(); assert.match(s.runs[2].text, /<last_run>\nby claude/); assert.equal(s.engine.state().works.length, 2);
+  s.engine.saveAuto({ id, on: false }); assert.equal(a().next, null); const kept = s.engine.dropAuto(id); assert.equal(s.engine.state().autos.length, 0); s.engine.saveAuto(kept); assert.equal(a().last.work, kept.last.work);
+  assert.throws(() => s.engine.saveAuto({ when: {}, steps: [{ ai: 'nobody', text: 'x' }] }), /in Plait/); assert.throws(() => s.engine.saveAuto({ when: { date: '2020-01-01', at: '08:00' }, steps: [{ ai: 'claude', text: 'x' }] }), /already passed/); s.end();
+});
+test('when an AI is out, the next in the order goes on, but nobody replaces one on this computer', async () => {
+  const s = setup((r, on) => { if (r.ai === 'gemini') return { ok: false, error: 'limit', limit: { resets: Date.now() + 9e6 } }; on.text(`by ${r.ai}`); return ok; }); await s.engine.refresh();
+  const id = s.engine.saveAuto({ name: 'N', when: { at: '08:00' }, steps: [{ ai: 'gemini', text: 'find' }, { ai: 'chatgpt', text: 'check' }] }); due(s, id); await s.idle();
+  assert.deepEqual(s.runs.map(r => r.ai), ['gemini', 'claude', 'chatgpt']); assert.equal(s.one().limit, null);
+  s.engine.state().info.chatgpt.local = true; s.engine.state().info.chatgpt.state = 'error'; const b = s.engine.saveAuto({ name: 'L', when: { at: '08:00' }, steps: [{ ai: 'chatgpt', text: 'private' }] });
+  due(s, b); await s.idle(); assert.equal(s.runs.length, 3); assert.ok(s.engine.state().autos[1].next < Date.now()); await assert.rejects(s.engine.runAuto(b), /not ready/); s.end();
+});
+test('an AI can make an automation only with a yes, and an automation can make none', async () => {
+  let out = []; const s = setup(async (r, on) => { out.push(await callHub(r, 'automation', r.text.includes('go') ? { do: 'save', name: 'A', when: { every_hours: 3 }, steps: [{ ai: 'gemini', task: 'look' }, { ai: 'self', task: 'write' }] } : { do: 'list' })); on.text('x'); return ok; }); await s.engine.refresh();
+  let yes = false; const seen = []; setup.onAsk = (e, a) => { seen.push(a); e.answer(a.id, { ok: yes, always: true }); };
+  await s.engine.send({ ai: 'claude', text: 'go' }); await s.idle(); assert.equal(s.engine.state().autos.length, 0); assert.equal(out[0].isError, true);
+  yes = true; await s.engine.send({ ai: 'claude', text: '/automation go' }); await s.idle(); const a = s.engine.state().autos[0];
+  assert.deepEqual(a.steps, [{ ai: 'gemini', text: 'look' }, { ai: 'claude', text: 'write' }]); assert.equal(seen[1].auto.steps[0].text, 'look'); assert.equal(seen[1].canAlways, false); assert.ok(s.engine.state().works.some(w => w.made === a.id));
+  await s.engine.runAuto(a.id); await s.idle(); assert.equal(out[2].isError, true); assert.match(out[2].content[0].text, /cannot make/); setup.onAsk = null; s.end();
+});
+test('what you always allow in an automation holds for its next runs, until its steps change', async () => {
+  const s = setup(async (r, on) => { on.text((await on.ask({ kind: 'tool', name: 'Bash', detail: 'ls', full: 'ls' })).ok ? 'yes' : 'no'); return ok; }); await s.engine.refresh(); let n = 0;
+  setup.onAsk = (e, a) => { n++; assert.equal(a.repeats, true); e.answer(a.id, { ok: true, always: true }); };
+  const id = s.engine.saveAuto({ name: 'N', when: {}, steps: [{ ai: 'claude', text: 'x' }] }), run = async () => { await s.engine.runAuto(id); await s.idle(); };
+  await run(); await run(); assert.equal(n, 1); s.engine.saveAuto({ id, steps: [{ ai: 'claude', text: 'other' }] }); await run(); assert.equal(n, 2); s.engine.forget(id); await run(); assert.equal(n, 3);
+  setup.onAsk = null; s.end();
+});
+test('automations from a backup come back off and without permissions', () => {
+  const { fromBackup } = require('../src/autos'), L = fromBackup([{ id: 'a1', name: 'N', on: true, next: 5, always: ['claude|files'], when: { at: '08:00' }, steps: [{ ai: 'claude', text: 'x' }] }, { id: '"><b>', steps: [] }, null]);
+  assert.equal(L.length, 1); assert.equal(L[0].on, false); assert.equal(L[0].next, null); assert.equal(L[0].always, undefined);
 });

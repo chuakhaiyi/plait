@@ -1,0 +1,31 @@
+// When an automation runs. The page and the engine both use this file, so that both say and count the same.
+// { days: ['mon'], at: '08:00' } (no days: every day), { every_hours: 2 }, { date: '2026-12-30', at: '17:00' }, or {} for only by hand.
+const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], two = n => String(n).padStart(2, '0');
+const dateOf = d => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+function cleanWhen(w, now = Date.now()) {
+  if (!w || typeof w !== 'object') return {};
+  if (w.in_minutes > 0) { const d = new Date(now + Math.max(1, Math.min(w.in_minutes, 525600)) * 60000); return { date: dateOf(d), at: `${two(d.getHours())}:${two(d.getMinutes())}` }; }
+  if (w.every_hours) { const n = Number(w.every_hours); if (!(n >= .5 && n <= 168)) throw new Error('Choose between half an hour and 168 hours.'); return { every_hours: n }; }
+  const days = DAYS.filter(d => Array.isArray(w.days) && w.days.includes(d)); if (!w.at && !w.date && !days.length) return {};
+  const t = String(w.at || '').trim().match(/^([01]?\d|2[0-3])[:.]([0-5]\d)$/); if (!t) throw new Error('Write the time like 08:00 or 17:30.');
+  const at = `${two(t[1])}:${t[2]}`;
+  if (w.date) { const m = String(w.date).match(/^(\d{4})-(\d\d)-(\d\d)$/); if (!m || dateOf(new Date(+m[1], m[2] - 1, +m[3])) !== w.date) throw new Error('Write the date like 2026-12-30.'); return { date: w.date, at }; }
+  return { days: days.length === 7 ? [] : days, at };
+}
+function nextRun(w, from = Date.now()) {
+  if (w.every_hours) return from + w.every_hours * 3600000;
+  if (!w.at) return null; const [h, m] = w.at.split(':').map(Number);
+  if (w.date) { const [y, o, d] = w.date.split('-').map(Number), t = new Date(y, o - 1, d, h, m).getTime(); return t > from ? t : null; }
+  for (let i = 0; i <= 7; i++) { const d = new Date(from); d.setDate(d.getDate() + i); d.setHours(h, m, 0, 0); if (d > from && (!w.days.length || w.days.includes(DAYS[d.getDay()]))) return d.getTime(); }
+  return null;
+}
+function sayWhen(w) {
+  if (w.every_hours) return w.every_hours === 1 ? 'Every hour' : w.every_hours === .5 ? 'Every half hour' : `Every ${w.every_hours} hours`;
+  if (!w.at) return 'When you press Run';
+  const [h, m] = w.at.split(':'), at = ' at ' + new Date(2024, 0, 7, h, m).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (w.date) return new Date(w.date + 'T00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) + at;
+  const d = w.days.join(); if (!d) return 'Every day' + at; if (d === 'mon,tue,wed,thu,fri') return 'Every weekday' + at; if (d === 'sun,sat') return 'Every weekend day' + at;
+  const names = [...w.days].sort((a, b) => (DAYS.indexOf(a) + 6) % 7 - (DAYS.indexOf(b) + 6) % 7).map(x => new Date(2024, 0, 7 + DAYS.indexOf(x)).toLocaleDateString('en', { weekday: w.days.length > 2 ? 'short' : 'long' }));
+  return `Every ${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' : ''}${names.at(-1)}` + at;
+}
+if (typeof module !== 'undefined') module.exports = { cleanWhen, nextRun, sayWhen };

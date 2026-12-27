@@ -62,8 +62,8 @@ function land() {
 /* ---------- a list's own menu ---------- */
 function rowMenu(id, x, y) {
   const w = works.get(id) || act.known(id); if (!w) return; const spot = { getBoundingClientRect: () => ({ left: x, top: y, bottom: y, width: 1 }), contains: () => false, isConnected: false };
-  pop(spot, w.chat ? op('move', ic('tray'), 'Keep in a space') + op('export', ic('down'), 'Save as a file') : op('name', ic('pen'), 'Rename') + op('pin', ic('up'), w.pin ? 'Unpin' : 'Pin to the top') + op('move', ic('tray'), 'Move to a space') + op('export', ic('down'), 'Save as a file') + op('del', ic('bin'), 'Delete'), v => {
-    shut(); if (v === 'pin') return change(id, { pin: !w.pin }); if (v === 'export') return exportMenu(spot, { id }); if (v === 'del') return act.drop(id);
+  pop(spot, w.chat ? op('move', ic('tray'), 'Keep in a space') + op('export', ic('down'), 'Save as a file') : op('name', ic('pen'), 'Rename') + op('pin', ic('up'), w.pin ? 'Unpin' : 'Pin to the top') + op('move', ic('tray'), 'Move to a space') + op('export', ic('down'), 'Save as a file') + op('rep', ic('auto'), 'Repeat this') + op('del', ic('bin'), 'Delete'), v => {
+    shut(); if (v === 'pin') return change(id, { pin: !w.pin }); if (v === 'export') return exportMenu(spot, { id }); if (v === 'del') return act.drop(id); if (v === 'rep') return act.repeat(id);
     if (v === 'move') return pop(spot, [...S.settings.spaces.map(s => op(s.id, spIcon(s), esc(s.name), '', s.id === w.sp)), w.chat ? '' : op('', spIcon(), 'Unfiled', '', !space(w.sp))].join('') || '<p class="soft" style="padding:10px">Make a space first.</p>', sp => { shut(); change(id, { sp }); toast('Moved. Existing files stay where they are.'); });
     pop(spot, `<label class="lbl" for="rn">New name</label><input class="fld" id="rn" maxlength="90" value="${esc(w.t)}">`, () => {}); $('rn').select(); $('rn').onkeydown = e => { if (e.key !== 'Enter') return; const t = e.target.value.trim(); shut(); if (t) change(id, { t }); };
   });

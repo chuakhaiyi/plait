@@ -20,9 +20,10 @@ Plait looks for a new release when it opens and installs it when you close it. Y
 
 Type `/` in a message.
 
-- `/swarm`: one AI splits a big task and leads the others. Each agent can write only the files it was given and cannot run commands. Simple parts go to a small model and hard parts to a strong one. It can also let several AIs make the same thing and merge the best parts, and it retries a part that failed. You approve the team first. The race, retry and proof rules were inspired by [pstack](https://github.com/cursor/plugins/tree/main/pstack).
+- `/swarm`: one AI splits a big task and leads the others. Each agent can write only the files it was given and cannot run commands. Simple parts go to a small model and hard parts to a strong one. It can also let several AIs make the same thing and merge the best parts, and it retries a part that failed. You approve the team first.
 - `/compare` and `/review`: other AIs answer the same question, or check the last answer.
 - `@name question`: asks one other AI on the side.
+- `/automation`: turns a sentence into work that repeats by itself.
 - `/council`, `/explain`, `/quiz`, and your own.
 
 Plain words work too, at the start of a message. "Team up with Gemini and ChatGPT to…" starts a team of the AIs you name, and "ask ChatGPT about…" or "communicate with ChatGPT to…" goes to that AI. If you name one that is not connected, Plait says so.
@@ -33,6 +34,19 @@ Open **Plugins and tools** to change what your AIs can use:
 - **Claude, ChatGPT, Gemini:** add, remove and set up the plugins and servers of that AI's own program. These changes also apply outside Plait.
 
 Every AI can open web pages. Seeing your screen is off until you turn it on in Settings, under Permissions, and then asks each time. Controlling the computer is not built in; you can add a server for it.
+
+## Automations
+
+An automation is work that Plait starts by itself. Each one is a line you read from left to right: when it runs, which AI does what, and where the answer lands. Press any part of the line to change it.
+
+- **Make one:** say it in the Automations tab, or in any chat, to any AI: "Every weekday at 8, let Gemini find the news and Claude sum it up." You see every step and confirm before it is saved. "Repeat this" in a conversation's menu turns its messages into steps.
+- **When:** on chosen days, every few hours, once, or only when you press Run.
+- **Steps:** up to six, each with its own AI. Each step sees the answers before it, and a step can start with a skill such as `/council`. From the second run on, it is also given the last answer, so that it can report what is new.
+- **If an AI is out:** the next in your order does its part. An AI on your own computer is never replaced, because you may have chosen it to keep things private.
+- **Permissions stay the same.** A step that needs your yes waits for it and notifies you. "Always allow" holds for later runs of that automation until you change its steps, and its menu can take it back.
+- **Plait must be open.** A run missed while it was closed happens once when you open it.
+
+An automation cannot make or change other automations. After restoring a backup, all of them are off.
 
 ## Reading and keeping answers
 
@@ -90,6 +104,16 @@ The site copies its icons and colours from the app. `npm test` fails when the tw
 ## Contribute
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as [SECURITY.md](SECURITY.md) explains.
+
+## Credits
+
+Plait's own skills take ideas from [pstack](https://github.com/cursor/plugins/tree/main/pstack) by Lauren Tan (MIT licence). The wording is Plait's own.
+
+- `/swarm`: racing several AIs on one task, retrying a part that failed, and asking for proof.
+- `/review`, `/council` and `/compare`: separate opinions first, then checking each claim.
+- `/automation`: runs that are safe to repeat, never blocking on the user for small choices, and showing proof of the result.
+
+The studies behind the harness are listed in [the report](<reports/AI agent harness design.md>).
 
 ## Licence
 

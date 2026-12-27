@@ -1,4 +1,4 @@
-/* global md, filesCard, diffView, patch, about, finder, unfind, unlook, land, jump:writable, rowMenu, rich, moreAct, exportMenu, sources, $, esc, plait, marked, DOMPurify, I, SP, HUE, ic, LOGO, AI, lanes, cord, pop, shut, op, toast */
+/* global autosPage, autoCard, autoAct, tidy, again, md, filesCard, diffView, patch, about, finder, unfind, unlook, land, jump:writable, rowMenu, rich, moreAct, exportMenu, sources, $, esc, plait, marked, DOMPurify, I, SP, HUE, ic, LOGO, AI, lanes, cord, pop, shut, op, toast */
 const reduced = matchMedia('(prefers-reduced-motion:reduce)'), dark = matchMedia('(prefers-color-scheme:dark)');
 let S, works, R = { v: 'home' }, pick = {}, fresh = false, from = '', many = 60, cost = { key: '', n: 0, count: 0 };
 
@@ -60,6 +60,7 @@ function why(p) {
   if (l) return `${AI[p.ai]} is out ${until(l)}. You can choose another AI.`;
   if (w && p.ai !== last(w) && cost.count) return `${AI[p.ai]} will get the ${cost.count} messages it has not seen.`;
   if (!w && p.ai !== p.first) return `${AI[p.first]} ${outUntil(p.first) ? `is out ${until(outUntil(p.first))}` : 'is not connected'}. ${AI[p.ai]} is next in your order.`;
+  if (!w && again(p.t)) return 'You asked much the same before. Automations can do it for you.';
   return !w && p.sp && R.v === 'home' && p.t.trim() ? `Looks like ${p.sp.name}.` : '';
 }
 async function price(ai) {
@@ -68,7 +69,7 @@ async function price(ai) {
   cost = { key, n: 0, count: 0 }; const c = await plait.preview(w.id, ai); if (cost.key === key) { cost = { key, n: c.count ? c.tokens : 0, count: c.count }; paint(); }
 }
 function paint() {
-  const c = document.querySelector('.comp'); if (!c) return; keepDraft(); const files = draft().f;
+  const c = $('ask')?.closest('.comp'); if (!c) return; keepDraft(); const files = draft().f;
   const p = plan(), busy = R.v === 'work' && S.busy.includes(R.id); c.className = 'comp ' + p.ai;
   $('aiB').innerHTML = nm(p.ai) + ic('chev', 'chev');
   if ($('spB')) $('spB').innerHTML = spIcon(p.sp) + `<span>${p.sp ? esc(p.sp.name) : 'Unfiled'}</span>` + ic('chev', 'chev');
@@ -91,11 +92,12 @@ function meter(a) {
   return `<button class="meter ${a}" data-a="usage" data-v="${a}" title="${AI[a]}: ${word}, ${k(todayTokens(a))} tokens today"><span class="ai">${ic(a)}<span class="w">${AI[a]}</span></span><span class="w">${word}</span><span class="w soft">${k(todayTokens(a))}</span><i><b style="width:${l ? 0 : w ? w.left : 0}%"></b></i></button>`;
 }
 function nav() {
-  const st = S.settings, cur = c => c ? ' aria-current="page"' : '', un = all().filter(loose).length, out = chats().length + all().filter(w => w.web && !space(w.sp)).length, needs = new Set(S.asks.map(a => a.work));
+  const st = S.settings, cur = c => c ? ' aria-current="page"' : '', un = all().filter(w => loose(w) && tidy(w)).length, out = chats().length + all().filter(w => w.web && !space(w.sp)).length, needs = new Set(S.asks.map(a => a.work));
   document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light'; document.body.classList.toggle('slim', st.slim || narrow.matches);
   $('nav').innerHTML = `<div class="brand">${LOGO}<b>Plait</b><button class="b ico" data-a="slim" aria-label="Toggle sidebar" title="Toggle sidebar">${ic('side')}</button></div>
   <button class="nl" data-a="home" title="New"${cur(R.v === 'home')}>${ic('pen')}<span>New</span></button><button class="nl" data-a="find" title="Find">${ic('find')}<span>Find</span><kbd>Ctrl K</kbd></button>
   <button class="nl" data-a="tools" title="Plugins and tools"${cur(R.v === 'tools')}>${ic('plug')}<span>Plugins and tools</span></button>
+  <button class="nl" data-a="autos" title="Automations"${cur(R.v === 'autos')}>${ic('auto')}<span>Automations</span>${S.autos.some(a => needs.has(a.last?.work)) ? '<em title="Needs your answer"></em>' : ''}</button>
   ${un ? `<button class="nl" data-a="space" data-v="" title="Unfiled"${cur(R.v === 'space' && !R.id)}>${ic('tray')}<span>Unfiled</span><kbd>${un}</kbd></button>` : ''}
   ${out ? `<button class="nl" data-a="chats" title="Synced chats"${cur(R.v === 'chats' || (R.v === 'work' && work()?.chat))}>${ic('sync')}<span>Synced chats</span><kbd>${out}</kbd></button>` : ''}
   <div class="sph"><span>Your spaces</span><button class="b ico plus" data-a="newsp" aria-label="New space" title="New space">${ic('plus')}</button></div>
@@ -156,9 +158,10 @@ function thread(w) {
 }
 const notes = m => m.note ? `<span>${esc(m.note)}</span>` : '';
 function askCard(a) {
+  if (a.kind === 'auto') return autoCard(a);
   if (a.kind === 'team') return `<section class="hand ${a.ai}" aria-label="Permission"><h2>${AI[a.ai]} wants to start ${a.tasks.length === 1 ? 'one agent' : `${a.tasks.length} agents`}</h2><ul class="team">${a.tasks.map(t => `<li><details><summary>${nm(t.ai)}<span>${esc(t.title)}<small>${[t.model ? esc(t.model) : ({ light: 'Small model', heavy: 'Strong model' })[t.level] || '', t.files?.length ? `writes ${esc(t.files.join(', '))}` : 'only reads'].filter(Boolean).join(' · ')}</small></span>${ic('chev', 'chev')}</summary><p>${esc(t.brief)}</p></details></li>`).join('')}</ul><p class="soft">Each one uses its own plan. ${a.tasks.some(t => t.files?.length) ? 'They can write only the files shown, and run no commands.' : 'None of them can change your files.'}${a.tasks.some(t => BUILT.includes(t.ai)) ? ` ${[...new Set(a.tasks.map(t => t.ai).filter(x => BUILT.includes(x)))].map(x => AI[x]).join(', ')} can read this work’s folder and search the web.` : ''}</p><div class="acts"><button class="b go" data-a="yes" data-v="${a.id}">Start</button><button class="b" data-a="no" data-v="${a.id}">Do it without them</button></div></section>`;
   if (a.kind === 'question') return `<form class="hand ${a.ai}" data-ask="${a.id}"><h2>${AI[a.ai]} has a question</h2>${a.questions.map((q, i) => `<fieldset data-q="${esc(q.id)}"><legend>${esc(q.text)}</legend>${q.options.map(o => `<label class="op"><input type="${q.many ? 'checkbox' : 'radio'}" name="q${i}" value="${esc(o.label)}"><span>${esc(o.label)}${o.note ? `<small>${esc(o.note)}</small>` : ''}</span></label>`).join('')}<input class="fld" name="own" placeholder="Or write your own answer" aria-label="Your own answer"></fieldset>`).join('')}<div class="acts"><button class="b go">Answer</button><button type="button" class="b up" data-a="no" data-v="${a.id}">Skip</button></div></form>`;
-  return `<section class="hand ${a.to || a.ai}" aria-label="Permission"><h2>${a.kind === 'relay' ? `${AI[a.ai]} wants to ask ${AI[a.to]}` : `${AI[a.ai]} wants to use: ${esc(a.name)}`}</h2>${a.detail && a.detail !== a.full ? `<p class="soft">${esc(a.detail)}</p>` : ''}${a.diff?.length ? `${a.diff.map(diffView).join('')}<details class="raw"><summary class="soft">Exactly what it sends${ic('chev', 'chev')}</summary><pre>${esc(a.full)}</pre></details>` : `<pre>${esc(a.full)}</pre>`}${a.kind === 'relay' ? `<p class="soft">This text goes to ${AI[a.to]} and uses that plan.</p>` : ''}<div class="acts"><button class="b go" data-a="yes" data-v="${a.id}" title="Allow once" data-key="Alt Y">Allow once</button>${a.canAlways ? `<button class="b up" data-a="always" data-v="${a.id}">${a.kind === 'relay' ? `Always ask ${AI[a.to]} here` : ({ files: 'Allow all file changes in this work', work: 'Allow in this work', tool: 'Allow this tool in this work', site: 'Allow this site in this work' })[a.scope] || 'Allow this exact action in this work'}</button>` : ''}<button class="b" data-a="no" data-v="${a.id}" title="Don't allow" data-key="Alt N">Don't allow</button></div></section>`;
+  return `<section class="hand ${a.to || a.ai}" aria-label="Permission"><h2>${a.kind === 'relay' ? `${AI[a.ai]} wants to ask ${AI[a.to]}` : `${AI[a.ai]} wants to use: ${esc(a.name)}`}</h2>${a.detail && a.detail !== a.full ? `<p class="soft">${esc(a.detail)}</p>` : ''}${a.diff?.length ? `${a.diff.map(diffView).join('')}<details class="raw"><summary class="soft">Exactly what it sends${ic('chev', 'chev')}</summary><pre>${esc(a.full)}</pre></details>` : `<pre>${esc(a.full)}</pre>`}${a.kind === 'relay' ? `<p class="soft">This text goes to ${AI[a.to]} and uses that plan.</p>` : ''}<div class="acts"><button class="b go" data-a="yes" data-v="${a.id}" title="Allow once" data-key="Alt Y">Allow once</button>${a.canAlways ? `<button class="b up" data-a="always" data-v="${a.id}">${a.kind === 'relay' ? `Always ask ${AI[a.to]} here` : ({ files: 'Allow all file changes in this work', work: 'Allow in this work', tool: 'Allow this tool in this work', site: 'Allow this site in this work' })[a.scope] || 'Allow this exact action in this work'}</button>`.replace('in this work<', a.repeats ? 'in this automation<' : 'in this work<') : ''}<button class="b" data-a="no" data-v="${a.id}" title="Don't allow" data-key="Alt N">Don't allow</button></div></section>`;
 }
 function limitCard(w) {
   const next = order().filter(a => a !== w.limit.ai && usable(a)), n = pick.next || next[0];
@@ -176,10 +179,10 @@ function draw(enter) {
   if (R.v === 'work' && !work()) R = { v: 'home' };
   if (R.v !== 'work') { st.classList.remove('who'); shell = ''; }
   if (R.v === 'home') {
-    const L = all().sort((x, y) => !!y.pin - !!x.pin).slice(0, 6), C = chats().slice(0, L.length > 3 ? 3 : 6);
+    const L = all().filter(tidy).sort((x, y) => !!y.pin - !!x.pin).slice(0, 6), C = chats().slice(0, L.length > 3 ? 3 : 6);
     m.innerHTML = `<div class="home"><h1>What are you working on?</h1>${comp('Ask anything, or type / for commands')}${L.length ? `<div class="sec">Pick up where you left off</div>${L.map(w => row(w)).join('')}` : ''}${S.settings.spaces.length ? '' : `<div class="sec">Make your first space</div><p class="soft">A space keeps one course or project together, whichever AI you use. You can change everything later.</p><div class="acts">${[['Assignments', 'book', 145], ['Research', 'compass', 300], ['Coding', 'code', 255]].map(([n, i, h]) => `<button class="b up" data-a="first" data-v="${n}|${i}|${h}"><span class="sp" style="--h:${h};display:flex">${ic(i)}</span>${n}</button>`).join('')}</div>`}${C.length ? `<div class="sec">From your AI programs</div>${C.map(w => row(w)).join('')}` : ''}</div>`;
   } else if (R.v === 'space') {
-    const s = space(R.id), L = all().filter(w => s ? w.sp === s.id : loose(w)); if ($('sab') && document.activeElement === $('sab') && !enter) return;
+    const s = space(R.id), L = all().filter(w => (s ? w.sp === s.id : loose(w)) && tidy(w)); if ($('sab') && document.activeElement === $('sab') && !enter) return;
     m.innerHTML = `<div class="page"><div class="ph">${s ? `<svg class="i sp" style="--h:${s.h}" viewBox="0 0 24 24" aria-hidden="true"><path d="${I[s.icon]}"/></svg>` : ic('tray')}<h1>${s ? esc(s.name) : 'Unfiled'}</h1><div class="r"><button class="b" data-a="group" aria-haspopup="true">Group by ${({ label: 'label', ai: 'AI', due: 'due date', none: 'nothing' })[S.settings.group]}${ic('chev', 'chev')}</button>${s ? `<button class="b up" data-a="editsp" data-v="${s.id}">Customize</button><button class="b ico" data-a="spmore" aria-label="More" title="More" aria-haspopup="true">${ic('more')}</button>` : ''}</div></div>${s ? comp('Start something in ' + s.name) + about(s) : ''}${L.length ? groups(L).map(([n, v]) => `${n ? `<div class="sec">${esc(n)}</div>` : '<div style="height:24px"></div>'}${v.map(w => row(w)).join('')}`).join('') : '<p class="empty">Nothing here yet. Write your first message above and it will be kept in this space.</p>'}</div>`;
   } else if (R.v === 'chats') {
     const L = [...chats(), ...all().filter(w => w.web && !space(w.sp))].filter(w => !from || w.segs[0].ai === from).sort((x, y) => y.at - x.at), days = new Map; L.slice(0, many).forEach(w => days.set(when(w.at), [...(days.get(when(w.at)) || []), w]));
@@ -187,6 +190,7 @@ function draw(enter) {
     <div class="seg3" role="group" aria-label="AI"><button class="b" data-a="from" data-v="" aria-pressed="${!from}">All</button>${BUILT.filter(a => S.chats[a].length || L.some(w => w.segs[0].ai === a)).map(a => `<button class="b" data-a="from" data-v="${a}" aria-pressed="${from === a}">${nm(a)}</button>`).join('')}</div>
     ${[...days].map(([d, v]) => `<div class="sec">${d}</div>${v.map(w => row(w)).join('')}`).join('') || '<p class="empty">No chats found yet.</p>'}${L.length > many ? `<div class="acts"><button class="b up" data-a="moreChats">Show older chats</button></div>` : ''}</div>`;
   } else if (R.v === 'tools') toolsPage(m);
+  else if (R.v === 'autos') autosPage(m, enter);
   else if (R.v === 'settings') settingsPage(m);
   else {
     const w = work(), s = space(w.sp), asks = S.asks.filter(a => a.work === w.id), busy = S.busy.includes(w.id), live = w.segs.at(-1).m.some(x => x.live), total = spent(w);
@@ -292,10 +296,10 @@ const act = {
     if ($('nlb')) $('nlb').onkeydown = e => { const t = e.target.value.trim(); if (e.key !== 'Enter' || !t) return; if (!L.includes(t)) { L.push(t); saveSettings(); } shut(); change(id, { label: t }); };
   },
   more(v, el) {
-    const w = work(); pop(el, `<label class="lbl" for="wt">Title</label><input class="fld" id="wt" maxlength="90" value="${esc(w.t)}"><div style="height:6px"></div>${op('due', ic('clock'), 'Due date', w.due ? due(w.due) : 'None')}${op('open', ic('tray'), 'Open its folder')}${op('find', ic('find'), 'Find in this conversation', 'Ctrl F')}${op('export', ic('down'), 'Save as a file', 'Word, PDF or Markdown')}${w.chat ? '' : op('del', ic('bin'), 'Delete this work')}`, async x => {
+    const w = work(); pop(el, `<label class="lbl" for="wt">Title</label><input class="fld" id="wt" maxlength="90" value="${esc(w.t)}"><div style="height:6px"></div>${op('due', ic('clock'), 'Due date', w.due ? due(w.due) : 'None')}${op('open', ic('tray'), 'Open its folder')}${op('find', ic('find'), 'Find in this conversation', 'Ctrl F')}${op('export', ic('down'), 'Save as a file', 'Word, PDF or Markdown')}${w.chat ? '' : op('rep', ic('auto'), 'Repeat this', 'Make it an automation')}${w.chat ? '' : op('del', ic('bin'), 'Delete this work')}`, async x => {
       if (x === 'due') return calendar(el, w.due, d => change(w.id, { due: d }));
       shut(); if (x === 'open') return plait.openFolder(w.id);
-      if (x === 'find') return finder(); if (x === 'export') return exportMenu(el, { id: w.id }); act.drop(w.id);
+      if (x === 'find') return finder(); if (x === 'rep') return act.repeat(w.id); if (x === 'export') return exportMenu(el, { id: w.id }); act.drop(w.id);
     });
     if (!$('wt')) return; $('wt').onchange = e => change(w.id, { t: e.target.value.trim() || w.t });
   },
@@ -336,7 +340,7 @@ document.addEventListener('pointerdown', e => { if (!e.target.closest('#pop') &&
 $('slash').addEventListener('pointerdown', e => e.preventDefault()); // keep the caret in the message
 document.addEventListener('submit', e => {
   if (e.target.closest('dialog')) return; // a dialog closes itself
-  e.preventDefault(); const id = e.target.dataset.ask; if (!id) return send();
+  e.preventDefault(); if (e.target.dataset.make) return act.aMake(); const id = e.target.dataset.ask; if (!id) return send();
   const answers = {}; e.target.querySelectorAll('fieldset').forEach(f => { const own = f.querySelector('[name=own]').value.trim(), v = [...f.querySelectorAll(':checked')].map(x => x.value); if (own) v.push(own); answers[f.dataset.q] = v; });
   plait.answer(id, { ok: true, answers });
 });
@@ -395,7 +399,8 @@ plait.on((type, d) => {
   if (type === 'quiet') { (S.quiet ||= {})[d.id] = d.at; return; }
   if (type === 'servers') { S.servers = d; if (R.v === 'tools') draw(); return; }
   if (type === 'asks' || type === 'busy') { S[type] = d; if (fixed()) nav(); else draw(); return; }
+  if (type === 'autos') { S.autos = d; if (fixed()) nav(); else draw(); return; }
   S[type] = d; stale(); nav();
 });
-plait.state().then(s => { S = s; works = new Map(s.works.map(w => [w.id, w])); Object.assign(act, setAct, toolAct, moreAct); $('main').addEventListener('scroll', () => { if (R.v === 'settings') spy(); }, { passive: true }); applyLook(); draw(1); $('ask').focus(); if (S.settings.restored) { delete S.settings.restored; S.settings.restored = false; saveSettings(); sure('Backup restored', 'To be safe, AIs and servers you added are turned off, and permissions are back to asking. Turn on what you trust in Settings and in Plugins and tools.', 'OK'); } });
+plait.state().then(s => { S = s; works = new Map(s.works.map(w => [w.id, w])); Object.assign(act, setAct, toolAct, moreAct, autoAct); $('main').addEventListener('scroll', () => { if (R.v === 'settings') spy(); }, { passive: true }); applyLook(); draw(1); $('ask').focus(); if (S.settings.restored) { delete S.settings.restored; S.settings.restored = false; saveSettings(); sure('Backup restored', 'To be safe, automations and the AIs and servers you added are turned off, and permissions are back to asking. Turn on what you trust in Settings and in Plugins and tools.', 'OK'); } });
 setInterval(() => { if (!$('pop').classList.contains('open')) nav(); if (R.v === 'work' && work()?.limit) draw(); else paint(); }, 60000); // reset times pass while the window is open
