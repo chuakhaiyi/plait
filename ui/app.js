@@ -73,17 +73,17 @@ function paint() {
   const p = plan(), busy = R.v === 'work' && S.busy.includes(R.id); c.className = 'comp ' + p.ai;
   $('aiB').innerHTML = nm(p.ai) + ic('chev', 'chev');
   if ($('spB')) $('spB').innerHTML = spIcon(p.sp) + `<span>${p.sp ? esc(p.sp.name) : 'Unfiled'}</span>` + ic('chev', 'chev');
-  const b = c.querySelector('.send'), stop = busy && !p.t.trim(); b.disabled = !busy && !p.t.trim(); b.dataset.busy = stop ? 1 : ''; b.setAttribute('aria-label', stop ? 'Stop' : busy ? 'Send when this answer is done' : 'Send');
+  const b = c.querySelector('.send'), full = p.t.trim() || files.length, stop = busy && !full; b.disabled = !busy && !full; b.dataset.busy = stop ? 1 : ''; b.setAttribute('aria-label', stop ? 'Stop' : busy ? 'Send when this answer is done' : 'Send');
   if (b.dataset.icon !== String(stop)) { b.dataset.icon = stop; b.innerHTML = ic(stop ? 'stop' : 'send'); }
   if (R.v === 'work') price(p.ai);
   const n = Math.ceil(p.t.length / 4) + (R.v === 'work' && p.ai !== last(work()) ? cost.n : 0);
   $('est').textContent = busy ? (p.t.trim() ? 'Sends when this answer is done' : elapsed(work())) : p.t.trim() ? `about ${k(n)} token${n === 1 ? '' : 's'}` : '';
-  $('clips').innerHTML = files.map((f, i) => `<button type="button" class="b chip" data-a="unclip" data-v="${i}" title="Remove">${ic('file')}${esc(f.split(/[\\/]/).pop())}${ic('shut')}</button>`).join('');
+  composer.cards($('clips'), files); $('ask').refresh();
   $('why').textContent = why(p);
 }
 const elapsed = w => { const t = w.segs.at(-1)?.m.findLast(m => m.r === 'you')?.at, s = t ? Math.max(0, Math.round((Date.now() - t) / 1000)) : 0; const q = S.quiet?.[w.id]; return q ? `No sign from ${AI[last(w)]} for ${Math.floor((Date.now() - q) / 60000)} min. You can wait or stop it.` : `Working, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 setInterval(() => { if (S && R.v === 'work' && S.busy.includes(R.id) && $('est') && work()?.full && !$('ask')?.value.trim()) $('est').textContent = elapsed(work()); }, 1000);
-const comp = ph => `<form class="comp"><div id="clips"></div><textarea id="ask" rows="1" placeholder="${esc(ph)}" aria-label="Message" aria-controls="slash"></textarea><div class="tools"><button type="button" class="b ico" data-a="attach" aria-label="Attach files" title="Attach files">${ic('clip')}</button><button type="button" class="b" id="aiB" data-a="ai" aria-haspopup="true" aria-label="Choose AI"></button>${R.v === 'home' ? '<button type="button" class="b" id="spB" data-a="sp" aria-haspopup="true" aria-label="Choose space"></button>' : ''}<button type="button" class="b ico" data-a="cmds" aria-label="Commands and skills" title="Commands and skills">${ic('slash')}</button><span id="est" class="soft" title="Your message and the messages this AI has not seen. Its own instructions and plugins add more."></span><button class="b go send"></button></div></form><p class="why" id="why" aria-live="polite"></p>`;
+const comp = ph => `<form class="comp"><div id="clips"></div>${composer.html(ph)}<div class="tools"><button type="button" class="b ico" data-a="attach" aria-label="Attach files" title="Attach files">${ic('clip')}</button><button type="button" class="b" id="aiB" data-a="ai" aria-haspopup="true" aria-label="Choose AI"></button>${R.v === 'home' ? '<button type="button" class="b" id="spB" data-a="sp" aria-haspopup="true" aria-label="Choose space"></button>' : ''}<button type="button" class="b ico" data-a="cmds" aria-label="Commands and skills" title="Commands and skills">${ic('slash')}</button><span id="est" class="soft" title="Your message and the messages this AI has not seen. Its own instructions and plugins add more."></span><button class="b go send"></button></div></form><p class="why" id="why" aria-live="polite"></p>`;
 
 /* ---------- sidebar ---------- */
 function meter(a) {
@@ -230,6 +230,14 @@ function panel() {
   <h2>AI-use statement</h2>${w.statement ? `<textarea id="stm" aria-label="AI-use statement">${esc(w.statement)}</textarea><p class="soft" style="font-size:14px;margin:8px 0 12px">Check it against your course rules.</p><button class="b up" data-a="copy">${ic('copy')}Copy</button> <button class="b" data-a="stmt">Write again</button>` : `<p class="soft" style="margin-bottom:12px">Written from this record, for schools that ask how you used AI.</p><button class="b up" data-a="stmt">${ic('pen')}Write statement</button>`}</div>`;
 }
 
+/* ---------- what the message box asks for ---------- */
+const askBox = {
+  known: n => plaitCmds().some(([x]) => x === n.toLowerCase()) || info(plan().ai).commands.some(c => c.name === n),
+  openLink: url => plait.openLink(url), note: text => toast(text), enterSends: () => S.settings.enter !== 'ctrl',
+  async onLongPaste(x) { const d = draft(); d.f.push(await plait.keepPaste(x)); d.at = Date.now(); storeDrafts(); paint(); },
+  peek: p => plait.peekPaste(p), read: p => plait.readPaste(p), drop: p => { const d = draft(); d.f = d.f.filter(f => f !== p); storeDrafts(); paint(); },
+};
+
 /* ---------- slash menu ---------- */
 const slug = s => s.toLowerCase().replace(/[^\p{L}\p{N}.]+/gu, '-').replace(/^-|-$/g, ''); // the same rule as src/lib.js
 const plaitCmds = () => [...allSkills().map(s => [s.name, s.about]), ...order().filter(a => ['ready', 'checking'].includes(info(a).state)).map(a => ['ask ' + slug(AI[a]), `Ask ${AI[a]} on the side`])];
@@ -252,10 +260,10 @@ function choose(v) { const t = $('ask'); t.value = v + ' '; t.focus(); $('slash'
 const cutOff = w => { const m = w.segs.at(-1)?.m.findLast(m => m.r === 'ai' || m.r === 'you'); return m?.r === 'ai' && !!m.cut; };
 async function send() {
   const p = plan(); if (R.v === 'work' && S.busy.includes(R.id)) {
-    if (!p.t.trim()) return plait.stop(R.id); const key = page();
+    if (!p.t.trim() && !draft().f.length) return plait.stop(R.id); const key = page();
     try { await plait.send({ id: R.id, ai: p.ai, text: p.t, files: draft().f }); drafts[key] = { t: '', f: [] }; storeDrafts(); if ($('ask') && page() === key) $('ask').value = ''; draw(); $('main').scrollTop = 1e7; } catch (e) { oops(e); } return;
   }
-  if (!p.t.trim()) return;
+  if (!p.t.trim() && !draft().f.length) return;
   document.querySelector('.send').classList.add('fly'); $('slash').classList.remove('open');
   const from = R.v === 'work' ? last(work()) : null, key = page(), sent = draft().f;
   try {
@@ -368,7 +376,7 @@ document.addEventListener('keydown', e => {
     if (menu && ['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); const n = document.querySelectorAll('[data-s]').length; hot = (hot + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; return slash(); }
     if (menu && (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey))) { e.preventDefault(); return choose($('s' + hot).dataset.s); }
     if (e.key === 'ArrowUp' && !e.target.value && R.v === 'work') { const m = work().segs.flatMap(s => s.m).findLast(m => m.r === 'you'); if (m) { e.preventDefault(); e.target.value = m.t; paint(); } return; }
-    if (e.key === 'Enter' && !e.shiftKey && (S.settings.enter !== 'ctrl' || e.ctrlKey)) { e.preventDefault(); if (e.target.value.trim()) send(); }
+    if (e.key === 'Enter' && !e.shiftKey && (S.settings.enter !== 'ctrl' || e.ctrlKey)) { e.preventDefault(); if (e.target.value.trim() || draft().f.length) send(); }
   }
   if (e.target.id === 'q' && e.key === 'Enter') $('hits').querySelector('button')?.click();
   if (e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!$('find').open) act.find(); }
@@ -377,7 +385,7 @@ document.addEventListener('keydown', e => {
   if (e.ctrlKey && e.key.toLowerCase() === 'n') { e.preventDefault(); act.home(); }
 });
 $('find').addEventListener('click', e => { if (e.target === $('find')) $('find').close(); });
-const typing = e => !e.dataTransfer.types.includes('Files') && e.target.closest?.('input,textarea'); // dropped words go where you drop them
+const typing = e => !e.dataTransfer.types.includes('Files') && e.target.closest?.('input,textarea,#ask'); // dropped words go where you drop them
 document.addEventListener('dragover', e => { if (!typing(e)) e.preventDefault(); });
 document.addEventListener('drop', e => { if (typing(e)) return; e.preventDefault(); const t = $('ask'); if (!t) return; const L = [...e.dataTransfer.files].map(plait.pathOf).filter(Boolean); if (L.length) draft().f.push(...L); else { const x = e.dataTransfer.getData('text/plain'); if (x) { t.value += (t.value && !/\s$/.test(t.value) ? ' ' : '') + x; t.focus(); } } paint(); });
 dark.addEventListener('change', () => nav());
@@ -414,5 +422,5 @@ plait.on((type, d) => {
   if (type === 'autos') { S.autos = d; if (fixed()) nav(); else draw(); return; }
   S[type] = d; stale(); nav();
 });
-plait.state().then(s => { S = s; works = new Map(s.works.map(w => [w.id, w])); Object.assign(act, setAct, toolAct, moreAct, autoAct); $('main').addEventListener('scroll', () => { if (R.v === 'settings') spy(); }, { passive: true }); applyLook(); draw(1); $('ask').focus(); if (S.settings.restored) { delete S.settings.restored; S.settings.restored = false; saveSettings(); sure('Backup restored', 'To be safe, automations and the AIs and servers you added are turned off, and permissions are back to asking. Turn on what you trust in Settings and in Plugins and tools.', 'OK'); } });
+plait.state().then(s => { S = s; works = new Map(s.works.map(w => [w.id, w])); Object.assign(act, setAct, toolAct, moreAct, autoAct); $('main').addEventListener('scroll', () => { if (R.v === 'settings') spy(); }, { passive: true }); applyLook(); composer.setup(askBox); plait.cleanPastes(Object.values(drafts).flatMap(d => d.f)); draw(1); $('ask').focus(); if (S.settings.restored) { delete S.settings.restored; S.settings.restored = false; saveSettings(); sure('Backup restored', 'To be safe, automations and the AIs and servers you added are turned off, and permissions are back to asking. Turn on what you trust in Settings and in Plugins and tools.', 'OK'); } });
 setInterval(() => { if (!$('pop').classList.contains('open')) nav(); if (R.v === 'work' && work()?.limit) draw(); else paint(); }, 60000); // reset times pass while the window is open

@@ -1,0 +1,43 @@
+/* The message box and the sheets of paper above it. */
+:root{--skill:oklch(.5 .17 312);--link:oklch(.5 .16 256)}
+:root[data-theme=dark]{--skill:oklch(.8 .12 314);--link:oklch(.77 .11 250)}
+.comp .ask{display:block;min-height:28px;max-height:200px;margin:0 0 0 -6px;padding:0 6px;overflow-y:auto;overflow-x:hidden;font-size:16.5px;line-height:1.5;outline:0;white-space:pre-wrap;overflow-wrap:anywhere;caret-color:var(--ai,var(--ink));position:relative;cursor:text}
+.home .comp .ask{min-height:54px}
+.ask::-webkit-scrollbar-track{margin:10px 0}
+.ask[data-empty]::before{content:attr(placeholder) / "";position:absolute;inset:0 6px auto;color:var(--soft);pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t-cmd{color:var(--skill);font-weight:600;border-radius:5px;background:color-mix(in oklch,var(--skill) 11%,transparent);box-shadow:0 0 0 3px color-mix(in oklch,var(--skill) 11%,transparent)}
+.t-cmd.t-try{color:inherit;font-weight:inherit;background:none;box-shadow:none;text-decoration:underline dotted color-mix(in oklch,var(--skill) 70%,transparent) 1.5px;text-underline-offset:5px}
+.t-url{color:var(--link)}
+.ask.ctrl .t-url{cursor:pointer;text-decoration:underline 1px;text-underline-offset:3px}.ask.ctrl .t-url:hover{text-decoration-thickness:2px}
+.t-mark{color:var(--soft);font-variant-numeric:tabular-nums}
+/* Code keeps the colour of the text. Only its shape and letters change. */
+.t-pill{font:.87em/1.4 "Cascadia Code",Consolas,monospace;padding:2px 6px;border-radius:7px;background:var(--well);box-shadow:inset 0 1px 2px oklch(.2 .03 250/.13);-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.k-open,.k-code,.k-close{position:relative;padding:0 14px;background:var(--well);font:14px/1.55 "Cascadia Code",Consolas,monospace;tab-size:2}
+.k-code,.k-close{margin-top:-1px;padding-top:1px}
+.k-open{margin-top:6px;padding-top:8px;padding-right:200px;border-radius:12px 12px 0 0;box-shadow:inset 0 2px 2px -1px oklch(.2 .03 250/.1)}
+.k-open:last-child,.k-code:last-child{padding-bottom:10px;border-bottom-left-radius:12px;border-bottom-right-radius:12px}
+.k-close{margin-bottom:6px;padding-bottom:5px;border-radius:0 0 12px 12px}
+.t-tick,.k-close{color:color-mix(in oklch,var(--soft) 55%,transparent)}
+.k-open,.k-close{font-size:12.5px}.t-lang{color:var(--soft);font-weight:600}
+.k-open::after{content:"Press \2193  at the end to leave" / "";position:absolute;right:14px;top:9px;font:12.5px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:var(--soft);opacity:0;transition:opacity .2s;pointer-events:none;user-select:none}
+.k-open.here::after{opacity:1}
+
+/* Pasted text and pictures: a sheet of paper, with the next sheet showing under it */
+#clips{align-items:flex-end}#clips:has(.leaf){max-height:252px;overflow:hidden auto;padding:4px 4px 8px;margin:-8px 0 4px -12px}
+.leaf{position:relative;width:166px;height:104px;margin:0 6px 5px 2px}
+.leaf::before{content:"";position:absolute;inset:6px 5px -4px;border-radius:12px;background:var(--sheet);box-shadow:var(--s1);transform:rotate(1.6deg);transition:transform .45s var(--spring)}
+.leaf .face{position:relative;display:flex;flex-direction:column;width:100%;height:100%;overflow:hidden;border-radius:12px;background:linear-gradient(color-mix(in oklch,var(--lift) 60%,var(--sheet)),var(--sheet));box-shadow:var(--edge),var(--s1),0 0 0 1px var(--hover);transition:transform .45s var(--spring),box-shadow .3s var(--out)}
+.leaf:hover .face,.leaf:focus-within .face{transform:translateY(-2px);box-shadow:var(--edge),var(--s2),0 0 0 1px var(--hover)}.leaf:hover::before,.leaf:focus-within::before{transform:rotate(3.2deg)}
+:root[data-theme=dark] .leaf .face,:root[data-theme=dark] .leaf::before{background:color-mix(in oklch,var(--lift) 93%,var(--ink))}
+.leaf .face:active{transform:scale(.98);transition-duration:.08s}
+.leaf .lines{flex:1;min-height:0;padding:9px 11px 0;overflow:hidden;white-space:pre;font:8.5px/1.5 "Cascadia Code",Consolas,monospace;color:var(--soft);-webkit-mask:linear-gradient(#000 45%,transparent);mask:linear-gradient(#000 45%,transparent)}
+.leaf .what{padding:4px 11px 8px;font-size:13px;line-height:1.35}.leaf .what b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.leaf .what small{font-size:12px;color:var(--soft)}
+.leaf.pic img{flex:1;min-height:0;width:100%;object-fit:cover}
+.leaf .acts1{position:absolute;right:5px;top:5px;display:flex;gap:4px;opacity:0;transition:opacity .16s}.leaf:hover .acts1,.leaf:focus-within .acts1{opacity:1}
+.leaf .acts1 button{display:grid;place-items:center;width:26px;height:26px;border-radius:9px;background:var(--lift);box-shadow:var(--edge),var(--s1)}.leaf .acts1 .i{width:15px;height:15px}.leaf .acts1 button:hover{box-shadow:var(--edge),var(--s2)}
+.leaf.fresh{animation:leafIn .5s var(--spring)}@keyframes leafIn{from{opacity:0;transform:translateY(14px) rotate(-3deg) scale(.94)}}
+#leafView{width:min(820px,calc(100vw - 48px));height:min(720px,calc(100vh - 90px));margin:auto;padding:18px 20px 18px 24px;flex-direction:column;gap:12px}#leafView[open]{display:flex}
+#leafView header{display:flex;align-items:center;gap:12px}#leafView h2{font-size:18px;font-weight:640;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#leafView header .ico{margin-left:auto}#leafView .soft{white-space:nowrap}
+#leafView .full{flex:1;min-height:0;overflow:auto;border-radius:14px;background:var(--sheet);box-shadow:inset 0 0 0 1px var(--hover);outline-offset:-2px}#leafView pre{margin:0;padding:20px 24px;font:13.5px/1.6 "Cascadia Code",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}#leafView img{display:block;max-width:100%;margin:auto}#leafView .acts{margin:0}
+@media(prefers-contrast:more){.leaf .face,.t-pill{outline:1px solid var(--ink)}.t-cmd{text-decoration:underline}}
+@media(prefers-reduced-motion:reduce){.leaf,.leaf *,.leaf::before{transition:none;animation:none}.leaf.fresh{animation:none}}

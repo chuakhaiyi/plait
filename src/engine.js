@@ -371,6 +371,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
   async function send({ id, sp = '', ai, text, files: extra = [], self = false, auto, steps }) {
     if (!AIS.includes(ai)) throw new Error('Unknown AI');
     text = String(text).trim();
+    if (!text && extra.length) text = extra.length > 1 ? 'Look at the attached files.' : 'Look at the attached file.';
     if (!text) throw new Error('Write a message first.');
     if (id && isChat(id)) id = await adopt(id);
     let w = id && get(id), cmd = command(text) || teamwork(text, ai, AIS.filter(a => a !== ai && ready(a)));

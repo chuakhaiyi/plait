@@ -99,8 +99,6 @@ h1{font:640 30px/1.18 "Segoe UI Variable Display","Segoe UI",system-ui,sans-seri
 
 .comp{border-radius:22px;background:var(--lift);padding:16px 12px 12px 20px;box-shadow:var(--edge),var(--s2),0 22px 50px -26px color-mix(in oklch,var(--ai) 60%,transparent);transition:box-shadow .35s var(--out),transform .35s var(--out)}
 .comp:focus-within{transform:translateY(-1px);box-shadow:var(--edge),var(--s2),0 26px 56px -20px color-mix(in oklch,var(--ai) 85%,transparent)}
-.comp textarea{display:block;width:100%;min-height:28px;max-height:200px;resize:none;font-size:16.5px;line-height:1.5;outline:0;field-sizing:content}
-.home .comp textarea{min-height:54px}
 .tools{display:flex;align-items:center;gap:2px;margin:10px 0 0 -8px;flex-wrap:wrap}
 .tools .send{margin-left:auto}
 .tools .b{font-size:14px;padding:0 10px}.tools .b.ico,.tools .send{padding:0}

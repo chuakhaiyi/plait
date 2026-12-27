@@ -8,12 +8,13 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test --test-force-exit test/unit.test.js test/sync.test.js test/where.test.js test/export.test.js test/harness.test.js test/site.test.js",
+    "test": "node --test --test-force-exit test/unit.test.js test/composer.test.js test/sync.test.js test/where.test.js test/export.test.js test/harness.test.js test/site.test.js",
     "build": "node build/build.js"
   },
   "dependencies": {
     "dompurify": "^3.5.2",
     "marked": "^18.4.4",
+    "pdfjs-dist": "^6.5.438",
     "temml": "^0.14.1"
   },
   "devDependencies": {

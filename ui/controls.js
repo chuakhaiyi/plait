@@ -79,11 +79,12 @@ function dial(box, value, changed) {
 // Windows' spelling suggestions and clipboard come from the main process, the menu itself is ours.
 function rightClick(d) {
   const from = document.activeElement, spot = { getBoundingClientRect: () => ({ left: d.x, top: d.y, bottom: d.y, width: 0 }), contains: () => false, isConnected: false };
+  const url = document.elementFromPoint(d.x, d.y)?.closest('.t-url')?.textContent, to = url ? composer.address(url) : ''; if (to) d.link = to;
   const sel = getSelection(), quote = !d.editable && d.selected && work()?.full && !work().chat && document.querySelector('.talk')?.contains(sel.anchorNode) ? sel.toString().trim() : '';
   const L = [...d.suggestions.map((s, i) => op('s' + i, ic('ok'), esc(s))), ...(d.word ? [op('learn', ic('plus'), 'Add to dictionary')] : []),
-    ...(d.editable && d.selected ? [op('cut', ic('clip'), 'Cut')] : []), ...(d.selected ? [op('copy', ic('copy'), 'Copy')] : []), ...(quote ? [op('keep', ic('book'), 'Save this passage')] : []), ...(d.editable && d.canPaste ? [op('paste', ic('tray'), 'Paste')] : []), ...(d.link ? [op('link', ic('globe'), 'Copy link')] : [])];
+    ...(d.editable && d.selected ? [op('cut', ic('clip'), 'Cut')] : []), ...(d.selected ? [op('copy', ic('copy'), 'Copy')] : []), ...(quote ? [op('keep', ic('book'), 'Save this passage')] : []), ...(d.editable && d.canPaste ? [op('paste', ic('tray'), 'Paste')] : []), ...(to ? [op('open', ic('globe'), 'Open link')] : []), ...(d.link ? [op('link', ic('globe'), 'Copy link')] : [])];
   if (!L.length) return;
-  pop(spot, L.join(''), v => { shut(); from?.focus?.({ preventScroll: true }); if (v === 'keep') return keepPassage(quote); if (v[0] === 's' && v !== 'selectAll') plait.clip('replace', d.suggestions[+v.slice(1)]); else if (v === 'learn') plait.clip('learn', d.word); else if (v === 'link') plait.clip('link', d.link); else plait.clip(v); });
+  pop(spot, L.join(''), v => { shut(); from?.focus?.({ preventScroll: true }); if (v === 'keep') return keepPassage(quote); if (v === 'open') return plait.openLink(to); if (v[0] === 's' && v !== 'selectAll') plait.clip('replace', d.suggestions[+v.slice(1)]); else if (v === 'learn') plait.clip('learn', d.word); else if (v === 'link') plait.clip('link', d.link); else plait.clip(v); });
 }
 
 // A picture that cannot be loaded becomes its description, not a broken icon.
