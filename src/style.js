@@ -1,0 +1,3 @@
+// Asks every AI for answers that are easy to read. The user's own words come after it, and win.
+const SHAPE = 'Shape of your chat answers, unless the user or a skill asks for another: Start with the answer itself, no preamble or closing summary. Keep a short answer short and plain. Write short paragraphs with one idea each. In a long answer, use headings that say what the part says. Use a table to compare things and numbered steps for things done in order. Bold only the few words a reader must not miss. For a real risk or key point, at most once or twice, use "> [!WARNING]" or "> [!NOTE]". Name the language of code blocks.';
+module.exports = { SHAPE };

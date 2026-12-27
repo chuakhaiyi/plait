@@ -6,15 +6,15 @@
 let sums = []; const hold = (t, wide) => `\ue000${sums.push([t, wide]) - 1}\ue001`;
 marked.use(mathRules(hold));
 const formula = ([t, wide]) => { const e = document.createElement(wide ? 'div' : 'span'); e.className = 'sum'; try { e.innerHTML = temml.renderToString(t, { displayMode: wide, trust: false, throwOnError: true }); } catch { const c = document.createElement('code'); c.textContent = t; e.replaceChildren(c); } return e; };
-function md(t) {
-  sums = []; const box = DOMPurify.sanitize(marked.parse(String(t).replace(/[\ue000\ue001]/g, ''), { gfm: true, breaks: true }), { FORBID_TAGS: ['style', 'form', 'input', 'button'], FORBID_ATTR: ['style', 'class', 'id', 'title'], ALLOW_DATA_ATTR: false, RETURN_DOM_FRAGMENT: true });
+function md(t, o) {
+  sums = []; const box = DOMPurify.sanitize(marked.parse(String(t).replace(/[\ue000-\ue005]/g, ''), { gfm: true, breaks: true }), { FORBID_TAGS: ['style', 'form', 'input', 'button', 'select', 'textarea', 'option', 'optgroup', 'datalist', 'label', 'fieldset', 'legend', 'dialog', 'audio', 'video', 'map', 'area', 'marquee'], FORBID_ATTR: ['style', 'class', 'id', 'title', 'name', 'role', 'tabindex', 'popover', 'bgcolor', 'background', 'color', 'face'], ALLOW_ARIA_ATTR: false, ALLOW_DATA_ATTR: false, RETURN_DOM_FRAGMENT: true });
   if (sums.length) {
     const nodes = [], walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT); while (walk.nextNode()) if (walk.currentNode.data.includes('\ue000')) nodes.push(walk.currentNode);
     for (const n of nodes) n.replaceWith(...n.data.split(/(\ue000\d+\ue001)/).filter(Boolean).map(x => x[0] === '\ue000' && sums[+x.slice(1, -1)] ? formula(sums[+x.slice(1, -1)]) : x));
     for (const e of box.querySelectorAll('[alt*="\ue000"]')) e.alt = e.alt.replace(/\ue000(\d+)\ue001/g, (_, i) => sums[+i]?.[0] || '');
   }
   for (const a of box.querySelectorAll('a[href]')) a.title = a.getAttribute('href'); // see where a link goes before pressing it
-  for (const p of box.querySelectorAll('pre')) { const d = document.createElement('div'); d.className = 'cb'; p.replaceWith(d); d.append(p); d.insertAdjacentHTML('beforeend', `<button class="b ico" data-a="copyCode" aria-label="Copy code" title="Copy code">${ic('copy')}</button>`); }
+  reading(box, o);
   const out = document.createElement('div'); out.append(box); return out.innerHTML;
 }
 
@@ -97,7 +97,7 @@ function keepPassage(text) {
   const w = work(), node = getSelection().anchorNode?.parentElement?.closest('[id^="m-"]'), i = node ? +node.id.split('-')[1] : w.segs.length - 1, m = node && w.segs[i]?.m[+node.id.split('-')[2]], x = { id: crypto.randomUUID(), sp: space(w.sp) ? w.sp : '', work: w.id, from: w.t, by: m?.r === 'you' ? 'you' : AI[m?.ai || w.segs[i]?.ai] || '', t: text.slice(0, 4000), at: Date.now() };
   S.settings.keep.unshift(x); saveSettings(); toast(x.sp ? `Saved in ${space(w.sp).name}.` : 'Saved. Move this conversation to a space to see it there.');
 }
-const rich = (el, text) => { const c = el.cloneNode(true); c.querySelectorAll('button').forEach(b => b.remove()); return navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([c.innerHTML], { type: 'text/html' }) })]).then(() => toast('Copied'), () => navigator.clipboard.writeText(text).then(() => toast('Copied'), () => toast('Could not copy. Select the text instead.'))); };
+const rich = (el, text) => { const c = reading.bare(el.cloneNode(true)); return navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([c.innerHTML], { type: 'text/html' }) })]).then(() => toast('Copied'), () => navigator.clipboard.writeText(text).then(() => toast('Copied'), () => toast('Could not copy. Select the text instead.'))); };
 
 const moreAct = {
   copyCode(v, el) { navigator.clipboard.writeText(el.parentElement.querySelector('pre').textContent.replace(/\n$/, '')).then(() => toast('Copied'), () => toast('Could not copy. Select the text instead.')); },

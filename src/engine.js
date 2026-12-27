@@ -2,7 +2,7 @@
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const { AIS, NAME, register, slug, flat, line, catchUp, compose, brief, command, title, clip, cut: shorten, estimate, LEVELS, pickModel } = require('./lib');
 const { tools: hubTools, PAGE } = require('./hub'), { builtIn, part: skillPart } = require('./skills'), servers = require('./mcp'), { diff } = require('./diff'), changes = require('./changes'), check = require('./check');
-const { teamwork } = require('./lib'), os = require('node:os'), plan = require('./autos');
+const { SHAPE } = require('./style'), { teamwork } = require('./lib'), os = require('node:os'), plan = require('./autos');
 
 const today = () => new Date().toLocaleDateString('sv'); // local date, YYYY-MM-DD
 const EMPTY = { state: 'checking', windows: [], commands: [], models: [], mcp: [], plugins: [] };
@@ -138,7 +138,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
   const mode = (w, ai) => provider(ai) || (settings.load[ai] !== 'full' && !w.full?.[ai]) ? 'light' : 'full';
   // An AI's session carries what it was started with, so light and full ones are kept apart.
   const kind = (w, ai) => mode(w, ai) === 'full' ? ai : ai + ':light';
-  const about = (ai, light, w, light0) => { const s = settings.spaces.find(x => x.id === w?.sp), shelf = (s?.shelf || []).filter(f => fs.existsSync(path.join(folderFor(w), f))); return [light && `You are ${NAME[ai]} in Plait, a desktop app where one person works with several AIs. Answer in Markdown. Use tools only when they help.`, settings.about && `About the user, in their words: ${settings.about}`, s?.about && `For everything in "${s.name}", the user says: ${s.about}`, s?.check && !light0 && `This folder has a check the user trusts: ${s.check}. After you change files, call run_check and fix what fails before you say the work is done.`, 'Before you finish, check the result against the request. Say plainly what you could not check.', shelf.length && `Files the user keeps in the working folder for "${s.name}", to read when they matter: ${shelf.join(', ')}`].filter(Boolean).join('\n\n'); };
+  const about = (ai, light, w, light0) => { const s = settings.spaces.find(x => x.id === w?.sp), shelf = (s?.shelf || []).filter(f => fs.existsSync(path.join(folderFor(w), f))); return [light && `You are ${NAME[ai]} in Plait, a desktop app where one person works with several AIs. Answer in Markdown. Use tools only when they help.`, SHAPE, settings.about && `About the user, in their words: ${settings.about}`, s?.about && `For everything in "${s.name}", the user says: ${s.about}`, s?.check && !light0 && `This folder has a check the user trusts: ${s.check}. After you change files, call run_check and fix what fails before you say the work is done.`, 'Before you finish, check the result against the request. Say plainly what you could not check.', shelf.length && `Files the user keeps in the working folder for "${s.name}", to read when they matter: ${shelf.join(', ')}`].filter(Boolean).join('\n\n'); };
   function modelFor(ai, level = 'standard') {
     const want = settings.models[ai] || '', no = info[ai].refused || [];
     if (level !== 'standard') { const own = settings.tiers[ai]?.[level], m = own && !no.includes(own) ? own : pickModel(info[ai].models, level, no); if (m) return m; }
