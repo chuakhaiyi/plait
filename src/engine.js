@@ -1,13 +1,14 @@
 // Runs pieces of work: who is speaking, what is saved, what needs your yes.
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const { AIS, NAME, register, slug, flat, catchUp, compose, brief, command, title, clip, estimate, LEVELS, pickModel } = require('./lib');
-const { tools: hubTools, PAGE } = require('./hub'), { builtIn, part: skillPart } = require('./skills'), servers = require('./mcp');
+const { tools: hubTools, PAGE } = require('./hub'), { builtIn, part: skillPart } = require('./skills'), servers = require('./mcp'), { diff } = require('./diff'), changes = require('./changes');
+const { teamwork } = require('./lib'), os = require('node:os');
 
 const today = () => new Date().toLocaleDateString('sv'); // local date, YYYY-MM-DD
 const EMPTY = { state: 'checking', windows: [], commands: [], models: [], mcp: [], plugins: [] };
 const HISTORY = { short: 12000, normal: 24000, long: 60000 }, WARM = 4 * 60000;
 const OLD = ['Research this question. Have at least two different AIs researc', 'Teach me this. Start from what a beginner knows, build up in ', 'Quiz me on this. Ask one question at a time and wait for my a'].map(s => s.slice(0, 60));
-const DEFAULTS = { theme: 'system', slim: false, group: 'label', labels: ['Assignment', 'Research', 'Coding', 'Study'], spaces: [], order: ['claude', 'chatgpt', 'gemini'], models: {}, effort: {}, load: { claude: 'light', chatgpt: 'light', gemini: 'light' }, off: {}, custom: [], skills: [], tiers: {}, mcp: [], web: 'allow', screen: false, tint: 240, tintc: '1', accent: 195, depth: '1', hues: {}, about: '', relay: 'ask', history: 'normal', edits: 'ask', enter: 'enter', suggest: true, notify: true, zoom: '1', still: false, startup: false, update: true, lean: true, sync: { claude: true, chatgpt: true, gemini: true }, root: '' };
+const DEFAULTS = { theme: 'system', slim: false, group: 'label', labels: ['Assignment', 'Research', 'Coding', 'Study'], spaces: [], order: ['claude', 'chatgpt', 'gemini'], models: {}, effort: {}, load: { claude: 'light', chatgpt: 'light', gemini: 'light' }, off: {}, custom: [], skills: [], tiers: {}, mcp: [], web: 'allow', screen: false, keep: [], tint: 240, tintc: '1', accent: 195, depth: '1', hues: {}, about: '', relay: 'ask', history: 'normal', edits: 'ask', enter: 'enter', suggest: true, notify: true, zoom: '1', still: false, startup: false, update: true, lean: true, sync: { claude: true, chatgpt: true, gemini: true }, root: '' };
 
 // keys: { get(id), set(id, key) }, kept by main.js so that no key is ever in the settings or a backup.
 // web: { page(url, { look, local }), see(), isLocal(url) }, from browser.js.
@@ -24,7 +25,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
   const models = a => { const [l, s, h] = LEVELS.map(x => modelFor(a, x) || 'its default model'); return l === s && s === h ? s : `light ${l}, standard ${s}, heavy ${h}`; };
   // What an AI is told about the others: only those connected, on, and not out.
   const others = ({ ai }) => settings.relay === 'off' ? [] : AIS.filter(a => a !== ai && ready(a)).map(a => ({ id: slug(NAME[a]), about: [NAME[a], info[a].local ? 'runs on this computer' : '', provider(a) ? 'cannot search the web' : '', models(a), info[a].windows?.length ? `${Math.min(...info[a].windows.map(w => w.left))}% of plan left` : ''].filter(Boolean).join(', ') }));
-  const ready = a => info[a]?.state === 'ready' && !settings.off?.[a] && !(info[a].limit && (!info[a].limit.resets || info[a].limit.resets > Date.now()));
+  const ready = a => info[a]?.state === 'ready' && !settings.off?.[a] && !(info[a].limit && (info[a].limit.resets || (info[a].limit.at || 0) + 15 * 60000) > Date.now()); // without a time given, try again after a quarter of an hour
   const mcp = servers.createServers({ secret: s => { try { return JSON.parse(keys.get({ id: 'mcp:' + s.id, url: servers.line(s) }) || '{}'); } catch { return {}; } }, cwd: data });
   const known = s => store.get('mcp:' + s.id, {}), serverStates = () => Object.fromEntries(settings.mcp.map(s => { const k = known(s); return [s.id, { state: k.state || 'checking', error: k.error || '', tools: (k.tools || []).map(t => t.name) }]; }));
   // Each tool of your servers gets the server's name in front, because two servers may use the same name.
@@ -50,21 +51,23 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
     for (const k in a) a[k] += t[k] || 0;
     store.set('tokens:' + today(), day); emit('spent', day);
   }
+  let day = today(); const clock = setInterval(() => { if (day !== today()) { day = today(); emit('spent', spent()); } }, 60000); clock.unref?.();
   // One after another: each check starts that company's whole program.
   async function refresh(only, maxAge = 0) {
-    fs.mkdirSync(settings.root || root, { recursive: true });
+    let at = settings.root || root; try { fs.mkdirSync(at, { recursive: true }); } catch { at = data; } // the drive may be away: the AIs can still answer
     for (const a of only ? [only] : [...AIS]) {
       if (!info[a] || (!only && settings.off[a]) || (info[a].was === 'ready' && Date.now() - (info[a].seen || 0) < maxAge)) continue;
       if (info[a].state !== 'ready' || only) { info[a].state = 'checking'; emit('info', { ai: a, info: info[a] }); }
-      const p = provider(a), x = p ? await custom.info({ ...p, key: keys.get(p) }) : await ais.info(a, settings.root || root); if (!x.windows?.length) delete x.windows;
-      setInfo(a, { error: '', ...(only && { refused: [], fits: undefined }), ...x, was: x.state, seen: Date.now() });
+      const p = provider(a), x = p ? await custom.info({ ...p, key: keys.get(p) }) : await ais.info(a, at); if (!x.windows?.length) delete x.windows;
+      setInfo(a, { error: '', ...(only && { refused: [], fits: undefined, ...(!info[a].limit?.resets && { limit: null }) }), ...x, was: x.state, seen: Date.now() });
     }
   }
 
+  const make = dir => { try { fs.mkdirSync(dir, { recursive: true }); } catch { throw new Error(`Plait cannot use the folder ${dir}. If it is on another drive, connect that drive. Otherwise choose a folder in Settings.`); } };
   function folderFor(w) {
     if (w.cwd && fs.existsSync(w.cwd)) return w.cwd; // a chat from another program stays in that program's folder
     const s = settings.spaces.find(x => x.id === w.sp), base = settings.root || root;
-    if (s?.folder) { fs.mkdirSync(s.folder, { recursive: true }); return s.folder; }
+    if (s?.folder) { make(s.folder); return s.folder; }
     let name = (s?.name || 'Unfiled').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/[. ]+$/, '').trim() || 'Space';
     if (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name)) name += ' space';
     let dir = path.join(base, name);
@@ -72,7 +75,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
       for (let n = 2; settings.spaces.some(x => x.folder === dir); n++) dir = path.join(base, `${name} ${n}`);
       s.folder = dir; store.set('settings', settings); emit('settings', settings);
     }
-    fs.mkdirSync(dir, { recursive: true });
+    make(dir);
     return dir;
   }
   function addFile(w, p, by) {
@@ -82,6 +85,8 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
   // Copied next to the work so that every AI can open the same file. Never replaces one that is there.
   function attach(w, cwd, sources) {
     return sources.map(src => {
+      let st; try { st = fs.statSync(src); } catch { throw new Error(`${path.basename(src)} is not there any more.`); }
+      if (st.isDirectory()) throw new Error(`${path.basename(src)} is a folder. Attach files, or choose that folder for a space.`);
       if (path.dirname(src) === cwd) { addFile(w, src); return src; }
       const { name, ext } = path.parse(src);
       for (let n = 1; ; n++) {
@@ -91,18 +96,33 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
     });
   }
 
+  // The change an edit would make, for the card. x: { path, old, now, all }, where old is the piece to replace or undefined for the whole file.
+  function preview(cwd, x) {
+    if (!x || typeof x.now !== 'string') return undefined;
+    try {
+      const p = path.resolve(cwd, x.path), was = fs.existsSync(p) && fs.statSync(p).size < 1e6 ? fs.readFileSync(p, 'utf8') : '';
+      const now = x.old === undefined ? x.now : x.old && was.includes(x.old) ? (x.all ? was.replaceAll(x.old, () => x.now) : was.replace(x.old, () => x.now)) : null; if (now === null) return undefined;
+      const d = diff(was, now); return [{ path: p, add: d.add, del: d.del, lines: d.lines.slice(0, 400), more: Math.max(0, d.lines.length - 400) }];
+    } catch { return undefined; }
+  }
   function approve(w, ai, q, key) {
     const ok = always.get(w.id) || always.set(w.id, new Set()).get(w.id);
     if (key && ok.has(key)) return Promise.resolve({ ok: true });
     return new Promise(resolve => {
       const id = crypto.randomUUID();
-      asks.set(id, { show: { id, work: w.id, ai, canAlways: !!key, ...q }, resolve: a => { asks.delete(id); if (a.always && key) ok.add(key); sayAsks(); resolve(a); } });
+      if (!q.diff) q = { ...q, diff: preview(folderFor(w), q.edit) }; delete q.edit;
+      asks.set(id, { show: { id, work: w.id, ai, canAlways: !!key, scope: /\|files$/.test(key || '') ? 'files' : /\|work$/.test(key || '') ? 'work' : /\|mcp\|/.test(key || '') ? 'tool' : /\|page\|/.test(key || '') ? 'site' : 'same', ...q }, resolve: a => { asks.delete(id); if (a.always && key) ok.add(key); sayAsks(); resolve(a); } });
       sayAsks();
     });
   }
   const within = (cwd, p) => { const x = path.relative(cwd, path.resolve(cwd, p)); return x && !x.startsWith('..') && !path.isAbsolute(x); };
   // Only changes to files inside the work's folder can be allowed as a group. Everything else is allowed one exact action at a time.
-  const files = (cwd, q) => { const L = q.paths?.length ? q.paths : q.path ? [q.path] : []; return L.length && L.every(p => within(cwd, p) && !path.relative(cwd, path.resolve(cwd, p)).split(/[\\/]/).some(x => x.startsWith('.'))); }; // dot files can hold settings that run programs
+  // Dot files can hold settings that run programs. Links and short names are followed first. The home folder or a whole drive is too much to allow at once.
+  const wide = cwd => { const x = path.relative(cwd, os.homedir()); return !x || !(x.startsWith('..') || path.isAbsolute(x)); };
+  const files = (cwd, q) => {
+    const L = q.paths?.length ? q.paths : q.path ? [q.path] : []; if (!L.length) return false;
+    try { const top = fs.realpathSync.native(cwd); return !wide(top) && L.every(p => { const x = path.relative(top, custom.inside(cwd, path.resolve(cwd, String(p)))); return x && !x.split(/[\\/]/).some(y => y.startsWith('.')); }); } catch { return false; }
+  };
   const askKey = (cwd, ai, q) => q.kind !== 'tool' ? null : files(cwd, q) ? `${ai}|files` : q.path || q.paths?.length || !q.full ? null : `${ai}|${q.name}|${q.full}`;
   const dropAsks = id => { for (const a of [...asks.values()]) if (a.show.work === id) a.resolve({ ok: false }); };
 
@@ -110,7 +130,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
   const mode = (w, ai) => provider(ai) || (settings.load[ai] !== 'full' && !w.full?.[ai]) ? 'light' : 'full';
   // An AI's session carries what it was started with, so light and full ones are kept apart.
   const kind = (w, ai) => mode(w, ai) === 'full' ? ai : ai + ':light';
-  const about = (ai, light) => [light && `You are ${NAME[ai]} in Plait, a desktop app where one person works with several AIs. Answer in Markdown. Use tools only when they help.`, settings.about && `About the user, in their words: ${settings.about}`].filter(Boolean).join('\n\n');
+  const about = (ai, light, w) => { const s = settings.spaces.find(x => x.id === w?.sp), shelf = (s?.shelf || []).filter(f => fs.existsSync(path.join(folderFor(w), f))); return [light && `You are ${NAME[ai]} in Plait, a desktop app where one person works with several AIs. Answer in Markdown. Use tools only when they help.`, settings.about && `About the user, in their words: ${settings.about}`, s?.about && `For everything in "${s.name}", the user says: ${s.about}`, shelf.length && `Files the user keeps in the working folder for "${s.name}", to read when they matter: ${shelf.join(', ')}`].filter(Boolean).join('\n\n'); };
   function modelFor(ai, level = 'standard') {
     const want = settings.models[ai] || '', no = info[ai].refused || [];
     if (level !== 'standard') { const own = settings.tiers[ai]?.[level], m = own && !no.includes(own) ? own : pickModel(info[ai].models, level, no); if (m) return m; }
@@ -118,7 +138,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
     return info[ai].fits !== undefined && !no.includes(info[ai].fits) ? info[ai].fits : info[ai].models.find(m => !no.includes(m.id))?.id;
   }
   async function connect(w, ai, { consult, session, model, level, may }) {
-    const light = !!consult || mode(w, ai) === 'light', cwd = folderFor(w), o = { cwd, model, light, consult, may, web: settings.web, run: !consult && !!running.get(w.id)?.run, effort: level === 'light' ? 'low' : settings.effort[ai], system: about(ai, light), edits: settings.edits, session: session?.id, fork: session?.fork };
+    const light = !!consult || mode(w, ai) === 'light', cwd = folderFor(w), o = { cwd, model, light, consult, may, web: settings.web, run: !consult && !!running.get(w.id)?.run, effort: level === 'light' ? 'low' : settings.effort[ai], system: about(ai, light, w), edits: settings.edits, session: session?.id, fork: session?.fork };
     const sig = JSON.stringify([w.id, ai, cwd, model, light, o.effort, o.system, o.edits, o.web, o.run, consult ? 0 : offer({ work: w.id, ai })]), old = warm.get(ai);
     if (old && !consult) { clearTimeout(old.timer); warm.delete(ai); if (old.sig === sig && !old.dead && session?.id) return old; old.close(); }
     const p = provider(ai);
@@ -162,7 +182,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
       helper.delete(c); count(ai, r.tokens);
       if (r.ok && !consult) keep(ai, c); else if (c) setTimeout(c.close, r.ok ? 5000 : 0);
       if (r.refused && !any && !helper.stopped) { // the company decides this, so find one the plan does include
-        const name = info[ai].models.find(m => m.id === model)?.name || model || 'the default model'; note ||= `Your plan does not include ${name}.`;
+        const name = info[ai].models.find(m => m.id === model)?.name || model; note ||= model ? `Your plan does not include ${name}.` : `Your plan does not include ${NAME[ai]}’s usual model.`;
         setInfo(ai, { refused: [...new Set([...(info[ai].refused || []), model])] });
         return once(session);
       }
@@ -173,7 +193,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
     // The vendor may have deleted its copy of an old session. Ours is complete, so start a new one from it.
     if (!r.ok && !r.limit && !r.refused && old?.id && !any && !helper.stopped) { delete w.sessions[at]; await once(); }
     if (cur) { delete cur.live; if (r.tokens) cur.tokens = r.tokens; if (r.model) cur.model = r.model; if (note && r.ok) cur.note = note; if (!r.ok) cur.cut = true; }
-    if (r.limit) setInfo(ai, { limit: r.limit }); else if (r.ok && info[ai]?.limit) setInfo(ai, { limit: null });
+    if (r.limit) setInfo(ai, { limit: { ...r.limit, at: Date.now() } }); else if (r.ok && info[ai]?.limit) setInfo(ai, { limit: null });
     if (r.missing) setInfo(ai, { state: 'missing', was: 'missing' });
     return r;
   }
@@ -183,7 +203,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
     const cwd = folderFor(w), low = p => p.toLowerCase();
     return paths => {
       let real; try { real = paths.map(p => custom.inside(cwd, path.resolve(cwd, String(p)))); } catch { return false; }
-      const top = fs.realpathSync(cwd), ok = real.length > 0 && real.every(p => !path.relative(top, p).split(/[\\/]/).some(x => x.startsWith('.')) && writes.some(x => low(p) === low(x) || low(p).startsWith(low(x) + path.sep)));
+      const top = fs.realpathSync.native(cwd), ok = real.length > 0 && real.every(p => !path.relative(top, p).split(/[\\/]/).some(x => x.startsWith('.')) && writes.some(x => low(p) === low(x) || low(p).startsWith(low(x) + path.sep)));
       if (ok) { for (const p of real) { const own = path.resolve(cwd, path.relative(top, p)); addFile(w, own, m.ai); if (!m.wrote.includes(own)) m.wrote.push(own); } save(w); }
       return ok;
     };
@@ -232,9 +252,11 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
     if (name === 'ask_ai') {
       a.ai = AIS.find(x => x === a.ai || slug(NAME[x]) === a.ai);
       if (!a.ai || a.ai === ai || !ready(a.ai)) throw new Error('Choose one of these: ' + (others({ ai }).map(x => x.id).join(', ') || 'no other AI is connected.'));
-      const q = String(a.question || '');
+      const q = String(a.question || ''), h = running.get(w.id) || {}; h.asked = (h.asked || 0) + 1;
+      if (h.asked > 12) throw new Error('That is enough questions to other AIs for one answer. Finish with what you have.');
       if (settings.relay !== 'allow' && !(await approve(w, ai, { kind: 'relay', to: a.ai, name: `Ask ${NAME[a.ai]}`, detail: '', full: q }, `${ai}|ask|${a.ai}`)).ok) throw new Error('The user said no.');
-      return consult(w, w.segs.at(-1), a.ai, q, ai);
+      while ((h.now || 0) >= 4) { if (h.stopped) throw new Error('Stopped.'); await new Promise(r => setTimeout(r, 200)); }
+      h.now = (h.now || 0) + 1; try { return await consult(w, w.segs.at(-1), a.ai, q, ai); } finally { h.now--; }
     }
     if (name === 'ask_user') {
       const questions = (Array.isArray(a.questions) ? a.questions : []).slice(0, 4).map(q => ({ id: String(q?.question || ''), text: String(q?.question || ''), many: !!q?.many, options: (Array.isArray(q?.options) ? q.options : []).slice(0, 5).map(o => ({ label: String(o?.label || o), note: String(o?.note || '') })) })).filter(q => q.text);
@@ -260,7 +282,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
     if (name === 'search_work' || name === 'read_work') {
       if (!(await approve(w, ai, { kind: 'tool', name: 'Look through your saved work', detail: String(a.query || ''), full: 'This AI will be able to read your other conversations in Plait, including ones you had with other AIs.' }, `${ai}|work`)).ok) throw new Error('The user said no.');
       if (name === 'read_work') { const x = get(String(a.id)); return `${x.t}\n\n${catchUp({ ...x, sessions: {} }, ai, Infinity, HISTORY[settings.history]).text}`; }
-      const words = String(a.query || '').split(/\s+/).filter(Boolean).map(k => new Set(store.find(k)));
+      const words = String(a.query || '').split(/\s+/).filter(x => /[\p{L}\p{N}]/u.test(x)).map(k => new Set(store.find(k)));
       const hits = [...heads.values()].filter(x => words.every(k => k.has(x.id))).slice(0, 20);
       return hits.length ? hits.map(x => `${x.id}  ${x.t}  (${[...new Set(x.segs.map(s => NAME[s.ai]))].join(', ')})`).join('\n') : 'Nothing found.';
     }
@@ -269,7 +291,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
 
   // No two agents may own the same file, or one would silently undo the other's work.
   function share(cwd, tasks) {
-    const all = [], low = p => p.toLowerCase(), top = fs.realpathSync(cwd);
+    const all = [], low = p => p.toLowerCase(), top = fs.realpathSync.native(cwd);
     for (const t of tasks) t.writes = t.files.map(f => {
       let p; try { p = custom.inside(cwd, path.resolve(cwd, f.replace(/[\\/]?\*+$/, '') || '.')); } catch { throw new Error(`"${f}" is outside the working folder.`); }
       if (path.relative(top, p).split(/[\\/]/).some(x => x.startsWith('.'))) throw new Error(`"${f}" is a hidden file, which agents cannot change.`);
@@ -281,7 +303,8 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
   async function openPage(w, ai, a) {
     let url; try { url = new URL(String(a.url)); } catch { throw new Error('That is not a full link.'); } if (!/^https?:$/.test(url.protocol) || url.username) throw new Error('Only web links can be opened.');
     const local = await web.isLocal(url.href); // this computer or the home network: a page there may show private things
-    if ((local || settings.web === 'ask') && !(await approve(w, ai, { kind: 'tool', name: 'Open a page', detail: local ? 'This address is on your computer or home network.' : '', full: url.href }, `${ai}|page|${url.host}`)).ok) throw new Error('The user said no.');
+    if ((local || settings.web === 'ask') && !(await approve(w, ai, { kind: 'tool', name: 'Open a page', detail: local ? 'This address is on your computer or home network.' : '', full: url.href }, `${ai}|page|${local ? url.href : url.host}`)).ok) throw new Error('The user said no.');
+    if (provider(ai)) { w.segs.at(-1).m.push({ r: 'tool', name: 'Open a page', t: url.href, at: Date.now() }); save(w); }
     const p = await web.page(url.href, { look: !!a.look, local });
     const at = Math.max(0, Math.floor(Number(a.start)) || 0), text = `${p.title}\n${p.url}${p.status >= 400 ? `\nThe site answered with error ${p.status}.` : ''}\n\n${p.text.slice(at, at + 12000) || '(No text here.)'}${p.text.length > at + 12000 ? `\n(More follows. Call again with start ${at + 12000}.)` : ''}${p.links.length && !at ? `\n\nLinks:\n${p.links.join('\n')}` : ''}`;
     return { content: [{ type: 'text', text }, ...(p.image ? [{ type: 'image', data: p.image, mimeType: 'image/jpeg' }] : [])] };
@@ -293,7 +316,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
     text = String(text).trim();
     if (!text) throw new Error('Write a message first.');
     if (id && isChat(id)) id = await adopt(id);
-    let w = id && get(id), cmd = command(text);
+    let w = id && get(id), cmd = command(text) || teamwork(text, ai, AIS.filter(a => a !== ai && ready(a)));
     if (w && running.has(w.id)) throw new Error('This work is still being answered.');
     if (!w) {
       if (cmd?.cmd === 'ask') { ai = cmd.ai; text = cmd.text || text; cmd = null; } // nothing to be on the side of yet
@@ -306,6 +329,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
     if (cmd && cmd.cmd !== 'review' && !cmd.text) throw new Error('Add your question after the command.');
     // A skill or command of the AI's own needs its full setup, for this work from now on.
     const own = !cmd && !skill(text) && text.match(/^\/(\S+)/)?.[1]; if (own && info[ai].commands.some(c => c.name === own)) (w.full ||= {})[ai] = true;
+    if (cmd?.missing) throw new Error(`${cmd.missing} is not connected or not available now. Add it in Settings under Your AIs, or leave it out.`);
     const added = attach(w, folderFor(w), extra);
     if (w.link) { w.origin = { ...w.link, at: Date.now() }; delete w.link; } // from here on it is Plait's own conversation
     delete w.web; full.set(w.id, w);
@@ -316,7 +340,10 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
     seg.m.push({ r: 'you', t: text, at: Date.now(), files: added.map(f => path.basename(f)) });
     w.at = Date.now(); w.limit = null;
     running.set(w.id, helper); emit('busy', [...running.keys()]); save(w);
+    const cwd = folderFor(w); helper.before = wide(cwd) ? null : changes.look(cwd);
     go(w, seg, ai, text, cmd, added, before, helper).catch(e => { w.error = e.message; }).finally(() => {
+      if (heads.has(w.id)) { const list = changes.compare(helper.before, helper.before && changes.look(cwd)), a = list.length && 'undo:' + w.id + ':' + crypto.randomUUID(); if (a) store.set(a, list.map(({ now, ...c }) => ({ ...c, now }))); if (helper.before && w.sessions[kind(w, ai)]?.seen > flat(w).length && !a) w.sessions[kind(w, ai)].seen = flat(w).length;
+        if (a) seg.m.push({ r: 'files', t: '', at: Date.now(), key: a, files: list.map(c => ({ f: c.f, how: c.how, add: c.add, del: c.del })) }); }
       dropAsks(w.id); if (heads.has(w.id)) save(w); running.delete(w.id); if (heads.has(w.id)) save(w); full.delete(w.id); emit('busy', [...running.keys()]);
       if (!helper.stopped) emit('done', { id: w.id, t: w.t, ok: !w.error && !w.limit });
     });
@@ -333,6 +360,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
       helper.skill = sk; const mine = !builtIn.includes(sk);
       ask = [mine && sk.team && skillNamed('swarm').prompt, `<skill name="${sk.name}">\n${sk.prompt}\n</skill>`, sk.dir && `The skill's supporting files are in ${path.join(data, 'skills', sk.dir)}. Read them with read_skill_file.`, `The user's message:\n${body || '(Nothing else. Use the conversation so far, or ask what it should be about.)'}`].filter(Boolean).join('\n\n');
     }
+    if (cmd?.cmd === 'talk') { if (settings.relay === 'off') throw new Error('Asking other AIs is turned off in Settings, under Working together.'); ask = `${text}\n\n(The user wants you to work with ${cmd.only.map(a => `${NAME[a]} ("${slug(NAME[a])}")`).join(' and ')} on this. Use the ask_ai tool of Plait for it, at least once, before you answer. Say what each one contributed.)`; }
     helper.run = !!sk?.team || ['swarm', 'review'].includes(cmd?.cmd); // whoever leads can run the tests, after asking you
     if (cmd?.cmd === 'swarm') ask = `${skillNamed('swarm').prompt}\n\nTask:\n${cmd.text}${cmd.only ? `\n\nUse only these agents: ${cmd.only.map(a => slug(NAME[a])).join(', ')}` : ''}`;
     if (cmd?.cmd === 'review') {
@@ -354,9 +382,10 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
       ask = `${skillNamed('compare').prompt}\n\nQuestion:\n${cmd.text}\n\n${good.map((g, i) => `<answer name="${letter(i)}">\n${g.t}\n</answer>`).join('\n\n')}`;
     }
     if (added.length) ask += `\n\nAttached files: ${added.join(', ')}`;
-    const at = kind(w, ai), r = await turn(w, seg, ai, session => compose(ask, catchUp(session ? w : { ...w, sessions: {} }, at, before, HISTORY[settings.history]).text), { helper });
+    const at = kind(w, ai), r = await turn(w, seg, ai, session => compose(ask, catchUp(session?.id ? w : { ...w, sessions: {} }, at, before, HISTORY[settings.history]).text), { helper });
     if (r.ok && after) { const m = seg.m.findLast(m => m.r === 'ai'); if (m) m.t += after; }
-    if (r.ok) (w.sessions[at] ||= {}).seen = flat(w).length;
+    if (r.ok && !helper.stopped && !seg.m.slice(helper.at[1] + 1).some(m => m.r !== 'you' && (m.t || m.r === 'tool'))) { w.error = `${NAME[ai]} sent an empty answer. Try again, or switch to another AI.`; return; }
+    if (r.ok && w.sessions[at]?.id) w.sessions[at].seen = flat(w).length + (helper.before ? 1 : 0); // one more: the list of changed files, added below
     else if (helper.stopped) return;
     else if (r.limit) w.limit = { ai, ...r.limit };
     else w.error = r.error;
@@ -380,7 +409,9 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
     const m = await sync.read(ai, own); if (again && viewing !== id) return;
     emit('open', { id, chat: true, again, t: c.title, sp: '', label: '', cwd: c.cwd, files: [], created: m[0]?.at || c.at, at: c.at, segs: [{ ai, m }] });
   }
-  async function adopt(id) {
+  const taking = new Map(); // two messages at once must not make two works of one chat
+  const adopt = id => { if (!taking.has(id)) taking.set(id, take(id).finally(() => setTimeout(() => taking.delete(id), 3000))); return taking.get(id); };
+  async function take(id) {
     const { ai, id: own } = cut(id), c = sync.lists[ai]?.find(x => x.id === own); if (!c) throw new Error('That chat is no longer there.');
     const m = await sync.read(ai, own), w = { id: crypto.randomUUID(), sp: '', t: clip(c.title, 90), label: '', created: m[0]?.at || c.at, at: c.at, due: '', files: [], cwd: c.cwd, link: { ai, id: own }, sessions: { [ai]: { id: own, fork: true, seen: m.length } }, segs: [{ ai, m }] };
     save(w); sayChats(ai); return w.id;
@@ -393,6 +424,8 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
     try { r = { state: 'ready', tools: await mcp.tools(s) }; } catch (e) { r = { ...known(s), state: 'error', error: clip(e.message, 300) }; }
     if (!closed && settings.mcp.some(x => x.id === id)) { store.set('mcp:' + id, r); sayServers(); }
   }
+  // Only what is typed as a key is encrypted. An address or command is stored as it is, also in backups.
+  const showsKey = s => /[?&][^=&]*(key|token|secret|password|auth)[^=&]*=[^&]{6,}/i.test(s.url || '') || (s.args || []).some((a, i) => /^--?[\w-]*(key|token|secret|password)[\w-]*=.{6,}/i.test(a) || (/^--?[\w-]*(key|token|secret|password)$/i.test(a) && (s.args[i + 1] || '').length > 5) || /^(sk|ghp|gho|pat|xox[bp])[-_]\w{12,}/i.test(a));
   function saveServer({ id, name, text, keys: k }) {
     const old = id && settings.mcp.find(s => s.id === id), got = servers.read(name, text, k), add = got.map((s, i) => ({ id: old && !i ? id : 'm' + crypto.randomBytes(4).toString('hex'), on: true, ...s }));
     let list = [...settings.mcp];
@@ -401,7 +434,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
       const at = { id: 'mcp:' + s.id, url: servers.line(s) }; mcp.stop(s.id); if (Object.keys(secret).length) keys.set(at, JSON.stringify(secret)); // left empty while editing: the saved keys stay, for the same address only
       list = list.some(x => x.id === s.id) ? list.map(x => x.id === s.id ? { ...s, on: x.on } : x) : [...list, s];
     }
-    setSettings({ ...settings, mcp: list }); add.forEach(s => checkServer(s.id));
+    setSettings({ ...settings, mcp: list }); add.forEach(s => checkServer(s.id)); return { showsKey: add.some(showsKey) };
   }
   function dropServer(id) { const s = settings.mcp.find(x => x.id === id); if (!s) return; mcp.stop(id); keys.set({ id: 'mcp:' + id, url: servers.line(s) }, ''); setSettings({ ...settings, mcp: settings.mcp.filter(x => x.id !== id) }); store.set('mcp:' + id, {}); sayServers(); }
 
@@ -425,32 +458,60 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
     serverText(id) { const s = settings.mcp.find(x => x.id === id); return s ? servers.line(s) : ''; },
     dropProvider(id) { const p = provider(id); if (!p) return; keys.set(p, ''); const list = settings.custom.map(c => c.id === id ? { id, name: c.name, hue: c.hue, gone: true } : c); register(list); setSettings({ ...settings, custom: list, order: settings.order.filter(a => a !== id), spaces: settings.spaces.map(s => s.ai === id ? { ...s, ai: '' } : s) }); },
     async open(id) { viewing = id; if (isChat(id)) return showChat(id); emit('open', get(id)); },
-    find: q => q.split(/\s+/).filter(Boolean).map(store.find),
+    find: q => q.split(/\s+/).filter(x => /[\p{L}\p{N}]/u.test(x)).map(store.find),
     settings(s) {
       const { custom: _, mcp: on, ...rest } = s, was = settings; // other AIs are changed only through addProvider, which checks the address
       settings = { ...settings, ...rest }; if (on) settings.mcp = settings.mcp.map(m => ({ ...m, on: on.find(x => x.id === m.id)?.on ?? m.on })); store.set('settings', settings); // a server's command is changed only through saveServer
+      for (const s of was.spaces) if (s.folder && !settings.spaces.some(x => x.id === s.id)) for (const h of [...heads.values()].filter(h => h.sp === s.id && !h.cwd)) { const x = get(h.id); x.cwd = s.folder; save(x); } // its works keep their files
       for (const a of AIS) if ((was.models[a] || '') !== (settings.models[a] || '') && info[a].refused?.length) setInfo(a, { refused: info[a].refused.filter(m => m !== (settings.models[a] || '')) }); // chosen again: worth another try
     },
     startSync() { sync?.use(settings.sync); }, focus(yes) { sync?.focus(yes); },
     stop(id) { const h = running.get(id); if (!h) return; h.stopped = true; dropAsks(id); h.forEach(c => c.close()); },
     answer(id, a) { asks.get(id)?.resolve({ ok: !!a.ok, always: !!a.always, answers: a.answers || {} }); },
-    async edit(id, x) { if (isChat(id)) id = await adopt(id); const w = get(id); for (const k of ['t', 'label', 'sp', 'due', 'statement']) if (typeof x[k] === 'string') w[k] = x[k]; if (x.limit === null) w.limit = null; if (x.error === null) delete w.error; save(w); return id; },
+    async edit(id, x) { if (isChat(id)) id = await adopt(id); const w = get(id); for (const k of ['t', 'label', 'sp', 'due', 'statement']) if (typeof x[k] === 'string') w[k] = x[k]; if (typeof x.t === 'string') w.named = true; if (typeof x.pin === 'boolean') w.pin = x.pin; if (x.limit === null) w.limit = null; if (x.error === null) delete w.error; save(w); return id; },
     remove(id) { const w = get(id); gone.add(id); heads.delete(id); this.stop(id); full.delete(id); store.drop(id); emit('gone', id); if (w.link) sayChats(w.link.ai); return w; },
-    restore(w) { gone.delete(w.id); save(w); if (w.link) sayChats(w.link.ai); },
+    restore(w) { gone.delete(w.id); for (const s of w.segs) for (const m of s.m) if (m.live) { delete m.live; m.cut = true; } save(w); if (w.link) sayChats(w.link.ai); },
     preview(id, ai) { if (isChat(id)) return { brief: '', count: 0, tokens: 0 }; const w = get(id), c = catchUp(w, kind(w, ai), Infinity, HISTORY[settings.history]); return { brief: brief(w), count: c.count, tokens: estimate(c.text + brief(w)) }; },
     // Chats from an export file. The same file again only updates what was not continued here.
     importChats(list) {
       let added = 0, updated = 0;
       store.together(() => { for (const c of list) {
         const old = heads.get(c.id); if (old && (!old.web || old.at >= c.at)) continue; old ? updated++ : added++;
-        const w = { sp: '', label: '', due: '', files: [], sessions: {}, ...(old || {}), id: c.id, t: clip(c.t, 90), created: c.created, at: c.at, web: true, segs: [{ ai: c.ai, m: c.m }] };
+        const w = { sp: '', label: '', due: '', files: [], sessions: {}, ...(old || {}), id: c.id, t: old?.named ? old.t : clip(c.t, 90), created: c.created, at: c.at, web: true, segs: [{ ai: c.ai, m: c.m }] };
         heads.set(w.id, store.save(w));
       } });
       emit('works', [...heads.values()]); return { added, updated };
     },
     wipe() { for (const id of heads.keys()) gone.add(id); for (const id of running.keys()) this.stop(id); store.together(() => { for (const id of heads.keys()) store.drop(id); }); heads.clear(); full.clear(); emit('works', []); for (const a of ['claude', 'chatgpt', 'gemini']) sayChats(a); },
-    backup: to => store.backup(to), folder: id => isChat(id) ? sync.lists[cut(id).ai]?.find(c => c.id === cut(id).id)?.cwd : folderFor(get(id)), file: (id, p) => heads.get(id)?.files.find(f => f.path === p)?.path,
-    close() { if (closed) return; running.forEach(h => { h.stopped = true; }); for (const w of full.values()) if (heads.has(w.id)) store.set('work:' + w.id, w); closed = true; mcp.close(); warm.forEach(c => { clearTimeout(c.timer); c.close(); }); sync?.close(); ais.killAll?.(); hub.close(); store.close(); },
+    async backup(to) { const tmp = to + '.part'; fs.rmSync(tmp, { force: true }); try { await store.backup(tmp); fs.renameSync(tmp, to); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; } }, // an older backup is only replaced by a complete new one
+    folder: id => isChat(id) ? sync.lists[cut(id).ai]?.find(c => c.id === cut(id).id)?.cwd : folderFor(get(id)), file: (id, p) => heads.get(id)?.files.find(f => f.path === p)?.path,
+    // Where a search word stands in a conversation, so that the list can show it and open it there.
+    spots(q, ids) {
+      const ws = String(q).toLowerCase().split(/\s+/).filter(x => /[\p{L}\p{N}]/u.test(x)), out = {}; if (!ws.length) return out;
+      for (const id of ids.slice(0, 20)) {
+        if (!heads.has(id)) continue; let best = null;
+        get(id).segs.forEach((s, i) => s.m.forEach((m, j) => { if (!m.t || m.r === 'tool') return; const low = m.t.toLowerCase(), n = ws.filter(x => low.includes(x)).length; if (n > (best?.n || 0)) best = { n, s: i, m: j, at: low.indexOf(ws.find(x => low.includes(x))), t: m.t }; }));
+        if (best) { const from = Math.max(0, best.at - 50); out[id] = { s: best.s, m: best.m, t: (from ? '…' : '') + best.t.slice(from, best.at + 110).replace(/\s+/g, ' ') }; }
+      }
+      return out;
+    },
+    // Whole conversations, for export, statements and sources.
+    async whole({ id, sp }) {
+      if (id) { if (!isChat(id)) return [get(id)]; const { ai, id: own } = cut(id), c = sync.lists[ai]?.find(x => x.id === own), m = await sync.read(ai, own); return [{ t: c?.title || 'Chat', created: m[0]?.at || c?.at || Date.now(), segs: [{ ai, m }] }]; }
+      return [...heads.values()].filter(h => h.sp === sp).sort((a, b) => a.created - b.created).map(h => get(h.id));
+    },
+    // What one answer did to the files, and taking it back.
+    changed(id, key) { if (!key?.startsWith('undo:' + id + ':')) return []; return (store.get(key) || []).map(c => ({ f: c.f, how: c.how, known: c.known, lines: c.known ? diff(c.old || '', c.now || '').lines.slice(0, 1500) : [] })); },
+    undo(id, key) {
+      const w = get(id); if (running.has(id)) throw new Error('Wait until the answer is finished.'); const m = w.segs.flatMap(s => s.m).find(m => m.key === key), list = m && !m.undone && store.get(key); if (!list) throw new Error('There is nothing to undo here.');
+      const left = changes.undo(folderFor(w), list, custom.inside); m.undone = true; m.left = left; save(w); return left;
+    },
+    // Files every conversation in a space can use.
+    shelve(sp, sources) {
+      const s = settings.spaces.find(x => x.id === sp); if (!s) throw new Error('That space is gone.'); const w = { sp, files: [] }, cwd = folderFor(w), got = attach(w, cwd, sources).map(p => path.relative(cwd, p));
+      setSettings({ ...settings, spaces: settings.spaces.map(x => x.id === sp ? { ...x, shelf: [...new Set([...(x.shelf || []), ...got])] } : x) });
+    },
+    close() { if (closed) return; clearInterval(clock); running.forEach(h => { h.stopped = true; }); for (const w of full.values()) if (heads.has(w.id)) store.set('work:' + w.id, w); closed = true; mcp.close(); warm.forEach(c => { clearTimeout(c.timer); c.close(); }); sync?.close(); ais.killAll?.(); hub.close(); store.close(); },
   };
 }
 module.exports = { createEngine, DEFAULTS };

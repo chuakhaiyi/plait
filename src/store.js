@@ -6,11 +6,13 @@ const head = (w, run) => ({ ...w, segs: w.segs.map(s => ({ ai: s.ai, m: [] })), 
 
 // shortcut: a work's messages are one JSON row, split them into rows past a few thousand messages per work
 function createStore(file) {
-  const db = new DatabaseSync(file);
+  const db = new DatabaseSync(file); try { return build(db); } catch (e) { db.close(); throw e; } // an open file cannot be moved aside
+}
+function build(db) {
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(t, content='', contentless_delete=1, detail=none)`);
   const get = db.prepare('SELECT v FROM kv WHERE k=?'), put = db.prepare('INSERT INTO kv VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v');
-  const del = db.prepare('DELETE FROM kv WHERE k=?'), like = db.prepare('SELECT v FROM kv WHERE k>=? AND k<?');
+  const del = db.prepare('DELETE FROM kv WHERE k=?'), keysOf = db.prepare('SELECT k FROM kv WHERE k>=? AND k<?'), part = db.prepare("SELECT substr(k,6) AS id FROM kv WHERE k>='work:' AND k<'work;' AND instr(v,?)>0"), like = db.prepare('SELECT v FROM kv WHERE k>=? AND k<?');
   // The index points at rows by number, so never VACUUM this file: that can renumber them.
   const row = db.prepare('SELECT rowid AS n FROM kv WHERE k=?'), index = db.prepare('INSERT OR REPLACE INTO words(rowid,t) VALUES (?,?)'), unindex = db.prepare('DELETE FROM words WHERE rowid=?');
   const match = db.prepare('SELECT substr(k,6) AS id FROM words JOIN kv ON kv.rowid=words.rowid WHERE words MATCH ?');
@@ -30,8 +32,11 @@ function createStore(file) {
       });
       return h;
     },
-    drop(id) { s.together(() => { const r = row.get('work:' + id); if (r) unindex.run(r.n); s.del('work:' + id); s.del('head:' + id); }); },
-    find: word => { const q = word.replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); return q ? match.all(q.split(' ').map(x => `"${x}"*`).join(' ')).map(r => r.id) : []; },
+    drop(id) { s.together(() => { const r = row.get('work:' + id); if (r) unindex.run(r.n); s.del('work:' + id); s.del('head:' + id); for (const { k } of keysOf.all('undo:' + id + ':', 'undo:' + id + ';')) s.del(k); }); },
+    // Chinese, Japanese and Thai are written without spaces, so the word index cannot find a word inside a sentence.
+    find: word => { if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(word)) return part.all(JSON.stringify(word).slice(1, -1)).map(r => r.id); const q = word.replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); return q ? match.all(q.split(' ').map(x => `"${x}"*`).join(' ')).map(r => r.id) : []; },
+    keys: prefix => keysOf.all(prefix, prefix + '\uffff').map(r => r.k),
+    sound: () => db.prepare('PRAGMA quick_check(1)').get().quick_check === 'ok',
     backup: to => backup(db, to),
     close: () => db.close(),
   };

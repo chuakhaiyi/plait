@@ -2,7 +2,7 @@
 const setup = require('./setup'), where = require('./where'), { createUpdater } = require('./update');
 const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, clipboard, safeStorage, Notification } = require('electron');
 const path = require('node:path'), fs = require('node:fs'), os = require('node:os');
-const { createStore } = require('./store'), { createHub } = require('./hub'), { createEngine } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom'), browser = require('./browser'), plugins = require('./plugins'), skills = require('./skills');
+const { createStore } = require('./store'), { createHub } = require('./hub'), { createEngine, DEFAULTS } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom'), browser = require('./browser'), plugins = require('./plugins'), restore = require('./restore'), skills = require('./skills');
 
 if (process.env.PLAIT_DATA) app.setPath('userData', process.env.PLAIT_DATA);
 app.setAppUserModelId(app.isPackaged ? 'app.plait.desktop' : 'app.plait.dev'); // Windows lists one shortcut per ID, so a test run must not take the installed app's place in search
@@ -32,13 +32,6 @@ app.on('second-instance', (_, _argv, _cwd, x) => { if (x?.quit) return app.quit(
 app.on('window-all-closed', () => app.quit());
 app.on('will-quit', () => { const s = engine?.state().settings; engine?.close(); if (s?.update && setup.installed) updater?.install(true); });
 
-// A restored backup is swapped in before the data is opened. What was there is kept beside it.
-function swapIn(dir) {
-  const next = path.join(dir, 'restore.db'), now = path.join(dir, 'plait.db'); if (!fs.existsSync(next)) return;
-  if (fs.existsSync(now)) { const old = createStore(now); old.close(); fs.renameSync(now, path.join(dir, `before-restore-${Date.now()}.db`)); }
-  for (const x of ['-wal', '-shm']) fs.rmSync(now + x, { force: true });
-  fs.renameSync(next, now);
-}
 const oneFile = async o => (await dialog.showOpenDialog(win, { properties: ['openFile'], ...o })).filePaths[0];
 
 app.whenReady().then(() => {
@@ -46,15 +39,15 @@ app.whenReady().then(() => {
   const home = app.getPath('userData'), chose = where.read(home), dir = chose.data || home, root = process.env.PLAIT_FILES || chose.files || path.join(app.getPath('documents'), 'Plait');
   if (chose.data && !fs.existsSync(path.parse(dir).root)) return setup.problem('Plait cannot find your conversations', `They are in ${dir}, and that drive is not connected. Connect it, then open Plait again.`, home);
   fs.mkdirSync(dir, { recursive: true });
-  try {
-    swapIn(dir);
-    engine = createEngine({ store: createStore(path.join(dir, 'plait.db')), ais, custom, createHub, createSync, keys: createKeys(path.join(home, 'keys.json'), safeStorage), data: dir, root, web: { page: browser.page, isLocal: browser.isLocal, see: () => browser.see(win) },
+  let store; try {
+    restore.swapIn(dir); store = createStore(path.join(dir, 'plait.db'));
+    engine = createEngine({ store, ais, custom, createHub, createSync, keys: createKeys(path.join(home, 'keys.json'), safeStorage), data: dir, root, web: { page: browser.page, isLocal: browser.isLocal, see: () => browser.see(win) },
       emit: (type, d) => {
         if (type !== 'done') return tell(type, d);
         if (!settings().notify || !win || win.isFocused()) return;
         const n = new Notification({ title: d.ok ? 'Answer ready' : 'Plait needs you', body: d.t, silent: true, icon: path.join(__dirname, '../ui/icon.png') }); n.on('click', () => { win.show(); win.focus(); tell('go', d.id); }); n.show();
       } });
-  } catch (e) { return setup.problem('Plait could not open its data', `Your data is in ${dir}. Nothing was changed. The reason given: ${e.message}`, dir); }
+  } catch (e) { try { store?.close(); } catch { /* already closed */ } return setup.problem('Plait could not open its data', `Your data is in ${dir}. Nothing was changed. The reason given: ${e.message}`, dir, restore.earlier(dir) && (() => { restore.goBack(dir); app.relaunch(); app.exit(0); })); }
   const settings = () => engine.state().settings;
   if (chose.first) { engine.settings({ startup: !!chose.first.startup, update: chose.first.update !== false }); where.write(home, { app: chose.app, data: chose.data, files: chose.files }); } // asked in setup, used once
 
@@ -74,7 +67,7 @@ app.whenReady().then(() => {
   on('state', () => ({ ...engine.state(), update: updater.now }));
   on('checkUpdate', () => updater.check());
   on('installUpdate', () => { if (updater.install()) app.quit(); });
-  for (const f of ['open', 'send', 'stop', 'answer', 'edit', 'remove', 'restore', 'preview', 'refresh', 'addProvider', 'dropProvider', 'wipe', 'saveServer', 'dropServer', 'checkServer', 'serverText']) on(f, (...a) => engine[f](...a));
+  for (const f of ['open', 'send', 'stop', 'answer', 'edit', 'remove', 'restore', 'preview', 'refresh', 'addProvider', 'dropProvider', 'wipe', 'saveServer', 'dropServer', 'checkServer', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve']) on(f, (...a) => engine[f](...a));
   on('find', q => engine.find(String(q)));
   on('settings', s => { engine.settings(s); look(settings()); engine.startSync(); });
   on('login', async () => { await ais.codexLogin(web); await engine.refresh('chatgpt'); });
@@ -91,13 +84,27 @@ app.whenReady().then(() => {
   const size = () => +(['', '-wal'].reduce((n, x) => { try { return n + fs.statSync(path.join(dir, 'plait.db' + x)).size; } catch { return n; } }, 0) / 1e6).toFixed(1);
   on('facts', () => ({ root: settings().root || root, mb: size(), version: app.getVersion() }));
   on('importChats', async () => { const f = await oneFile({ title: 'Choose your export file', filters: [{ name: 'Export', extensions: ['zip', 'json'] }] }); return f && engine.importChats(require('./import').readExport(f)); });
-  on('backup', async () => { const { filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), `Plait backup ${new Date().toLocaleDateString('sv')}.plait`), filters: [{ name: 'Plait backup', extensions: ['plait'] }] }); if (!filePath) return false; fs.rmSync(filePath, { force: true }); await engine.backup(filePath); return true; });
+  on('backup', async () => { const { filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), `Plait backup ${new Date().toLocaleDateString('sv')}.plait`), filters: [{ name: 'Plait backup', extensions: ['plait'] }] }); if (!filePath) return false; await engine.backup(filePath); return true; });
   on('restoreBackup', async () => {
     const f = await oneFile({ title: 'Choose a backup', filters: [{ name: 'Plait backup', extensions: ['plait'] }] }); if (!f) return;
-    const next = path.join(dir, 'restore.db'); fs.copyFileSync(f, next);
-    try { const s = createStore(next); const ok = s.get('settings') || s.all('head:').length; s.close(); if (!ok) throw new Error(); } catch { for (const x of ['', '-wal', '-shm']) fs.rmSync(next + x, { force: true }); throw new Error('That file is not a Plait backup.'); }
+    restore.prepare(f, path.join(dir, 'restore.db'), DEFAULTS);
     app.relaunch(); app.quit();
   });
+  // Saved as a file of your choice. The PDF is printed from a page that runs no scripts and loads nothing.
+  let saved = ''; const TYPES = { docx: 'Word document', pdf: 'PDF', md: 'Markdown' };
+  on('export', async (what, how) => {
+    if (!Object.hasOwn(TYPES, how)) throw new Error('Unknown format'); const works = await engine.whole(what || {}); if (!works.length) throw new Error('There is nothing to save yet.');
+    const name = (what.sp ? settings().spaces.find(s => s.id === what.sp)?.name || 'Space' : works[0].t).replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/\.+$/, '').slice(0, 80) || 'Conversation';
+    const { filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), `${name}.${how}`), filters: [{ name: TYPES[how], extensions: [how] }] }); if (!filePath) return false;
+    const x = require('./export'); let data = how === 'md' ? x.markdown(works) : how === 'docx' ? x.docx(works) : null;
+    if (how === 'pdf') {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-pdf-')), page = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'export' } });
+      page.webContents.on('will-navigate', e => e.preventDefault()); page.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      try { const f = path.join(tmp, 'page.html'); fs.writeFileSync(f, x.html(works)); await page.loadFile(f); data = await page.webContents.printToPDF({ pageSize: 'A4', printBackground: true, margins: { top: .7, bottom: .7, left: .75, right: .75 } }); } finally { page.destroy(); fs.rmSync(tmp, { recursive: true, force: true }); }
+    }
+    fs.writeFileSync(filePath, data); saved = filePath; return path.basename(filePath);
+  });
+  on('showSaved', () => { if (saved) shell.showItemInFolder(saved); });
   // For a bug report: no chat text, no names, no paths.
   on('report', () => { const s = engine.state(); return [`Plait ${app.getVersion()}`, `Windows ${os.release()}, Electron ${process.versions.electron}`, `${s.works.length} conversations, ${size()} MB`, ...Object.entries(s.info).map(([a, x]) => `${ais.PROGRAM[a] || 'added AI'}: ${x.state}${x.error ? ' (has an error message)' : ''}, ${x.models.length} models`)].join('\n'); });
 

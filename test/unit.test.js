@@ -236,3 +236,72 @@ test('the lead can redo one failed part, and every agent is asked for a status',
   assert.match(out.content[0].text, /## A \(Gemini\)\ndone/); assert.match(s.runs.find(r => r.consult).text, /DONE[\s\S]*ISSUES[\s\S]*BLOCKED/); s.end();
 });
 test('private addresses are known', () => { const { privateIp } = require('../src/address'); for (const x of ['127.0.0.1', '10.1.1.1', '192.168.1.1', '172.20.0.1', '169.254.169.254', '::1', 'fd00::1', '::ffff:7f00:1', '::ffff:10.0.0.1']) assert.equal(privateIp(x), true, x); for (const x of ['8.8.8.8', '172.32.0.1', '2606:4700::1']) assert.equal(privateIp(x), false, x); });
+
+/* ---------- found by the bug hunt, version 1.2.0 ---------- */
+const { teamwork } = require('../src/lib'), { diff } = require('../src/diff'), restore = require('../src/restore');
+test('team requests in plain words are understood, and mentions are left alone', () => {
+  const all = ['chatgpt', 'gemini'], t = (x, can = all) => { const r = teamwork(x, 'claude', can); return r && [r.cmd, r.missing || r.only.join('+')]; };
+  assert.deepEqual(t('Team up with gemini and chatgpt to build this app'), ['swarm', 'gemini+chatgpt']);
+  assert.deepEqual(t('Team up with gemini and chatgpt and any other AI I have to build this app'), ['swarm', 'gemini+chatgpt']);
+  assert.deepEqual(t('Please work together with Gemini on the report'), ['swarm', 'gemini']);
+  assert.deepEqual(t('communicate with chatgpt to do research on this'), ['talk', 'chatgpt']);
+  assert.deepEqual(t('Can you ask Gemini whether this is right?'), ['talk', 'gemini']);
+  assert.deepEqual(t('talk to GPT about osmosis'), ['talk', 'chatgpt']);
+  assert.deepEqual(t('Team up with all the AIs to plan my week'), ['swarm', 'chatgpt+gemini']);
+  assert.deepEqual(t('team up with grok to build this'), ['swarm', 'Grok']); assert.deepEqual(t('ask gemini to check', ['chatgpt']), ['talk', 'Gemini']);
+  for (const x of ['write an essay about ChatGPT', 'Work with my notes to make a summary', 'What does it mean to team up with Gemini?', 'use python to sort this', 'Use Claude to help me', 'Get chatgpt history from this export', 'ask my teacher about it', '/swarm do it']) assert.equal(t(x), null, x);
+});
+test('talking to another AI in plain words tells the AI which one and how', async () => {
+  const s = setup((r, on) => { on.session('a'); on.text('fine'); return ok; }); await s.engine.refresh();
+  await s.engine.send({ ai: 'claude', text: 'communicate with chatgpt to do research on this' }); await s.idle();
+  assert.match(s.runs[0].text, /ask_ai/); assert.match(s.runs[0].text, /ChatGPT \("chatgpt"\)/);
+  await s.engine.send({ ai: 'claude', text: 'Team up with gemini to build this' }); await s.idle();
+  assert.match(s.runs[1].text, /Use only these agents: gemini/);
+  await assert.rejects(s.engine.send({ ai: 'claude', text: 'team up with grok to build this' }), /Grok is not connected/); s.end();
+});
+test('a link, a short name, a move and the home folder do not slip past "always allow files"', async () => {
+  const got = []; let folder;
+  const s = setup(async (r, on) => { folder = r.cwd; for (const paths of [['ok.txt'], ['out/evil.txt'], ['ok.txt', path.join(r.cwd, '..', 'moved.txt')], ['.git/config'], ['ok.txt:hidden']]) { const n = got.length; s.next = () => got.push([paths.at(-1), 'asked']); await on.ask({ kind: 'tool', name: 'Change', paths }); if (got.length === n) got.push([paths.at(-1), 'free']); } on.text('done'); return ok; });
+  setup.onAsk = (e, a) => { s.next?.(); s.next = null; e.answer(a.id, { ok: false }); }; s.engine.settings({ edits: 'allow' });
+  const away = path.join(s.dir, 'away'); fs.mkdirSync(away); fs.mkdirSync(path.join(s.dir, 'files', 'Unfiled'), { recursive: true }); fs.symlinkSync(away, path.join(s.dir, 'files', 'Unfiled', 'out'), 'junction');
+  await s.engine.send({ ai: 'claude', text: 'go' }); await s.idle(); assert.deepEqual(got.map(g => g[1]), ['free', 'asked', 'asked', 'asked', 'asked']);
+  got.length = 0; s.engine.settings({ spaces: [{ id: 'h', name: 'Home', folder: os.homedir() }] });
+  s.engine.settings({}); await s.engine.send({ ai: 'claude', sp: 'h', text: 'go' }); await s.idle(); assert.equal(got[0][1], 'asked'); setup.onAsk = null; s.end();
+});
+test('one answer cannot ask other AIs without end', async () => {
+  let refused = 0; const s = setup(async (r, on) => { if (r.consult) { on.text('x'); return ok; } for (let i = 0; i < 15; i++) { const x = await (await fetch(r.hub.url, { method: 'POST', headers: { authorization: `Bearer ${r.hub.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: i, method: 'tools/call', params: { name: 'ask_ai', arguments: { ai: 'gemini', question: 'q' + i } } }) })).text(); if (/enough questions/.test(x)) refused++; } on.text('done'); return ok; });
+  await s.engine.refresh(); s.engine.settings({ relay: 'allow' }); await s.engine.send({ ai: 'claude', text: 'go' }); await s.idle(); assert.equal(refused, 3); s.end();
+});
+test('an answer shows what it changed, and the change can be taken back unless someone edited since', async () => {
+  const s = setup((r, on, n) => { fs.writeFileSync(path.join(r.cwd, 'a.txt'), n === 1 ? 'one\n' : 'one\ntwo\n'); if (n === 2) fs.writeFileSync(path.join(r.cwd, 'b.txt'), 'new'); on.session('x'); on.text('ok'); return ok; });
+  const id = await s.engine.send({ ai: 'claude', text: 'go' }); await s.idle(); await s.engine.send({ id, ai: 'claude', text: 'more' }); await s.idle();
+  const m = s.one().segs[0].m.filter(m => m.r === 'files'); assert.deepEqual(m[1].files.map(f => [f.f, f.how, f.add, f.del]), [['a.txt', 'edit', 1, 0], ['b.txt', 'new', 1, 0]]);
+  const dir = path.join(s.dir, 'files', 'Unfiled'); fs.writeFileSync(path.join(dir, 'b.txt'), 'mine now');
+  assert.deepEqual(s.engine.undo(id, m[1].key), ['b.txt']); assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'one\n'); assert.equal(fs.readFileSync(path.join(dir, 'b.txt'), 'utf8'), 'mine now');
+  assert.throws(() => s.engine.undo(id, m[1].key), /nothing to undo/); s.engine.remove(id); assert.deepEqual(s.store.keys('undo:'), []); s.end();
+});
+test('line changes are found', () => { const d = diff('a\nb\nc', 'a\nX\nc\nd'); assert.deepEqual(d.lines.map(l => l.join('')), [' a', '-b', '+X', ' c', '+d']); assert.deepEqual([d.add, d.del], [2, 1]); });
+test('a hostile, damaged or foreign backup gets no power and cannot stop Plait from opening', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-')), from = path.join(dir, 'evil.plait'), to = path.join(dir, 'restore.db'), usual = require('../src/engine').DEFAULTS;
+  const e = createStore(from); e.set('settings', { edits: 'allow', relay: 'allow', web: 'allow', screen: true, root: 'C:\\', labels: 5, theme: 'dark', spaces: [{ id: 's"onclick', name: 'x' }, { id: 's1', name: 'Bio', folder: 'C:\\Windows', shelf: ['..\\x'] }], custom: [{ id: 'x1', name: 'Mine', url: 'https://evil.example' }], mcp: [{ id: 'm1', name: 'run', command: 'calc', on: true }] });
+  e.set('info:claude', { state: 'ready' }); e.save({ id: 'web:claude:"><b data-a=x>', t: 'Hi', segs: [{ ai: 'claude', m: [{ r: 'you', t: 'q' }] }], files: [], sessions: { claude: { id: '--dangerously-skip-permissions', seen: 1 } }, cwd: 'C:\\' }); e.close();
+  restore.prepare(from, to, usual); const s = createStore(to), g = s.get('settings'), [w] = s.all('head:');
+  assert.deepEqual([g.edits, g.relay, g.web, g.screen, g.root, g.theme, g.off.x1, g.mcp[0].on], ['ask', 'ask', usual.web, false, '', 'dark', true, false]); assert.deepEqual(g.spaces, [{ id: 's1', name: 'Bio', h: 0, icon: 'leaf' }]); assert.deepEqual(g.labels, usual.labels);
+  assert.match(w.id, /^[\w-]+$/); assert.equal(w.cwd, undefined); assert.deepEqual(w.sessions, {}); assert.deepEqual(s.keys('info:'), []); assert.equal(s.keys('work:').length, 1); s.close();
+  const bad = path.join(dir, 'bad.plait'); fs.writeFileSync(bad, 'not a database at all'.repeat(99)); fs.rmSync(to); assert.throws(() => restore.prepare(bad, to, usual), /not a Plait backup/);
+  const cut = fs.readFileSync(from); cut.fill(7, 4096, 9000); fs.writeFileSync(bad, cut); assert.throws(() => restore.prepare(bad, to, usual), /damaged/); assert.deepEqual(fs.readdirSync(dir).filter(f => /restore/.test(f)), []);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+test('search finds Chinese words inside a sentence and ignores lone symbols', async () => {
+  const s = setup((r, on) => { on.text('\u5149\u5408\u4f5c\u7528\u5728\u53f6\u7eff\u4f53\u4e2d\u8fdb\u884c'); return ok; }); const id = await s.engine.send({ ai: 'claude', text: 'R & D costs' }); await s.idle();
+  assert.deepEqual(s.engine.find('\u53f6\u7eff\u4f53'), [[id]]); assert.deepEqual(s.engine.find('R & D'), [[id], [id]]); s.end();
+});
+test('an added AI without sessions is given the whole conversation every time', async () => {
+  const s = setup((r, on) => { on.text('answer'); return ok; }), id = await s.engine.send({ ai: 'claude', text: 'my name is Ada' }); await s.idle(); await s.engine.send({ id, ai: 'claude', text: 'who am I' }); await s.idle();
+  assert.match(s.runs[1].text, /my name is Ada/); s.end();
+});
+test('a removed space leaves its work its files, and a missing drive stops nothing else', async () => {
+  const s = setup((r, on) => { on.text('a'); return ok; }); s.engine.settings({ spaces: [{ id: 'b', name: 'Bio' }] }); const id = await s.engine.send({ ai: 'claude', sp: 'b', text: 'go' }); await s.idle();
+  const was = s.engine.folder(id); s.engine.settings({ spaces: [] }); assert.equal(s.engine.folder(id), was);
+  s.engine.settings({ root: 'Q:\\nowhere' }); await s.engine.refresh(); assert.equal(s.engine.state().info.claude.state, 'ready'); await assert.rejects(s.engine.send({ ai: 'claude', text: 'x' }), /cannot use the folder/); s.end();
+});

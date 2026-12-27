@@ -354,3 +354,22 @@ option::checkmark{order:2;margin-left:auto;content:"";width:6px;height:11px;bord
 .skl em{text-align:right;line-height:1.35}.skl li>.b{flex:none}.warn{color:oklch(from var(--claude) l c h)}.team summary small{display:block;color:var(--soft);font-size:13.5px;font-weight:400}
 #prov textarea.short{min-height:62px}.found{max-height:min(300px,34vh);overflow-y:auto;margin:6px -8px 0;padding:0 8px}.found i{font-style:normal;opacity:.75}
 .page>.seg3{margin-bottom:22px}
+/* ---------- reading, changes and finding ---------- */
+.boot{padding:44vh 0 0;text-align:center;animation:pal .5s .6s both}
+.sum{font-size:1.06em}div.sum{overflow-x:auto;overflow-y:hidden;padding:6px 0}math{font-family:"Cambria Math",math}
+.cb{position:relative}.cb>.b{position:absolute;top:6px;right:6px;min-height:30px;width:30px;background:var(--lift);opacity:0;transition:opacity .15s,transform .45s var(--spring)}.cb>.b .i{width:16px;height:16px}.cb:hover>.b,.cb>.b:focus-visible{opacity:1}
+.tok .b{opacity:.55}.tok .b:hover{opacity:1}
+.msg.long{max-height:15.5em;overflow:hidden;-webkit-mask:linear-gradient(#000 70%,transparent);mask:linear-gradient(#000 70%,transparent)}.msg.long.all{max-height:none;-webkit-mask:none;mask:none}.b.more{font-size:14px;min-height:30px}
+.ad{color:oklch(.5 .13 150)}.de{color:oklch(.53 .16 25)}:root[data-theme=dark] .ad{color:oklch(.8 .13 150)}:root[data-theme=dark] .de{color:oklch(.77 .12 25)}
+pre.diff{font:13px/1.55 "Cascadia Code",Consolas,monospace;background:var(--well);border-radius:12px;padding:10px 0;margin:6px 0 10px;overflow:auto;max-height:340px;white-space:pre-wrap;overflow-wrap:anywhere}pre.diff span{display:block;padding:0 14px}pre.diff span.ad{background:color-mix(in oklch,currentColor 11%,transparent)}pre.diff span.de{background:color-mix(in oklch,currentColor 10%,transparent)}.gap{display:block;height:9px;margin:5px 14px;border-top:1px dashed color-mix(in oklch,var(--soft) 45%,transparent)}
+.df{margin:12px 0}.df>p{display:flex;align-items:center;gap:8px;font-size:14.5px}.df>p span{margin-right:auto;overflow-wrap:anywhere}.df b,.chg b{font-weight:600;font-variant-numeric:tabular-nums}
+.raw summary,.abt summary{cursor:pointer;display:flex;align-items:center;gap:8px;list-style:none}.raw .chev,.abt .chev{width:14px;height:14px}
+.chg{margin:8px 0}.chg .op b{font-size:13.5px}.chg .op span{margin-right:auto}.chg .acts{margin:8px 0 4px}
+.abt{margin:14px 0 0;padding:4px 16px;border-radius:16px;transition:background .2s}.abt[open]{background:var(--well);padding-bottom:16px}.abt summary{padding:8px 0}.abt summary span{display:flex;align-items:center;gap:10px}.abt summary small{margin-left:auto;font-size:14px}.abt .fld{background:var(--lift);min-height:84px;resize:none;field-sizing:content;max-height:300px}.abt .lbl{padding-left:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.abt .chip{background:var(--lift)}
+.kept{margin:4px 0 12px;padding:0}.kept p{white-space:pre-wrap;max-width:66ch}.kept footer{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:14px}
+.row .pin{width:14px;height:14px;margin-right:6px;vertical-align:-2px;color:var(--soft)}mark{background:color-mix(in oklch,oklch(.82 .14 90) 55%,transparent);color:inherit;border-radius:3px}
+::highlight(found){background:color-mix(in oklch,oklch(.82 .14 90) 45%,transparent)}::highlight(now){background:oklch(.8 .15 75);color:oklch(.2 .02 75)}
+#inf{position:fixed;top:52px;right:26px;z-index:20;display:none;align-items:center;gap:4px;padding:5px 6px 5px 14px;border-radius:15px;background:var(--lift);box-shadow:var(--edge),var(--s3)}#inf.on{display:flex;animation:pal .2s var(--out)}#fq{width:min(230px,38vw);min-height:34px}#fq:focus-visible{outline:none}#fn{font-size:13.5px;min-width:58px;text-align:right;font-variant-numeric:tabular-nums}
+.paper{height:46vh;font-size:14.5px;line-height:1.6;resize:none}#prov:has(.paper){width:min(680px,calc(100vw - 32px))}
+#who>div{box-sizing:border-box;overflow-x:hidden}#who li,#who .fl span{overflow-wrap:anywhere;min-width:0}

@@ -19,6 +19,7 @@ function line(m) {
   if (m.r === 'you') return `User: ${m.t}`;
   if (m.r === 'ai') return `${NAME[m.ai]}: ${m.t}`;
   if (m.r === 'aside') return `${NAME[m.ai]} (asked on the side: ${m.q}): ${m.t}`;
+  if (m.r === 'files') return m.undone ? '' : `(Files changed by ${NAME[m.ai]}: ${m.files.map(f => `${f.f}${f.how === 'new' ? ' (new)' : f.how === 'gone' ? ' (deleted)' : ''}${f.add !== undefined ? ` +${f.add} -${f.del}` : ''}`).join(', ')})`;
   return ''; // tool lines are noise for the next AI, the files themselves are in the folder
 }
 
@@ -46,7 +47,7 @@ function catchUp(w, key, upTo = Infinity, max = 60000) {
 // A command must stay at the very start of the message, or the AI reads it as plain text.
 const compose = (text, context) => !context ? text : text.startsWith('/') ? `${text}\n\n${context}` : `${context}\n\n${text}`;
 
-const clip = (s, n) => (s = s.replace(/\s+/g, ' ').trim()).length > n ? s.slice(0, n - 1).trimEnd() + '…' : s;
+const clip = (s, n) => (s = s.replace(/\s+/g, ' ').trim()).length > n ? s.slice(0, n - 1).replace(/[\ud800-\udbff]$/, '').trimEnd() + '…' : s;
 
 const tail = s => (s = s.replace(/\s+/g, ' ').trim()).length > 400 ? '…' + s.slice(-400).replace(/^\S*\s/, '') : s;
 
@@ -72,6 +73,23 @@ function command(text) {
   return { cmd: c[1].toLowerCase(), text: rest.trim(), ...(only.length && { only: [...new Set(only)] }) };
 }
 
+// "Team up with Gemini and ChatGPT to build this" and "talk to ChatGPT about this", said in plain words at the start of a message.
+// Only a request counts. "Write an essay about ChatGPT" and a question about working with an AI do not.
+const OTHERS = /^(?:(?:any|all|every|the)\b[^,]*\b(?:ais?|models?|assistants?|else)\b[^,]*|everyone|the others|others)$/i, BRANDS = /^(grok|deepseek|mistral|llama|qwen|copilot|perplexity|kimi|cohere|ollama|claude|chatgpt|gpt|gemini)(?: [\w.]+)?$/i;
+const ALSO = { gpt: 'chatgpt', 'chat gpt': 'chatgpt', codex: 'chatgpt', openai: 'chatgpt', 'claude code': 'claude', antigravity: 'gemini', 'google gemini': 'gemini' };
+function teamwork(text, self, can) {
+  if (/^[/@]/.test(text)) return null;
+  const m = text.slice(0, 500).match(/^(?:(?:hey|hi|ok|okay)[\s,]+)?(?:(?:please|can you|could you|would you|i want you to|i need you to|i(?:'|\u2019)d like you to|let(?:'|\u2019)?s|you should)[\s,]+)*(?:(team up|collaborate|join forces|work together|work|partner|pair up|swarm)(?: together)? with|(communicate|talk|speak|chat|consult|discuss(?: this| it)?|check|confer)(?: with| to)?|(ask|get|have|use))\s+([\s\S]+)/i); if (!m) return null;
+  const said = m[4].replace(/[[\]]/g, '').split(/\s+(?:to|on|for|about|in|so|whether|if|and\s+(?!(?:any|all|every|the|\S+\s*(?:,|and\b|to\b|on\b|for\b|about\b))))\b|[.:;?!\n]/i)[0].split(/\s*(?:,|&|\/|\band\b|\bor\b)\s*/i).map(x => x.trim()).filter(Boolean);
+  const only = []; let missing = '', other = false;
+  for (const x of said) {
+    const a = find(ALSO[x.toLowerCase()] || x); if (a === self) continue;
+    if (a) can.includes(a) ? only.push(a) : missing ||= NAME[a]; else if (OTHERS.test(x)) only.push(...can); else if (BRANDS.test(x) && !/^(get|have|use)$/i.test(m[3] || '')) missing ||= x[0].toUpperCase() + x.slice(1); else other = true;
+  }
+  if (other || (!only.length && !missing)) return null; // "work with my notes" names no AI
+  return { cmd: m[1] ? 'swarm' : 'talk', text, only: [...new Set(only)], ...(missing && { missing }) };
+}
+
 const title = text => clip(text.replace(/^[/@]\S+\s*/, '') || text, 52);
 
 // How strong a model is, read from its name, so that this also works for models of AIs you add. Settings can say otherwise.
@@ -84,4 +102,4 @@ function pickModel(models, level, no = []) {
   return (fit.find(m => end.test(m.id)) || fit[0])?.id;
 }
 
-module.exports = { LEVELS, levelOf, pickModel, AIS, NAME, register, slug, flat, estimate, catchUp, compose, brief, command, title, clip };
+module.exports = { LEVELS, levelOf, pickModel, AIS, NAME, register, slug, flat, estimate, catchUp, compose, brief, command, teamwork, title, clip };

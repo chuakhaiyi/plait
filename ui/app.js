@@ -1,6 +1,6 @@
-/* global $, esc, plait, marked, DOMPurify, I, SP, HUE, ic, LOGO, AI, lanes, cord, pop, shut, op, toast */
+/* global md, filesCard, diffView, patch, about, finder, unfind, unlook, land, jump:writable, rowMenu, rich, moreAct, exportMenu, sources, $, esc, plait, marked, DOMPurify, I, SP, HUE, ic, LOGO, AI, lanes, cord, pop, shut, op, toast */
 const reduced = matchMedia('(prefers-reduced-motion:reduce)'), dark = matchMedia('(prefers-color-scheme:dark)');
-let S, works, R = { v: 'home' }, pick = {}, files = [], fresh = false, from = '', many = 60, cost = { key: '', n: 0, count: 0 };
+let S, works, R = { v: 'home' }, pick = {}, fresh = false, from = '', many = 60, cost = { key: '', n: 0, count: 0 };
 
 /* ---------- facts ---------- */
 let sorted, bags; const stale = () => { sorted = bags = null; };
@@ -13,8 +13,8 @@ const k = n => n < 1000 ? String(n || 0) : n < 99950 ? (n / 1000).toFixed(1).rep
 const clock = t => new Date(t).toLocaleString([], new Date(t).toDateString() === new Date().toDateString() ? { hour: '2-digit', minute: '2-digit' } : { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 const when = t => { const d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5); return d < 1 ? 'Today' : d < 2 ? 'Yesterday' : new Date(t).toLocaleDateString([], d < 7 ? { weekday: 'long' } : { day: 'numeric', month: 'short' }); };
 const due = d => new Date(d + 'T00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
-const info = a => S.info[a], tight = a => info(a).windows.filter(w => !w.resets || w.resets > Date.now()).sort((x, y) => x.left - y.left)[0];
-const outUntil = a => { const l = info(a).limit; if (l && (!l.resets || l.resets > Date.now())) return l; const w = tight(a); return w && w.left <= 0 ? w : null; };
+const NONE = { state: 'gone', windows: [], models: [], commands: [] }, info = a => S.info[a] || NONE, tight = a => info(a).windows.filter(w => !w.resets || w.resets > Date.now()).sort((x, y) => x.left - y.left)[0];
+const outUntil = a => { const l = info(a).limit; if (l && (l.resets || (l.at || 0) + 15 * 60000) > Date.now()) return l; const w = tight(a); return w && w.left <= 0 ? w : null; };
 const usable = a => ['ready', 'checking'].includes(info(a).state) && !outUntil(a) && !S.settings.off[a], order = () => S.settings.order.filter(a => !S.settings.off[a]);
 // Chats from the AI programs on this computer. They look like work in the lists, and become work when you reply here.
 const chats = () => BUILT.flatMap(a => S.chats[a]).sort((x, y) => y.at - x.at).map(c => ({ ...c, chat: true, sp: '', label: '', segs: [{ ai: c.ai, m: [] }] }));
@@ -25,7 +25,12 @@ const used = t => t ? t.in - t.cached + t.out : 0, todayTokens = a => used(S.spe
 const sum = ms => ms.reduce((n, m) => n + used(m.tokens), 0), spent = w => sum(w.segs.flatMap(s => s.m));
 const spIcon = s => s ? `<span class="sp" style="--h:${s.h};display:flex">${ic(s.icon)}</span>` : `<span class="soft" style="display:flex">${ic('tray')}</span>`;
 const saveSettings = () => { stale(); return plait.settings(S.settings); };
-const md = t => DOMPurify.sanitize(marked.parse(t, { gfm: true, breaks: true }), { FORBID_TAGS: ['style', 'form', 'input', 'button'], FORBID_ATTR: ['style', 'class', 'id'], ALLOW_DATA_ATTR: false });
+// What you have typed but not sent, for every page of its own, also after closing Plait.
+const drafts = (() => { try { return JSON.parse(localStorage.drafts || '{}'); } catch { return {}; } })(), page = () => R.v === 'work' ? 'w:' + R.id : R.v === 'space' ? 's:' + R.id : 'home';
+const draft = () => drafts[page()] ||= { t: '', f: [] };
+function keepDraft() { const d = draft(), t = $('ask').value; if (d.t !== t) { d.t = t; d.at = Date.now(); } clearTimeout(keepDraft.t); keepDraft.t = setTimeout(storeDrafts, 400); }
+function storeDrafts() { const L = Object.entries(drafts).filter(([, d]) => d.t || d.f.length).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 40); try { localStorage.drafts = JSON.stringify(Object.fromEntries(L)); } catch { /* full: kept until Plait closes */ } }
+addEventListener('beforeunload', () => { if ($('ask')) keepDraft(); storeDrafts(); });
 const clip = (s, n) => (s = String(s).replace(/\s+/g, ' ').trim()).length > n ? s.slice(0, n - 1) + '…' : s;
 const oops = e => toast(String(e.message || e).replace(/^Error invoking remote method '\w+': (Error: )?/, ''));
 
@@ -43,13 +48,15 @@ function guess(t) {
 }
 function plan() {
   const t = $('ask')?.value || '', sp = pick.sp !== undefined ? space(pick.sp) : R.v === 'space' ? space(R.id) : guess(t);
-  const first = R.v === 'work' ? last(work()) : sp?.ai && !S.settings.off[sp.ai] ? sp.ai : order()[0] || S.settings.order[0];
-  return { t, sp, first, ai: pick.ai || (R.v === 'work' || usable(first) ? first : S.settings.order.find(usable) || first) };
+  const first = R.v === 'work' && S.info[last(work())] ? last(work()) : sp?.ai && !S.settings.off[sp.ai] ? sp.ai : order()[0] || S.settings.order[0];
+  return { t, sp, first, ai: pick.ai || ((R.v === 'work' && S.info[last(work())]) || usable(first) ? first : S.settings.order.find(usable) || first) };
 }
 function why(p) {
   const w = R.v === 'work' && work(), st = info(p.ai).state, l = outUntil(p.ai);
   if (w?.chat && !p.t.trim()) return `Live from ${APP[last(w)]}. Your reply starts a copy here, and the original stays as it is.`;
   if (st === 'missing' || st === 'signin') return `${AI[p.ai]} is not connected yet. Click it in the sidebar.`;
+  if (st === 'error') return `${AI[p.ai]} did not answer the last check. Click it in the sidebar to see why.`;
+  if (w && !S.info[last(w)]) return `${AI[last(w)]} was removed. ${AI[p.ai]} can carry on.`;
   if (l) return `${AI[p.ai]} is out ${until(l)}. You can choose another AI.`;
   if (w && p.ai !== last(w) && cost.count) return `${AI[p.ai]} will get the ${cost.count} messages it has not seen.`;
   if (!w && p.ai !== p.first) return `${AI[p.first]} ${outUntil(p.first) ? `is out ${until(outUntil(p.first))}` : 'is not connected'}. ${AI[p.ai]} is next in your order.`;
@@ -61,7 +68,7 @@ async function price(ai) {
   cost = { key, n: 0, count: 0 }; const c = await plait.preview(w.id, ai); if (cost.key === key) { cost = { key, n: c.count ? c.tokens : 0, count: c.count }; paint(); }
 }
 function paint() {
-  const c = document.querySelector('.comp'); if (!c) return;
+  const c = document.querySelector('.comp'); if (!c) return; keepDraft(); const files = draft().f;
   const p = plan(), busy = R.v === 'work' && S.busy.includes(R.id); c.className = 'comp ' + p.ai;
   $('aiB').innerHTML = nm(p.ai) + ic('chev', 'chev');
   if ($('spB')) $('spB').innerHTML = spIcon(p.sp) + `<span>${p.sp ? esc(p.sp.name) : 'Unfiled'}</span>` + ic('chev', 'chev');
@@ -69,10 +76,12 @@ function paint() {
   if (b.dataset.icon !== String(busy)) { b.dataset.icon = busy; b.innerHTML = ic(busy ? 'stop' : 'send'); }
   if (R.v === 'work') price(p.ai);
   const n = Math.ceil(p.t.length / 4) + (R.v === 'work' && p.ai !== last(work()) ? cost.n : 0);
-  $('est').textContent = p.t.trim() ? `about ${k(n)} token${n === 1 ? '' : 's'}` : '';
+  $('est').textContent = busy ? elapsed(work()) : p.t.trim() ? `about ${k(n)} token${n === 1 ? '' : 's'}` : '';
   $('clips').innerHTML = files.map((f, i) => `<button type="button" class="b chip" data-a="unclip" data-v="${i}" title="Remove">${ic('file')}${esc(f.split(/[\\/]/).pop())}${ic('shut')}</button>`).join('');
   $('why').textContent = why(p);
 }
+const elapsed = w => { const t = w.segs.at(-1)?.m.findLast(m => m.r === 'you')?.at, s = t ? Math.max(0, Math.round((Date.now() - t) / 1000)) : 0; return `Working, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+setInterval(() => { if (S && R.v === 'work' && S.busy.includes(R.id) && $('est') && work()?.full) $('est').textContent = elapsed(work()); }, 1000);
 const comp = ph => `<form class="comp"><div id="clips"></div><textarea id="ask" rows="1" placeholder="${esc(ph)}" aria-label="Message" aria-controls="slash"></textarea><div class="tools"><button type="button" class="b ico" data-a="attach" aria-label="Attach files" title="Attach files">${ic('clip')}</button><button type="button" class="b" id="aiB" data-a="ai" aria-haspopup="true" aria-label="Choose AI"></button>${R.v === 'home' ? '<button type="button" class="b" id="spB" data-a="sp" aria-haspopup="true" aria-label="Choose space"></button>' : ''}<button type="button" class="b ico" data-a="cmds" aria-label="Commands and skills" title="Commands and skills">${ic('slash')}</button><span id="est" class="soft" title="Your message and the messages this AI has not seen. Its own instructions and plugins add more."></span><button class="b go send"></button></div></form><p class="why" id="why" aria-live="polite"></p>`;
 
 /* ---------- sidebar ---------- */
@@ -103,8 +112,11 @@ function status(w) {
   if (w.limit) return `${AI[w.limit.ai]} reached its limit. Ready to continue.`;
   return (w.due ? `Due ${due(w.due)}. ` : '') + (w.last || names(w));
 }
-const row = w => `<button class="row" data-a="work" data-v="${w.id}"><span><strong>${esc(w.t)}</strong><small>${esc(status(w))}</small></span>${cord(w)}<time>${when(w.at || w.created)}</time></button>`;
+const row = (w, spot) => `<button class="row" data-a="work" data-v="${esc(w.id)}"><span><strong>${w.pin ? ic('up', 'pin') : ''}${esc(w.t)}</strong><small>${spot?.t ? lit(spot.t) : esc(status(w))}</small></span>${cord(w)}<time>${when(w.at || w.created)}</time></button>`;
+const words = () => $('q').value.toLowerCase().split(/\s+/).filter(x => /[\p{L}\p{N}]/u.test(x));
+const lit = t => { const ws = words().map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')); return ws.length ? t.split(new RegExp(`(${ws.join('|')})`, 'gi')).map((x, i) => i % 2 ? `<mark>${esc(x)}</mark>` : esc(x)).join('') : esc(t); };
 function groups(L) {
+  const top = L.filter(w => w.pin); if (top.length) { const rest = L.filter(w => !w.pin); return [['Pinned', top], ...(rest.length ? groups(rest) : [])]; }
   const g = S.settings.group, key = w => g === 'label' ? w.label || 'No label' : g === 'ai' ? names(w) : g === 'due' ? (w.due ? 'Due ' + due(w.due) : 'No due date') : '', m = new Map;
   if (g === 'due') L = [...L].sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
   L.forEach(w => m.set(key(w), [...(m.get(key(w)) || []), w])); return [...m];
@@ -113,17 +125,19 @@ function groups(L) {
 /* ---------- one piece of work ---------- */
 const usageLine = m => m.tokens ? `<span title="Tokens. In includes the AI's own instructions and plugins. Cached text was already read earlier and costs less.">${k(m.tokens.in - m.tokens.cached)} in, ${k(m.tokens.out)} out${m.tokens.cached ? `, ${k(m.tokens.cached)} cached` : ''}${m.model ? ` · ${esc(m.model)}` : ''}</span>` : '';
 function message(m, ai, id) {
-  if (m.r === 'you') return `<div class="msg you">${esc(m.t)}${m.files?.length ? `<small>${ic('file')}${m.files.map(esc).join(', ')}</small>` : ''}</div>`;
-  if (m.r === 'aside') return `<details class="aside ${m.ai}" ${m.live || m.by === 'you' ? 'open' : ''}><summary>${nm(m.ai)} <span class="soft">${m.part ? esc(m.part) : m.by === 'you' ? 'answered on the side' : `was asked by ${AI[m.by]}`}</span>${ic('chev', 'chev')}</summary>${m.by === 'you' ? '' : `<p class="soft q">${esc(m.q)}</p>`}<div class="msg md ${m.live ? 'wait' : ''}" id="${id}">${md(m.t)}</div>${m.error ? `<p class="soft">${esc(m.error)}</p>` : ''}${m.wrote?.length ? `<small class="soft">${ic('file')}Changed ${m.wrote.map(p => esc(p.split(/[\\/]/).pop())).join(', ')}</small>` : ''}<p class="tok">${usageLine(m)}</p></details>`;
+  if (m.r === 'files') return filesCard(m);
+  if (m.r === 'you') { const long = m.t.length > 1400 || m.t.split('\n').length > 16; return `<div class="msg you ${long ? 'long' : ''}" id="${id}">${esc(m.t)}${m.files?.length ? `<small>${ic('file')}${m.files.map(esc).join(', ')}</small>` : ''}</div>${long ? '<button class="b more" data-a="unfold">Show all</button>' : ''}`; }
+  if (m.r === 'aside') return `<details class="aside ${m.ai}" ${m.live || m.by === 'you' ? 'open' : ''}><summary>${nm(m.ai)} <span class="soft">${m.part ? esc(m.part) : m.by === 'you' ? 'answered on the side' : `was asked by ${esc(AI[m.by])}`}</span>${ic('chev', 'chev')}</summary>${m.by === 'you' ? '' : `<p class="soft q">${esc(m.q)}</p>`}<div class="msg md ${m.live ? 'wait' : ''}" id="${id}">${md(m.t)}</div>${m.error ? `<p class="soft">${esc(m.error)}</p>` : ''}${m.wrote?.length ? `<small class="soft">${ic('file')}Changed ${m.wrote.map(p => esc(p.split(/[\\/]/).pop())).join(', ')}</small>` : ''}<p class="tok">${usageLine(m)}</p></details>`;
   return `<div class="msg md ${ai} ${m.live ? 'wait' : ''}" id="${id}">${md(m.t)}</div>${m.live ? '' : `<p class="tok">${usageLine(m)}${notes(m)}${m.cut ? '<span>Stopped early</span>' : ''}<button class="b ico" data-a="copyMsg" data-v="${id}" aria-label="Copy" title="Copy">${ic('copy')}</button></p>`}`;
 }
+const short = t => t.replace(/^"?(?:[^"\n]*[\\/])?(?:powershell|pwsh|bash|cmd|sh)(?:\.exe)?"?\s+(?:-(?!c)\w+\s+(?:\w+\s+)?)*(?:-Command|-lc|-c|\/c)\s+/i, ''); // the program that runs a command says nothing
 const seen = new WeakMap(); // drawn text of a finished message, kept while the message lives
 function body(s, si, skip = 0) {
   const h = [];
   for (let i = Math.max(0, skip); i < s.m.length; i++) {
     if (s.m[i].r !== 'tool') { const m = s.m[i], id = `m-${si}-${i}`; let x = seen.get(m); if (!x) { x = message(m, s.ai, id); if (!m.live) seen.set(m, x); } h.push(x); continue; }
     const t = []; while (s.m[i]?.r === 'tool') t.push(s.m[i++]); i--;
-    h.push(`<details class="did"><summary class="soft">${ic('plug')}${t.length > 1 ? `${t.length} steps, last: ` : ''}${esc(t.at(-1).name)} ${esc(clip(t.at(-1).t, 60))}${ic('chev', 'chev')}</summary>${t.map(x => `<p><b>${esc(x.name)}</b> ${esc(x.t)}</p>`).join('')}</details>`);
+    h.push(`<details class="did"><summary class="soft">${ic('plug')}${t.length > 1 ? `${t.length} steps, last: ` : ''}${esc(t.at(-1).name)} ${esc(clip(short(t.at(-1).t), 60))}${ic('chev', 'chev')}</summary>${t.map(x => `<p><b>${esc(x.name)}</b> ${esc(short(x.t))}</p>`).join('')}</details>`);
   }
   return h;
 }
@@ -140,9 +154,9 @@ function thread(w) {
 }
 const notes = m => m.note ? `<span>${esc(m.note)}</span>` : '';
 function askCard(a) {
-  if (a.kind === 'team') return `<section class="hand ${a.ai}" aria-label="Permission"><h2>${AI[a.ai]} wants to start ${a.tasks.length} agents</h2><ul class="team">${a.tasks.map(t => `<li><details><summary>${nm(t.ai)}<span>${esc(t.title)}<small>${[t.model ? esc(t.model) : ({ light: 'Small model', heavy: 'Strong model' })[t.level] || '', t.files?.length ? `writes ${esc(t.files.join(', '))}` : 'only reads'].filter(Boolean).join(' · ')}</small></span>${ic('chev', 'chev')}</summary><p>${esc(t.brief)}</p></details></li>`).join('')}</ul><p class="soft">Each one uses its own plan. ${a.tasks.some(t => t.files?.length) ? 'They can write only the files shown, and run no commands.' : 'None of them can change your files.'}${a.tasks.some(t => BUILT.includes(t.ai)) ? ` ${[...new Set(a.tasks.map(t => t.ai).filter(x => BUILT.includes(x)))].map(x => AI[x]).join(', ')} can read this work’s folder and search the web.` : ''}</p><div class="acts"><button class="b go" data-a="yes" data-v="${a.id}">Start</button><button class="b" data-a="no" data-v="${a.id}">Do it without them</button></div></section>`;
+  if (a.kind === 'team') return `<section class="hand ${a.ai}" aria-label="Permission"><h2>${AI[a.ai]} wants to start ${a.tasks.length === 1 ? 'one agent' : `${a.tasks.length} agents`}</h2><ul class="team">${a.tasks.map(t => `<li><details><summary>${nm(t.ai)}<span>${esc(t.title)}<small>${[t.model ? esc(t.model) : ({ light: 'Small model', heavy: 'Strong model' })[t.level] || '', t.files?.length ? `writes ${esc(t.files.join(', '))}` : 'only reads'].filter(Boolean).join(' · ')}</small></span>${ic('chev', 'chev')}</summary><p>${esc(t.brief)}</p></details></li>`).join('')}</ul><p class="soft">Each one uses its own plan. ${a.tasks.some(t => t.files?.length) ? 'They can write only the files shown, and run no commands.' : 'None of them can change your files.'}${a.tasks.some(t => BUILT.includes(t.ai)) ? ` ${[...new Set(a.tasks.map(t => t.ai).filter(x => BUILT.includes(x)))].map(x => AI[x]).join(', ')} can read this work’s folder and search the web.` : ''}</p><div class="acts"><button class="b go" data-a="yes" data-v="${a.id}">Start</button><button class="b" data-a="no" data-v="${a.id}">Do it without them</button></div></section>`;
   if (a.kind === 'question') return `<form class="hand ${a.ai}" data-ask="${a.id}"><h2>${AI[a.ai]} has a question</h2>${a.questions.map((q, i) => `<fieldset data-q="${esc(q.id)}"><legend>${esc(q.text)}</legend>${q.options.map(o => `<label class="op"><input type="${q.many ? 'checkbox' : 'radio'}" name="q${i}" value="${esc(o.label)}"><span>${esc(o.label)}${o.note ? `<small>${esc(o.note)}</small>` : ''}</span></label>`).join('')}<input class="fld" name="own" placeholder="Or write your own answer" aria-label="Your own answer"></fieldset>`).join('')}<div class="acts"><button class="b go">Answer</button><button type="button" class="b up" data-a="no" data-v="${a.id}">Skip</button></div></form>`;
-  return `<section class="hand ${a.to || a.ai}" aria-label="Permission"><h2>${a.kind === 'relay' ? `${AI[a.ai]} wants to ask ${AI[a.to]}` : `${AI[a.ai]} wants to use: ${esc(a.name)}`}</h2>${a.detail && a.detail !== a.full ? `<p class="soft">${esc(a.detail)}</p>` : ''}<pre>${esc(a.full)}</pre>${a.kind === 'relay' ? `<p class="soft">This text goes to ${AI[a.to]} and uses that plan.</p>` : ''}<div class="acts"><button class="b go" data-a="yes" data-v="${a.id}">Allow once</button>${a.canAlways ? `<button class="b up" data-a="always" data-v="${a.id}">${a.kind === 'relay' ? `Always ask ${AI[a.to]} here` : 'Allow in this work'}</button>` : ''}<button class="b" data-a="no" data-v="${a.id}">Don't allow</button></div></section>`;
+  return `<section class="hand ${a.to || a.ai}" aria-label="Permission"><h2>${a.kind === 'relay' ? `${AI[a.ai]} wants to ask ${AI[a.to]}` : `${AI[a.ai]} wants to use: ${esc(a.name)}`}</h2>${a.detail && a.detail !== a.full ? `<p class="soft">${esc(a.detail)}</p>` : ''}${a.diff?.length ? `${a.diff.map(diffView).join('')}<details class="raw"><summary class="soft">Exactly what it sends${ic('chev', 'chev')}</summary><pre>${esc(a.full)}</pre></details>` : `<pre>${esc(a.full)}</pre>`}${a.kind === 'relay' ? `<p class="soft">This text goes to ${AI[a.to]} and uses that plan.</p>` : ''}<div class="acts"><button class="b go" data-a="yes" data-v="${a.id}" title="Allow once" data-key="Alt Y">Allow once</button>${a.canAlways ? `<button class="b up" data-a="always" data-v="${a.id}">${a.kind === 'relay' ? `Always ask ${AI[a.to]} here` : ({ files: 'Allow all file changes in this work', work: 'Allow in this work', tool: 'Allow this tool in this work', site: 'Allow this site in this work' })[a.scope] || 'Allow this exact action in this work'}</button>` : ''}<button class="b" data-a="no" data-v="${a.id}" title="Don't allow" data-key="Alt N">Don't allow</button></div></section>`;
 }
 function limitCard(w) {
   const next = order().filter(a => a !== w.limit.ai && usable(a)), n = pick.next || next[0];
@@ -154,37 +168,38 @@ async function fillBrief(w, ai) { const c = await plait.preview(w.id, ai); if (!
 /* ---------- pages ---------- */
 let shell = '';
 function draw(enter) {
-  nav(); const m = $('main'), st = $('stage'), keep = $('ask')?.value, at = $('ask')?.selectionStart, had = document.activeElement?.id === 'ask', y = m.scrollTop, low = m.scrollHeight - m.scrollTop - m.clientHeight < 90;
+  nav(); const m = $('main'), st = $('stage'), was = $('ask') && draw.page, at = $('ask')?.selectionStart, had = document.activeElement?.id === 'ask', y = m.scrollTop, low = m.scrollHeight - m.scrollTop - m.clientHeight < 90;
   const oldBrief = !enter && $('brief')?.value;
   if (R.v === 'work' && !work()) R = { v: 'home' };
   if (R.v !== 'work') { st.classList.remove('who'); shell = ''; }
   if (R.v === 'home') {
-    const L = [...all().slice(0, 6), ...chats().slice(0, 6)].sort((x, y) => (y.at || y.created) - (x.at || x.created));
-    m.innerHTML = `<div class="home"><h1>What are you working on?</h1>${comp('Ask anything, or type / for commands')}${L.length ? `<div class="sec">Pick up where you left off</div>${L.slice(0, 6).map(row).join('')}` : S.settings.spaces.length ? '' : `<div class="sec">Make your first space</div><p class="soft">A space keeps one course or project together, whichever AI you use. You can change everything later.</p><div class="acts">${[['Assignments', 'book', 145], ['Research', 'compass', 300], ['Coding', 'code', 255]].map(([n, i, h]) => `<button class="b up" data-a="first" data-v="${n}|${i}|${h}"><span class="sp" style="--h:${h};display:flex">${ic(i)}</span>${n}</button>`).join('')}</div>`}</div>`;
+    const L = all().sort((x, y) => !!y.pin - !!x.pin).slice(0, 6), C = chats().slice(0, L.length > 3 ? 3 : 6);
+    m.innerHTML = `<div class="home"><h1>What are you working on?</h1>${comp('Ask anything, or type / for commands')}${L.length ? `<div class="sec">Pick up where you left off</div>${L.map(w => row(w)).join('')}` : ''}${S.settings.spaces.length ? '' : `<div class="sec">Make your first space</div><p class="soft">A space keeps one course or project together, whichever AI you use. You can change everything later.</p><div class="acts">${[['Assignments', 'book', 145], ['Research', 'compass', 300], ['Coding', 'code', 255]].map(([n, i, h]) => `<button class="b up" data-a="first" data-v="${n}|${i}|${h}"><span class="sp" style="--h:${h};display:flex">${ic(i)}</span>${n}</button>`).join('')}</div>`}${C.length ? `<div class="sec">From your AI programs</div>${C.map(w => row(w)).join('')}` : ''}</div>`;
   } else if (R.v === 'space') {
-    const s = space(R.id), L = all().filter(w => s ? w.sp === s.id : loose(w));
-    m.innerHTML = `<div class="page"><div class="ph">${s ? `<svg class="i sp" style="--h:${s.h}" viewBox="0 0 24 24" aria-hidden="true"><path d="${I[s.icon]}"/></svg>` : ic('tray')}<h1>${s ? esc(s.name) : 'Unfiled'}</h1><div class="r"><button class="b" data-a="group" aria-haspopup="true">Group by ${({ label: 'label', ai: 'AI', due: 'due date', none: 'nothing' })[S.settings.group]}${ic('chev', 'chev')}</button>${s ? `<button class="b up" data-a="editsp" data-v="${s.id}">Customize</button>` : ''}</div></div>${s ? comp('Start something in ' + s.name) : ''}${L.length ? groups(L).map(([n, v]) => `${n ? `<div class="sec">${esc(n)}</div>` : '<div style="height:24px"></div>'}${v.map(row).join('')}`).join('') : '<p class="empty">Nothing here yet. Write your first message above and it will be kept in this space.</p>'}</div>`;
+    const s = space(R.id), L = all().filter(w => s ? w.sp === s.id : loose(w)); if ($('sab') && document.activeElement === $('sab') && !enter) return;
+    m.innerHTML = `<div class="page"><div class="ph">${s ? `<svg class="i sp" style="--h:${s.h}" viewBox="0 0 24 24" aria-hidden="true"><path d="${I[s.icon]}"/></svg>` : ic('tray')}<h1>${s ? esc(s.name) : 'Unfiled'}</h1><div class="r"><button class="b" data-a="group" aria-haspopup="true">Group by ${({ label: 'label', ai: 'AI', due: 'due date', none: 'nothing' })[S.settings.group]}${ic('chev', 'chev')}</button>${s ? `<button class="b up" data-a="editsp" data-v="${s.id}">Customize</button><button class="b ico" data-a="spmore" aria-label="More" title="More" aria-haspopup="true">${ic('more')}</button>` : ''}</div></div>${s ? comp('Start something in ' + s.name) + about(s) : ''}${L.length ? groups(L).map(([n, v]) => `${n ? `<div class="sec">${esc(n)}</div>` : '<div style="height:24px"></div>'}${v.map(w => row(w)).join('')}`).join('') : '<p class="empty">Nothing here yet. Write your first message above and it will be kept in this space.</p>'}</div>`;
   } else if (R.v === 'chats') {
     const L = [...chats(), ...all().filter(w => w.web && !space(w.sp))].filter(w => !from || w.segs[0].ai === from).sort((x, y) => y.at - x.at), days = new Map; L.slice(0, many).forEach(w => days.set(when(w.at), [...(days.get(when(w.at)) || []), w]));
     m.innerHTML = `<div class="page"><div class="ph">${ic('sync')}<h1>Synced chats</h1><div class="r"><button class="b up" data-a="syncset">Sync settings</button></div></div><p class="soft lead">Chats from the AI programs on this computer, kept up to date while Plait is open.</p>
     <div class="seg3" role="group" aria-label="AI"><button class="b" data-a="from" data-v="" aria-pressed="${!from}">All</button>${BUILT.filter(a => S.chats[a].length || L.some(w => w.segs[0].ai === a)).map(a => `<button class="b" data-a="from" data-v="${a}" aria-pressed="${from === a}">${nm(a)}</button>`).join('')}</div>
-    ${[...days].map(([d, v]) => `<div class="sec">${d}</div>${v.map(row).join('')}`).join('') || '<p class="empty">No chats found yet.</p>'}${L.length > many ? `<div class="acts"><button class="b up" data-a="moreChats">Show older chats</button></div>` : ''}</div>`;
+    ${[...days].map(([d, v]) => `<div class="sec">${d}</div>${v.map(w => row(w)).join('')}`).join('') || '<p class="empty">No chats found yet.</p>'}${L.length > many ? `<div class="acts"><button class="b up" data-a="moreChats">Show older chats</button></div>` : ''}</div>`;
   } else if (R.v === 'tools') toolsPage(m);
   else if (R.v === 'settings') settingsPage(m);
   else {
     const w = work(), s = space(w.sp), asks = S.asks.filter(a => a.work === w.id), busy = S.busy.includes(w.id), live = w.segs.at(-1).m.some(x => x.live), total = spent(w);
-    const top = `<button class="b ico back" data-a="space" data-v="${s ? s.id : ''}" aria-label="Back to ${s ? esc(s.name) : 'Unfiled'}">${ic('back')}</button><h1>${esc(w.t)}</h1>${total ? `<span class="soft t" title="Tokens used by this work, in and out, without cached text">${k(total)} tokens</span>` : ''}<div class="r"><button class="b t" data-a="move" aria-haspopup="true">${spIcon(s)}${s ? esc(s.name) : 'Unfiled'}</button><button class="b t" data-a="label" aria-haspopup="true">${ic('tag')}${esc(w.label || 'Add label')}</button><button class="b up" data-a="who" aria-pressed="${st.classList.contains('who')}">${ic('who')}Who did what</button><button class="b ico" data-a="more" aria-label="More" title="More" aria-haspopup="true">${ic('more')}</button></div>`, dock = !(w.limit && !busy), page = w.id + dock;
-    if (enter || shell !== page) { shell = page; m.innerHTML = `<div class="col"><div class="top"></div><div class="talk"></div>${dock ? `<div class="dock">${comp('Reply, or switch AI and keep going')}</div>` : ''}</div>`; }
+    const top = `<button class="b ico back" data-a="space" data-v="${s ? s.id : ''}" aria-label="Back to ${s ? esc(s.name) : 'Unfiled'}">${ic('back')}</button><h1>${esc(w.t)}</h1>${total ? `<span class="soft t" title="Tokens used by this work, in and out, without cached text">${k(total)} tokens</span>` : ''}<div class="r"><button class="b t" data-a="move" aria-haspopup="true">${spIcon(s)}${s ? esc(s.name) : 'Unfiled'}</button><button class="b t" data-a="label" aria-haspopup="true">${ic('tag')}${esc(w.label || 'Add label')}</button><button class="b up" data-a="who" aria-pressed="${st.classList.contains('who')}">${ic('who')}Who did what</button><button class="b ico" data-a="more" aria-label="More" title="More" aria-haspopup="true">${ic('more')}</button></div>`, out = w.limit && !busy && !usable(w.limit.ai), dock = !out, key = w.id + dock;
+    if (enter || shell !== key) { shell = key; m.innerHTML = `<div class="col"><div class="top"></div><div class="talk"></div>${dock ? `<div class="dock">${comp('Reply, or switch AI and keep going')}</div>` : ''}</div>`; }
     const talk = m.querySelector('.talk'); sync(m.querySelector('.top'), [top]);
-    sync(talk, [...thread(w), `${busy && !live && !asks.length ? `<p class="busy ${last(w)}"><span class="wait"></span>${AI[last(w)]} is working</p>` : ''}${asks.map(askCard).join('')}${w.error ? `<section class="hand"><h2>That did not work</h2><p class="soft">${esc(w.error)}</p><div class="acts"><button class="b up" data-a="retry">Try again</button><button class="b" data-a="clearErr">Dismiss</button></div></section>` : ''}${w.limit && !busy ? limitCard(w) : ''}`]);
-    const says = talk.querySelectorAll('.says'); let skip = enter ? w.segs.reduce((n, s) => n + s.m.length, 0) - 30 : 0; const early = skip > 0; // the last screens first, the rest once they are on screen
+    sync(talk, [...thread(w), `${busy && !live && !asks.length ? `<p class="busy ${last(w)}"><span class="wait"></span>${AI[last(w)]} is working</p>` : ''}`, ...asks.map(askCard), `${w.error ? `<section class="hand"><h2>That did not work</h2><p class="soft">${esc(w.error)}</p><div class="acts"><button class="b up" data-a="retry">Try again</button><button class="b" data-a="clearErr">Dismiss</button></div></section>` : ''}`, out ? limitCard(w) : '']);
+    const says = talk.querySelectorAll('.says'); let skip = enter && !jump ? w.segs.reduce((n, s) => n + s.m.length, 0) - 30 : 0; const early = skip > 0; // the last screens first, the rest once they are on screen
     w.segs.forEach((s, i) => { sync(says[i], body(s, i, skip)); skip -= s.m.length; });
     if (early) requestIdleCallback(() => { if (R.v !== 'work' || R.id !== w.id) return; const up = m.scrollHeight - m.scrollTop, end = up - m.clientHeight < 90; draw(); m.scrollTop = end ? 1e7 : m.scrollHeight - up; if (end) requestAnimationFrame(() => { m.scrollTop = 1e7; }); }, { timeout: 500 });
-    panel(); if (w.limit && !busy && !oldBrief) fillBrief(w, pick.next || document.querySelector('[data-a=cont]')?.dataset.v || w.limit.ai);
+    panel(); if (out && !oldBrief) fillBrief(w, pick.next || document.querySelector('[data-a=cont]')?.dataset.v || w.limit.ai);
   }
-  if (enter) { $('slash').classList.remove('open'); m.firstElementChild.classList.add('in'); m.scrollTop = R.v === 'work' ? 1e7 : 0; if (R.v === 'work') { requestAnimationFrame(() => { m.scrollTop = 1e7; }); $('ask')?.focus({ preventScroll: true }); } }
-  else { m.scrollTop = low && R.v === 'work' ? 1e7 : y; if ($('ask') && keep && $('ask').value !== keep) { $('ask').value = keep; $('ask').setSelectionRange(at, at); } if (had) $('ask')?.focus({ preventScroll: true }); if (oldBrief && $('brief')) $('brief').value = oldBrief; }
-  fresh = false; paint();
+  const box = $('ask'); if (box && (was !== page() || !box.value)) box.value = draft().t; draw.page = page();
+  if (enter) { unfind(); $('slash').classList.remove('open'); m.firstElementChild.classList.add('in'); m.scrollTop = R.v === 'work' ? 1e7 : 0; if (R.v === 'work') { requestAnimationFrame(() => { m.scrollTop = 1e7; }); $('ask')?.focus({ preventScroll: true }); } }
+  else { m.scrollTop = low && R.v === 'work' ? 1e7 : y; if (box && had && was === page()) { box.focus({ preventScroll: true }); box.setSelectionRange(at, at); } if (oldBrief && $('brief')) $('brief').value = oldBrief; }
+  fresh = false; paint(); if (enter && jump) requestAnimationFrame(() => requestAnimationFrame(land));
 }
 const connectText = a => { const s = info(a).state; if (!BUILT.includes(a) && s !== 'error') return s === 'signin' ? 'Needs a key. Open Settings, choose this AI and press Edit.' : ''; return s === 'missing' ? `${({ claude: 'Claude Code', chatgpt: 'Codex', gemini: 'Antigravity CLI' })[a]} is not installed on this computer. Plait uses it to reach ${AI[a]}.` : s === 'signin' ? (a === 'chatgpt' ? 'Sign in with your ChatGPT account in your browser. Plait never sees your password.' : `Open a terminal, run "${a === 'claude' ? 'claude' : 'agy login'}" and sign in. Then check again here.`) : s === 'error' ? esc(clip(info(a).error || 'Something went wrong.', 260)) : ''; };
 
@@ -195,6 +210,7 @@ function statement(w) {
 function panel() {
   const w = work(), p = $('who'); if (p.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA') return;
   p.innerHTML = `<div><h2>Who did what</h2><ul>${w.segs.map(s => { const n = sum(s.m.filter(m => m.r !== 'aside')); return `<li>${nm(s.ai)} <span class="soft">${n ? k(n) + ' tokens' : ''}</span><br>${esc(clip(s.m.find(m => m.r === 'you')?.t || '', 110))}${s.m.filter(m => m.r === 'aside').map(m => `<br><small>${nm(m.ai)} <span class="soft">asked on the side, ${k(used(m.tokens))} tokens</span></small>`).join('')}</li>`; }).join('')}</ul>
+  <h2>Folder</h2><button class="fl op" data-a="folder" title="Open this folder">${ic('tray')}<span>${esc((w.cwd || space(w.sp)?.folder || '').split(/[\\/]/).filter(Boolean).slice(-2).join(' / ') || 'Documents / Plait')}</span></button>
   ${w.files.length ? `<h2>Files</h2>${w.files.map((f, i) => `<button class="fl op" data-a="file" data-v="${i}" title="${esc(f.path)}">${ic('file')}<span>${esc(f.name)}${f.by ? `<small>Changed by ${AI[f.by]}</small>` : ''}</span></button>`).join('')}` : ''}
   <h2>AI-use statement</h2>${w.statement ? `<textarea id="stm" aria-label="AI-use statement">${esc(w.statement)}</textarea><p class="soft" style="font-size:14px;margin:8px 0 12px">Check it against your course rules.</p><button class="b up" data-a="copy">${ic('copy')}Copy</button> <button class="b" data-a="stmt">Write again</button>` : `<p class="soft" style="margin-bottom:12px">Written from this record, for schools that ask how you used AI.</p><button class="b up" data-a="stmt">${ic('pen')}Write statement</button>`}</div>`;
 }
@@ -221,10 +237,10 @@ async function send() {
   const p = plan(); if (R.v === 'work' && S.busy.includes(R.id)) return plait.stop(R.id);
   if (!p.t.trim()) return;
   document.querySelector('.send').classList.add('fly'); $('slash').classList.remove('open');
-  const from = R.v === 'work' ? last(work()) : null, sent = files;
+  const from = R.v === 'work' ? last(work()) : null, key = page(), sent = draft().f;
   try {
     const id = await plait.send({ id: R.v === 'work' ? R.id : undefined, sp: p.sp?.id || '', ai: p.ai, text: p.t, files: sent });
-    files = []; pick = {}; if ($('ask')) $('ask').value = ''; if (!works.get(id)?.full) return act.work(id); fresh = from && from !== last(works.get(id)); R = { v: 'work', id }; draw(!from); $('main').scrollTop = 1e7; $('ask')?.focus();
+    drafts[key] = { t: '', f: [] }; storeDrafts(); pick = {}; if ($('ask') && page() === key) $('ask').value = ''; if (!works.get(id)?.full) return act.work(id); fresh = from && from !== last(works.get(id)); R = { v: 'work', id }; draw(!from); $('main').scrollTop = 1e7; $('ask')?.focus();
   } catch (e) { oops(e); document.querySelector('.send')?.classList.remove('fly'); }
 }
 function editor(id) {
@@ -232,7 +248,7 @@ function editor(id) {
   return `<input class="fld" id="spn" maxlength="40" value="${esc(s.name)}" aria-label="Name"><div class="lbl">Icon</div><div class="grid">${SP.map(n => `<button class="b ico" data-p="i:${n}" aria-label="${n}" aria-pressed="${s.icon === n}">${ic(n)}</button>`).join('')}</div><div class="lbl">Colour</div><div class="grid">${HUE.map((h, j) => `<button class="b ico" data-p="h:${h}" aria-label="Colour ${j + 1}" aria-pressed="${s.h === h}"><span class="dot" style="--h:${h}"></span></button>`).join('')}</div><div class="lbl">Start with</div><div class="seg3">${order().map(a => `<button class="b" data-p="a:${a}" aria-pressed="${s.ai === a}">${nm(a)}</button>`).join('')}</div><div class="lbl">Folder the AIs work in</div><button class="op" data-p="f" title="${esc(s.folder || '')}">${ic('tray')}<span>${esc(s.folder ? s.folder.split(/[\\/]/).slice(-2).join(' / ') : 'Documents / Plait')}<small>Choose another folder</small></span></button><div style="display:flex;margin-top:8px"><button class="b ico" data-p="u" aria-label="Move up" ${i ? '' : 'disabled'}>${ic('up')}</button><button class="b ico" data-p="d" aria-label="Move down" ${i < L.length - 1 ? '' : 'disabled'}>${ic('down')}</button><button class="b" data-p="x" style="margin-left:auto">${ic('bin')}Remove</button></div>`;
 }
 function openEditor(id) {
-  const find = () => document.querySelector(`[data-a=editsp][data-v="${id}"]`), el = find(); if (!el) return;
+  const find = () => { const L = [...document.querySelectorAll(`[data-a=editsp][data-v="${id}"]`)]; return L.find(x => x.offsetWidth) || L[0]; }, el = find(); if (!el) return;
   const bind = () => { $('spn').oninput = e => { space(id).name = e.target.value.trim() || 'Untitled'; saveSettings(); draw(); pop.anchor = find(); }; };
   const fn = async v => {
     const L = S.settings.spaces, s = space(id), i = L.indexOf(s), x = v.slice(2);
@@ -247,16 +263,16 @@ const addSpace = (name, icon, h) => { const s = { id: crypto.randomUUID(), name,
 // Changing a synced chat keeps it in Plait, which gives it a new id.
 const change = (id, x) => plait.edit(id, x).then(n => { if (n !== id && R.id === id) act.work(n); }).catch(oops);
 const act = {
-  home() { pick = {}; R = { v: 'home' }; draw(1); $('ask').focus(); }, find() { $('q').value = ''; hits(); $('find').showModal(); },
-  space(v) { pick = {}; R = { v: 'space', id: v }; draw(1); }, work(v) { pick = {}; if ($('find').open) $('find').close(); opened(null); want = v; return plait.open(v).catch(oops); },
+  home() { const sp = R.v === 'space' ? R.id : R.v === 'work' ? work()?.sp : ''; for (const d of document.querySelectorAll('dialog[open]')) d.close(); pick = space(sp) ? { sp } : {}; R = { v: 'home' }; draw(1); $('ask').focus(); }, find() { $('q').value = ''; hits(); $('find').showModal(); },
+  space(v) { pick = {}; R = { v: 'space', id: v }; draw(1); }, work(v, el) { pick = {}; const q = el?.closest?.('#hits') && spots[v]; jump = q ? { id: v, ...q, q: $('q').value.toLowerCase().trim() } : null; if ($('find').open) $('find').close(); opened(null); want = v; return plait.open(v).catch(oops); },
   tools() { R = { v: 'tools' }; draw(1); }, refresh(v) { plait.refresh(v); },
   chats() { from = ''; many = 60; R = { v: 'chats' }; draw(1); }, from(v) { from = v; many = 60; draw(); }, moreChats() { many += 100; draw(); }, syncset() { act.settings(); act.jump('sync'); },
   slim() { S.settings.slim = !S.settings.slim; saveSettings(); document.body.classList.toggle('slim', S.settings.slim || narrow.matches); },
   settings() { R = { v: 'settings' }; draw(1); }, toolsof(v) { tab = v; act.tools(); },
-  async attach() { files.push(...await plait.pickFiles()); paint(); $('ask').focus(); }, unclip(v) { files.splice(+v, 1); paint(); },
+  async attach() { const d = draft(); d.f.push(...await plait.pickFiles()); paint(); $('ask')?.focus(); }, unclip(v) { draft().f.splice(+v, 1); paint(); },
   cmds() { const t = $('ask'); if (!t.value) t.value = '/'; t.focus(); hot = 0; slash(); paint(); },
   ai(v, el) {
-    const c = plan().ai, note = a => { const l = outUntil(a), w = tight(a); return info(a).state === 'signin' ? 'Sign in first' : info(a).state === 'missing' ? 'Not installed' : l ? `Out ${until(l)}` : w ? `${w.left}% left, ${k(todayTokens(a))} tokens today` : `${k(todayTokens(a))} tokens today`; };
+    const c = plan().ai, note = a => { const l = outUntil(a), w = tight(a); return info(a).state === 'signin' ? 'Sign in first' : info(a).state === 'missing' ? 'Not installed' : info(a).state === 'error' ? 'Did not answer the last check' : l ? `Out ${until(l)}` : w ? `${w.left}% left, ${k(todayTokens(a))} tokens today` : `${k(todayTokens(a))} tokens today`; };
     pop(el, order().map(a => op(a, `<span class="ai ${a}">${ic(a)}</span>`, AI[a], note(a), a === c)).join('') + (info(c).models.length ? `<label class="lbl" for="mdl">${AI[c]} model</label><select class="fld" id="mdl"><button><selectedcontent></selectedcontent></button><div class="ops">${info(c).models.map(m => `<option value="${esc(m.id)}" ${m.id === (S.settings.models[c] || '') ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</div></select>` : ''), x => { pick.ai = x; shut(); paint(); $('ask').focus(); });
     if ($('mdl')) $('mdl').onchange = e => { S.settings.models[c] = e.target.value; saveSettings(); };
   },
@@ -268,13 +284,14 @@ const act = {
     if ($('nlb')) $('nlb').onkeydown = e => { const t = e.target.value.trim(); if (e.key !== 'Enter' || !t) return; if (!L.includes(t)) { L.push(t); saveSettings(); } shut(); change(id, { label: t }); };
   },
   more(v, el) {
-    const w = work(); pop(el, `<label class="lbl" for="wt">Title</label><input class="fld" id="wt" maxlength="90" value="${esc(w.t)}"><div style="height:6px"></div>${op('due', ic('clock'), 'Due date', w.due ? due(w.due) : 'None')}${op('open', ic('tray'), 'Open its folder')}${w.chat ? '' : op('del', ic('bin'), 'Delete this work')}`, async x => {
+    const w = work(); pop(el, `<label class="lbl" for="wt">Title</label><input class="fld" id="wt" maxlength="90" value="${esc(w.t)}"><div style="height:6px"></div>${op('due', ic('clock'), 'Due date', w.due ? due(w.due) : 'None')}${op('open', ic('tray'), 'Open its folder')}${op('find', ic('find'), 'Find in this conversation', 'Ctrl F')}${op('export', ic('down'), 'Save as a file', 'Word, PDF or Markdown')}${w.chat ? '' : op('del', ic('bin'), 'Delete this work')}`, async x => {
       if (x === 'due') return calendar(el, w.due, d => change(w.id, { due: d }));
       shut(); if (x === 'open') return plait.openFolder(w.id);
-      const kept = await plait.remove(w.id); R = { v: 'space', id: space(kept.sp) ? kept.sp : '' }; draw(1); toast('Deleted. Its files are still in the folder.', () => plait.restore(kept));
+      if (x === 'find') return finder(); if (x === 'export') return exportMenu(el, { id: w.id }); act.drop(w.id);
     });
     if (!$('wt')) return; $('wt').onchange = e => change(w.id, { t: e.target.value.trim() || w.t });
   },
+  async drop(id) { try { const kept = await plait.remove(id); if (R.v === 'work' && R.id === id) R = { v: 'space', id: space(kept.sp) ? kept.sp : '' }; draw(1); toast('Deleted. Its files are still in the folder.', () => plait.restore(kept)); } catch (e) { oops(e); } }, known: id => chats().find(c => c.id === id),
   newsp() { const L = S.settings.spaces.length; S.settings.slim = false; const id = addSpace('New space', SP[L % SP.length], HUE[L % HUE.length]); R = { v: 'space', id }; draw(1); openEditor(id); },
   first(v) { const [n, i, h] = v.split('|'); R = { v: 'space', id: addSpace(n, i, +h) }; draw(1); $('ask').focus(); },
   editsp(v) { if (S.settings.slim && !(R.v === 'space' && R.id === v)) { R = { v: 'space', id: v }; draw(1); } openEditor(v); },
@@ -286,16 +303,17 @@ const act = {
       toast('Finish signing in in your browser.'); try { await plait.login(); toast('ChatGPT is connected.'); } catch (e) { oops(e); }
     });
   },
-  who(v, el) { el.setAttribute('aria-pressed', $('stage').classList.toggle('who')); }, stmt() { const w = work(); plait.edit(w.id, { statement: statement(w) }); }, file(v) { plait.showFile(R.id, work().files[v].path); },
-  copy() { copy($('stm').value); }, copyMsg(v) { const [, s, i] = v.split('-'); copy(work().segs[s].m[i].t); },
+  who(v, el) { el.setAttribute('aria-pressed', $('stage').classList.toggle('who')); }, stmt() { const w = work(); change(w.id, { statement: statement(w) }); }, file(v) { plait.showFile(R.id, work().files[v].path); },
+  copy() { copy($('stm').value); }, copyMsg(v) { const [, s, i] = v.split('-'); rich($(v), work().segs[s].m[i].t); },
   yes: v => plait.answer(v, { ok: true }), always: v => plait.answer(v, { ok: true, always: true }), no: v => plait.answer(v, { ok: false }),
   nextai(v) { pick.next = v; draw(); }, wait() { plait.edit(R.id, { limit: null }); }, clearErr() { plait.edit(R.id, { error: null }); },
   async cont(v) { const id = R.id, text = $('brief').value; pick = {}; fresh = true; try { await plait.send({ id, ai: v, text: 'Continue this work.\n\n' + text }); } catch (e) { oops(e); } },
-  async retry() { const w = work(), m = w.segs.at(-1).m.findLast(m => m.r === 'you'); try { await plait.send({ id: w.id, ai: last(w), text: m.t }); } catch (e) { oops(e); } },
+  async retry() { const w = work(), m = w.segs.at(-1).m.findLast(m => m.r === 'you'); try { await plait.send({ id: w.id, ai: plan().ai, text: m.t }); } catch (e) { oops(e); } },
   undo() { $('toast').classList.remove('on'); toast.undo?.(); toast.undo = null; },
 };
 const copy = t => navigator.clipboard.writeText(t).then(() => toast('Copied'), () => toast('Could not copy. Select the text instead.'));
-async function hits() { const v = $('q').value.toLowerCase().trim(), q = v.split(/\s+/), found = (v ? await (window.__search = plait.find(v)) : [[]]).map(x => new Set(x)); if ($('q').value.toLowerCase().trim() !== v) return; const r = [...all(), ...chats()].filter(w => { const t = (w.t + ' ' + (space(w.sp)?.name || '') + ' ' + w.label + ' ' + names(w)).toLowerCase(); return q.every((x, i) => t.includes(x) || found[i].has(w.id)); }).slice(0, 40); $('hits').innerHTML = r.map(row).join('') || '<p class="empty">No work matches. Try one word from the title, or an AI\'s name.</p>'; }
+let spots = {};
+async function hits() { const v = $('q').value.toLowerCase().trim(), q = v ? words() : [''], found = (v ? await (window.__search = plait.find(v)) : [[]]).map(x => new Set(x)); if ($('q').value.toLowerCase().trim() !== v) return; const r = [...all(), ...chats()].filter(w => { const t = (w.t + ' ' + (space(w.sp)?.name || '') + ' ' + w.label + ' ' + names(w)).toLowerCase(); return q.length && q.every((x, i) => t.includes(x) || found[i]?.has(w.id)); }).slice(0, 40); spots = v ? await plait.spots(v, r.filter(w => !w.chat).slice(0, 20).map(w => w.id)) : {}; if ($('q').value.toLowerCase().trim() !== v) return; $('hits').innerHTML = r.map(w => row(w, spots[w.id])).join('') || '<p class="empty">No work matches. Try one word from the title, or an AI\'s name.</p>'; }
 
 /* ---------- events ---------- */
 document.addEventListener('click', e => {
@@ -306,28 +324,35 @@ document.addEventListener('click', e => {
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#pop') && !pop.anchor?.contains(e.target)) shut(); if (!e.target.closest('#slash,.comp')) $('slash').classList.remove('open'); });
 $('slash').addEventListener('pointerdown', e => e.preventDefault()); // keep the caret in the message
 document.addEventListener('submit', e => {
+  if (e.target.closest('dialog')) return; // a dialog closes itself
   e.preventDefault(); const id = e.target.dataset.ask; if (!id) return send();
   const answers = {}; e.target.querySelectorAll('fieldset').forEach(f => { const own = f.querySelector('[name=own]').value.trim(), v = [...f.querySelectorAll(':checked')].map(x => x.value); if (own) v.push(own); answers[f.dataset.q] = v; });
   plait.answer(id, { ok: true, answers });
 });
-document.addEventListener('input', e => { const i = e.target.id; if (i === 'ask') { hot = 0; paint(); slash(); } if (i === 'q') hits(); if (i === 'tf') { filter = e.target.value; const q = filter.toLowerCase(); $('cm').innerHTML = cmdList(info(tab).commands.filter(c => (c.name + ' ' + c.about).toLowerCase().includes(q))); } });
-document.addEventListener('change', e => { if (e.target.id === 'stm') plait.edit(R.id, { statement: e.target.value }); });
+document.addEventListener('input', e => { const i = e.target.id; if (i === 'ask') { hot = 0; paint(); slash(); } if (i === 'q') hits(); if (i === 'fq') lookFor(e.target.value.trim()); if (i === 'tf') { filter = e.target.value; const q = filter.toLowerCase(); $('cm').innerHTML = cmdList(info(tab).commands.filter(c => (c.name + ' ' + c.about).toLowerCase().includes(q))); } });
+document.addEventListener('change', e => { if (e.target.id === 'stm') plait.edit(R.id, { statement: e.target.value }); if (e.target.id === 'sab') { const s = space(R.id); s.about = e.target.value.trim(); about.open = s.id; saveSettings(); } });
+document.addEventListener('contextmenu', e => { const r = e.target.closest('.row'), s = e.target.closest('#spaces li'); if (r) { e.preventDefault(); const b = r.getBoundingClientRect(); if ($('find').open) $('find').close(); rowMenu(r.dataset.v, e.clientX || b.left + 20, e.clientY || b.bottom); } else if (s) { e.preventDefault(); act.editsp(s.dataset.id); } });
 document.addEventListener('keydown', e => {
   const menu = $('slash').classList.contains('open');
-  if (e.key === 'Escape') { if (menu) $('slash').classList.remove('open'); else shut(true); }
+  if (e.key === 'Escape') { if (menu) $('slash').classList.remove('open'); else if ($('pop').classList.contains('open')) shut(true); else if (!unfind() && !document.querySelector('dialog[open]') && R.v === 'work' && S.busy.includes(R.id)) plait.stop(R.id); }
+  if (e.target.id === 'fq' && e.key === 'Enter') { e.preventDefault(); moreAct[e.shiftKey ? 'fprev' : 'fnext'](); }
+  if (e.altKey && !e.ctrlKey && ['y', 'n'].includes(e.key.toLowerCase())) { const b = document.querySelector(`.talk .hand [data-a=${e.key.toLowerCase() === 'y' ? 'yes' : 'no'}]`); if (b) { e.preventDefault(); b.click(); } }
   if (e.target.id === 'ask' && !e.isComposing) {
     if (menu && ['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); const n = document.querySelectorAll('[data-s]').length; hot = (hot + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; return slash(); }
     if (menu && (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey))) { e.preventDefault(); return choose($('s' + hot).dataset.s); }
+    if (e.key === 'ArrowUp' && !e.target.value && R.v === 'work') { const m = work().segs.flatMap(s => s.m).findLast(m => m.r === 'you'); if (m) { e.preventDefault(); e.target.value = m.t; paint(); } return; }
     if (e.key === 'Enter' && !e.shiftKey && (S.settings.enter !== 'ctrl' || e.ctrlKey)) { e.preventDefault(); if (!(R.v === 'work' && S.busy.includes(R.id))) send(); }
   }
   if (e.target.id === 'q' && e.key === 'Enter') $('hits').querySelector('button')?.click();
   if (e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!$('find').open) act.find(); }
+  if (e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); finder(); }
   if (e.ctrlKey && e.key === ',') { e.preventDefault(); act.settings(); }
   if (e.ctrlKey && e.key.toLowerCase() === 'n') { e.preventDefault(); act.home(); }
 });
 $('find').addEventListener('click', e => { if (e.target === $('find')) $('find').close(); });
-document.addEventListener('dragover', e => e.preventDefault());
-document.addEventListener('drop', e => { e.preventDefault(); if (!$('ask')) return; files.push(...[...e.dataTransfer.files].map(plait.pathOf).filter(Boolean)); paint(); });
+const typing = e => !e.dataTransfer.types.includes('Files') && e.target.closest?.('input,textarea'); // dropped words go where you drop them
+document.addEventListener('dragover', e => { if (!typing(e)) e.preventDefault(); });
+document.addEventListener('drop', e => { if (typing(e)) return; e.preventDefault(); const t = $('ask'); if (!t) return; const L = [...e.dataTransfer.files].map(plait.pathOf).filter(Boolean); if (L.length) draft().f.push(...L); else { const x = e.dataTransfer.getData('text/plain'); if (x) { t.value += (t.value && !/\s$/.test(t.value) ? ' ' : '') + x; t.focus(); } } paint(); });
 dark.addEventListener('change', () => nav());
 
 const made = new Map(), blocks = raw => { let h = made.get(raw); if (!h) { h = md(raw); if (made.size > 300) made.clear(); made.set(raw, h); } return h; };
@@ -360,5 +385,5 @@ plait.on((type, d) => {
   if (type === 'asks' || type === 'busy') { S[type] = d; if (fixed()) nav(); else draw(); return; }
   S[type] = d; stale(); nav();
 });
-plait.state().then(s => { S = s; works = new Map(s.works.map(w => [w.id, w])); Object.assign(act, setAct, toolAct); $('main').addEventListener('scroll', () => { if (R.v === 'settings') spy(); }, { passive: true }); applyLook(); draw(1); $('ask').focus(); });
-setInterval(() => { if (!$('pop').classList.contains('open')) nav(); paint(); }, 60000); // reset times pass while the window is open
+plait.state().then(s => { S = s; works = new Map(s.works.map(w => [w.id, w])); Object.assign(act, setAct, toolAct, moreAct); $('main').addEventListener('scroll', () => { if (R.v === 'settings') spy(); }, { passive: true }); applyLook(); draw(1); $('ask').focus(); if (S.settings.restored) { delete S.settings.restored; S.settings.restored = false; saveSettings(); sure('Backup restored', 'To be safe, AIs and servers you added are turned off, and permissions are back to asking. Turn on what you trust in Settings and in Plugins and tools.', 'OK'); } });
+setInterval(() => { if (!$('pop').classList.contains('open')) nav(); if (R.v === 'work' && work()?.limit) draw(); else paint(); }, 60000); // reset times pass while the window is open

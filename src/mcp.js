@@ -28,7 +28,7 @@ function program(command, args) {
   const full = dirs.flatMap(d => names.map(n => path.join(d, n))).find(f => fs.existsSync(f)); if (!full) throw new Error(`${command} is not installed on this computer.`);
   // npx and similar are command files, which Windows only runs through cmd.
   if (!/\.(cmd|bat)$/i.test(full)) return [full, args, {}];
-  const quote = a => `"${a.replace(/"/g, '""').replace(/%/g, '%%')}"`; return [process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${[full, ...args].map(quote).join(' ')}"`], { windowsVerbatimArguments: true }];
+  const quote = a => `"${a.replace(/(\\*)"/g, '$1$1""').replace(/(\\+)$/, '$1$1')}"`; return [process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${[full, ...args].map(quote).join(' ')}"`], { windowsVerbatimArguments: true }];
 }
 function local(s, secret, cwd) {
   const [cmd, args, more] = program(s.command, s.args || []), child = spawn(cmd, args, { windowsHide: true, cwd, env: { ...process.env, ...secret }, ...more }), wait = new Map(); let id = 0, buf = '', err = '';

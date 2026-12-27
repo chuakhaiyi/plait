@@ -26,8 +26,8 @@ function open(hash, handlers) {
 }
 
 // Something stopped Plait from starting.
-function problem(title, text, dir) {
-  app.whenReady().then(() => open('problem', { state: () => ({ title, text }), folder: () => shell.openPath(dir), close: () => app.exit(1) }));
+function problem(title, text, dir, back) {
+  app.whenReady().then(() => open('problem', { state: () => ({ title, text, back: !!back }), back: () => back?.(), folder: () => shell.openPath(dir), close: () => app.exit(1) }));
 }
 
 async function reg(...a) { if (dry) return log('DRY reg', JSON.stringify(a)); await new Promise((ok, no) => execFile(system('reg.exe'), a, { windowsHide: true }, e => e ? no(new Error('Windows did not accept the installation entry.')) : ok())); }
@@ -60,13 +60,16 @@ function choose(o) {
 function bring(x) {
   const old = was.data || home; if (same(old, x.data) || !fs.existsSync(path.join(old, 'plait.db'))) return;
   if (fs.existsSync(path.join(x.data, 'plait.db'))) return; // that folder already holds conversations: those are used
-  fs.mkdirSync(x.data, { recursive: true }); for (const f of where.DATA) if (fs.existsSync(path.join(old, f))) fs.cpSync(path.join(old, f), path.join(x.data, f), { recursive: true });
+  // The conversations get their name last, so a copy that was cut off is never mistaken for a whole one.
+  fs.mkdirSync(x.data, { recursive: true }); for (const f of where.DATA.filter(f => f !== 'plait.db')) if (fs.existsSync(path.join(old, f))) fs.cpSync(path.join(old, f), path.join(x.data, f), { recursive: true });
+  const part = path.join(x.data, 'plait.db.part'); fs.copyFileSync(path.join(old, 'plait.db'), part); fs.renameSync(part, path.join(x.data, 'plait.db'));
 }
 async function install(o, step) {
   const { desktop } = o, chosen = choose(o);
   if (same(from, target)) throw new Error('This copy of Plait is already installed.');
   if (fs.existsSync(target) && fs.readdirSync(target).length && !fs.existsSync(path.join(target, 'resources', 'app.asar'))) throw new Error(`${target} already holds something else.`);
-  const next = target + '.new', old = target + '.old'; clear(next); clear(old);
+  const next = target + '.plait-new', old = target + '.plait-old'; clear(next); clear(old);
+  for (const x of ['.new', '.old']) if (fs.existsSync(path.join(target + x, 'resources', 'app.asar'))) clear(target + x); // names used until 1.1.1
   try { await copy(next, step); await alone(); } catch (e) { clear(next); throw e; }
   const had = fs.existsSync(target); if (had) await retry(() => fs.renameSync(target, old)); // fails while a file in it is in use
   try { await retry(() => fs.renameSync(next, target)); } catch (e) { if (had) fs.renameSync(old, target); throw e; }
@@ -86,7 +89,7 @@ async function uninstall({ data }) {
   if (!same(from, target)) throw new Error('This copy of Plait was not installed, so there is nothing to remove.');
   await alone(); const mine = home;
   // A data folder of your own choice may hold other things by now, so only our files leave it.
-  if (data && was.data && !same(was.data, home)) for (const f of where.DATA) clear(path.join(was.data, f));
+  if (data && was.data && !same(was.data, home)) for (const f of [...where.DATA, ...fs.readdirSync(was.data).filter(f => where.LEFT.test(f))]) clear(path.join(was.data, f));
   for (const k in LINK) dry ? log('DRY unlink', LINK[k]()) : fs.rmSync(LINK[k](), { force: true });
   if (!dry) app.setLoginItemSettings({ openAtLogin: false, path: exe });
   await reg('delete', KEY, '/f');

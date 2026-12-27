@@ -23,12 +23,23 @@ Type `/` in a message.
 - `@name question`: asks one other AI on the side.
 - `/council`, `/explain`, `/quiz`, and your own.
 
+Plain words work too, at the start of a message. "Team up with Gemini and ChatGPT to…" starts a team of the AIs you name, and "ask ChatGPT about…" or "communicate with ChatGPT to…" goes to that AI. If you name one that is not connected, Plait says so.
+
 Open **Plugins and tools** to change what your AIs can use:
 
 - **All AIs:** edit or write skills, add one from a folder or GitHub, and add MCP servers. Plait runs these servers itself, so they also work with AIs you connected.
 - **Claude, ChatGPT, Gemini:** add, remove and set up the plugins and servers of that AI's own program. These changes also apply outside Plait.
 
 Every AI can open web pages. Seeing your screen is off until you turn it on in Settings, under Permissions, and then asks each time. Controlling the computer is not built in; you can add a server for it.
+
+## Reading and keeping answers
+
+- Formulas in LaTeX are drawn, and every code block has a copy button. Copying an answer keeps its formatting in Word and similar programs.
+- Before an AI changes a file, you see the lines it changes. After each answer you see which files changed and can undo it.
+- `Ctrl+K` finds a word in any conversation and opens it at that place. `Ctrl+F` searches the open one.
+- Conversations and whole spaces can be saved as Word, PDF or Markdown.
+- A space can hold instructions and files that every AI there gets, and passages you saved. Its menu writes one AI-use statement for all its work and lists the web pages named in it as BibTeX.
+- Other keys: `Ctrl+N` new, `Ctrl+,` settings, `Alt+Y` and `Alt+N` to answer a permission question, up arrow in an empty message box for your last message, `Esc` to stop an answer.
 
 ## Where things are
 

@@ -1,7 +1,7 @@
 // The three AIs. Each one is the vendor's own program, unmodified, signed in by the user.
 // Plait never sees or stores a password or login token.
 const { spawn, execFile } = require('node:child_process');
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { privateIp } = require('./address');
 
 const home = os.homedir();
 function find(name) {
@@ -98,6 +98,12 @@ function toolLine(name, i = {}) {
   const detail = p ? path.basename(p) : i.command || i.query || i.pattern || i.url || i.skill || i.description || '';
   return { name: name.replace(/^mcp__(.+?)__/, '$1: ').replace(/_/g, ' '), detail: String(detail).slice(0, 300), path: /^(Write|Edit|NotebookEdit)$/.test(name) ? p : undefined };
 }
+// Everything the tool will get. Only a plain command is shown bare, with any extra switches under it.
+function whole(name, i) {
+  if (name === 'ExitPlanMode' && i.plan) return i.plan;
+  if (!/^(Bash|PowerShell)$/.test(name) || typeof i.command !== 'string') return JSON.stringify(i, null, 2);
+  const { command, description, ...more } = i; return command + (Object.keys(more).length ? `\n\nOptions: ${JSON.stringify(more)}` : '');
+}
 const CLAUDE_TOOLS = 'Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,AskUserQuestion';
 function claude(o) {
   const args = [...CLAUDE_IO, '--include-partial-messages', '--permission-prompt-tool', 'stdio', '--permission-mode', 'default'], allow = o.light || o.consult ? ['WebSearch'] : [], write = o.may ? ',Write,Edit' : '';
@@ -110,7 +116,7 @@ function claude(o) {
   // Settings inside a folder can start programs without asking, so only the user's own are loaded.
   else args.push('--setting-sources', 'user', ...(o.system ? ['--append-system-prompt', o.system] : []), ...(o.consult ? ['--strict-mcp-config'] : []));
   if (o.hub) { args.push('--mcp-config', JSON.stringify({ mcpServers: { plait: { type: 'http', url: o.hub.url, headers: { Authorization: 'Bearer ${PLAIT_TOKEN}' } } } })); allow.push('mcp__plait'); }
-  if (o.consult) { args.push('--no-session-persistence', `--disallowedTools=${o.may ? '' : 'Write,Edit,'}NotebookEdit,Bash,PowerShell`); if (o.web !== 'allow') allow.push('WebFetch'); }
+  if (o.consult) args.push('--no-session-persistence', `--disallowedTools=${o.may ? '' : 'Write,Edit,'}NotebookEdit,Bash,PowerShell${o.web === 'allow' ? '' : ',WebFetch'}`);
   if (allow.length) args.push('--allowedTools=' + allow.join(','));
   const child = open('claude', args, { cwd: o.cwd, env: { ...process.env, PLAIT_TOKEN: o.hub?.token || '' } }), ctl = claudeControl(child);
   let cur = null; const conn = { dead: false };
@@ -125,7 +131,7 @@ function claude(o) {
       const q = j.request, isQ = q.tool_name === 'AskUserQuestion';
       const a = o.consult ? { ok: /^(Write|Edit)$/.test(q.tool_name) && !!o.may?.([q.input.file_path]) } : await on.ask(isQ
         ? { kind: 'question', questions: (q.input.questions || []).map(x => ({ id: x.question, text: x.question, many: !!x.multiSelect, options: (x.options || []).map(p => ({ label: p.label, note: p.description })) })) }
-        : { kind: 'tool', ...toolLine(q.tool_name, q.input), full: q.input.command || q.input.plan || JSON.stringify(q.input, null, 2) });
+        : { kind: 'tool', ...toolLine(q.tool_name, q.input), full: whole(q.tool_name, q.input), edit: /^(Write|Edit)$/.test(q.tool_name) ? { path: q.input.file_path, old: q.input.old_string, now: q.input.new_string ?? q.input.content, all: !!q.input.replace_all } : undefined });
       const response = a.ok ? { behavior: 'allow', updatedInput: isQ ? { ...q.input, answers: Object.fromEntries(Object.entries(a.answers).map(([k, v]) => [k, v.join(', ')])) } : q.input }
         : { behavior: 'deny', message: o.consult ? 'Not part of your task. Work only with the files your brief gives you.' : 'The user said no.' };
       child.stdin.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: j.request_id, response } }) + '\n');
@@ -154,11 +160,13 @@ function claude(o) {
   conn.close = () => { conn.dead = true; end({ ok: false, error: 'Stopped.' }); kill(child); };
   return conn;
 }
-async function claudeInfo(cwd) {
-  const child = open('claude', [...CLAUDE_IO, '--setting-sources', 'user'], { cwd }), ctl = claudeControl(child);
+// Your own plugins and hooks load first and can be slow or stuck. Then Claude is asked again without them, so that it can still be used.
+const claudeInfo = cwd => claudeAsk(cwd, 'user', 45000).catch(e => { if (e.code === 'ENOENT') throw e; return claudeAsk(cwd, '', 40000); });
+async function claudeAsk(cwd, from, ms) {
+  const child = open('claude', [...CLAUDE_IO, '--setting-sources', from], { cwd }), ctl = claudeControl(child);
   eachLine(child, j => j.type === 'control_response' && ctl.got(j));
   try {
-    const init = await within(ctl.ask('initialize'), 45000);
+    const init = await within(ctl.ask('initialize'), ms);
     if (!init) throw new Error(child.errors.trim() || 'Claude Code did not answer.');
     const [use, mcp, plugins] = await Promise.all([within(ctl.ask('get_usage'), 25000), within(ctl.ask('mcp_status'), 15000), json('claude', ['plugin', 'list', '--json'])]);
     return { state: init.account && (init.account.email || init.account.subscriptionType || init.account.apiKeySource) ? 'ready' : 'signin', windows: claudeWindows(use?.rate_limits) || [],
@@ -188,7 +196,7 @@ function chatgpt(o) {
     if (o.consult || !cur) { if (method === 'mcpServer/elicitation/request') return { action: 'decline' }; if (method === 'item/permissions/requestApproval') return { permissions: {} }; return { decision: 'decline' }; }
     const { on } = cur;
     if (method === 'item/commandExecution/requestApproval') return { decision: (await on.ask({ kind: 'tool', name: 'Run a command', detail: p.command || p.reason || '', full: [p.reason, p.command, p.cwd && `Folder: ${p.cwd}`, p.networkApprovalContext && `Network: ${JSON.stringify(p.networkApprovalContext)}`].filter(Boolean).join('\n\n') })).ok ? 'accept' : 'decline' };
-    if (method === 'item/fileChange/requestApproval') { const files = cur.files.get(p.itemId) || []; return { decision: (await on.ask({ kind: 'tool', name: 'Change files', detail: files.map(f => path.basename(f.path)).join(', ') || p.grantRoot || p.reason || '', paths: files.map(f => f.path), full: [p.reason, p.grantRoot && `Folder: ${p.grantRoot}`, ...files.map(f => `${f.path}\n${f.diff || ''}`)].filter(Boolean).join('\n\n') || 'Changes to files in this folder.' })).ok ? 'accept' : 'decline' }; }
+    if (method === 'item/fileChange/requestApproval') { const files = cur.files.get(p.itemId) || []; return { decision: (await on.ask({ kind: 'tool', name: 'Change files', detail: files.map(f => path.basename(f.path)).join(', ') || p.grantRoot || p.reason || '', paths: [...files.flatMap(f => [f.path, f.kind?.move_path]), p.grantRoot].filter(Boolean), diff: files.map(f => ({ path: f.path, to: f.kind?.move_path, patch: f.diff || '' })), full: [p.reason, p.grantRoot && `Lets it change everything in: ${p.grantRoot}`, ...files.map(f => `${f.path}${f.kind?.move_path ? `\nMoves to: ${f.kind.move_path}` : ''}\n${f.diff || ''}`)].filter(Boolean).join('\n\n') || 'Changes to files in this folder.' })).ok ? 'accept' : 'decline' }; }
     if (method === 'item/permissions/requestApproval') return { permissions: (await on.ask({ kind: 'tool', name: 'Get more access', detail: p.reason || '', full: JSON.stringify(p.permissions, null, 2) })).ok ? p.permissions : {} };
     if (method === 'item/tool/requestUserInput') {
       const a = await on.ask({ kind: 'question', questions: p.questions.map(q => ({ id: q.id, text: q.question, many: false, options: (q.options || []).map(x => ({ label: x.label, note: x.description })) })) });
@@ -230,7 +238,7 @@ function chatgpt(o) {
     if (o.effort) config.model_reasoning_effort = o.effort;
     if (o.hub) (config.mcp_servers ||= {}).plait = { url: o.hub.url, bearer_token_env_var: 'PLAIT_TOKEN', tool_timeout_sec: 900 };
     const ask = o.consult || o.edits !== 'allow';
-    const rules = `Commands run in a sandbox that ${ask ? 'can only read' : 'can write only inside the working folder'}. If one needs more, run it with sandbox_permissions "require_escalated" and a short question in justification: the user then allows or refuses it.`;
+    const rules = `Commands run in a sandbox that ${ask ? 'can only read' : 'can write only inside the working folder'}. If one needs more, run it with sandbox_permissions "require_escalated" and a short question in justification: the user then allows or refuses it. Change text files with apply_patch, not with a command, so that the user can see what changes.`;
     const p = { cwd: o.cwd, sandbox: ask ? 'read-only' : 'workspace-write', approvalPolicy: o.consult && !o.may ? 'never' : 'on-request', ...(o.model && { model: o.model }), config,
       ...(o.light ? { baseInstructions: o.system, ...((!o.consult || o.may) && { developerInstructions: o.may ? 'Commands can only read. Change files with apply_patch, and never ask for more access.' : rules }) } : o.system && { developerInstructions: o.system }) };
     const t = await (o.session ? c.call(o.fork ? 'thread/fork' : 'thread/resume', { threadId: o.session, ...p }) : c.call('thread/start', { ...p, ephemeral: !!o.consult }));
@@ -283,6 +291,8 @@ async function agyOpen(cwd, handlers, dir) {
 }
 const geminiOnly = s => (s.models?.availableModels || []).filter(m => /^gemini/.test(m.modelId));
 let agyAsked = 0;
+// Any address on this computer or the home network in a request, so that it is never opened without asking.
+const nearby = raw => { const links = JSON.stringify(raw).match(/https?:\/\/[^\s"'\\]+/gi) || []; return !links.length || links.some(l => { try { const h = new URL(l).hostname.replace(/^\[|\]$/g, ''); return privateIp(h) || !h.includes('.') || /\.(local|lan|home|internal|localhost)$/i.test(h); } catch { return true; } }); };
 // light is a folder of Plait's own here: Antigravity reads plugins and rules from the folder it is given, and has no switch for them.
 function gemini(o) {
   let c, cur = null, session, model = ''; const conn = { dead: false };
@@ -293,7 +303,7 @@ function gemini(o) {
     // Plait asks for its own tools itself, see engine.js. The whole call must look right, so that no other tool can pass by naming Plait in its input.
     const raw = t.rawInput || {}, plait = o.hub && t.name === 'call_mcp_tool' && raw.ServerName === 'plait' && /^[\w-]+$/.test(raw.ToolName) && Object.keys(raw).every(k => ['ServerName', 'ToolName', 'Arguments'].includes(k));
     const wants = [...(t.locations || []).map(l => l.path), ...Object.entries(raw).filter(([k, v]) => /(file|path)$/i.test(k) && typeof v === 'string').map(([, v]) => v)];
-    const ok = plait || (o.web === 'allow' && ['search', 'fetch'].includes(t.kind)) || (o.consult && t.kind === 'edit' && t.locations?.length && !!o.may?.(wants)) || (o.consult || !cur ? ['search', 'fetch'].includes(t.kind) || (o.consult === 'agent' && t.kind === 'read' && t.locations?.length && t.locations.every(l => !path.relative(o.cwd, path.resolve(o.cwd, l.path)).startsWith('..') && !path.isAbsolute(path.relative(o.cwd, path.resolve(o.cwd, l.path))))) : (await cur.on.ask({ kind: 'tool', name: (t.name || t.kind || 'Tool').replace(/_/g, ' '), detail: t.title || '', path: file, full: t.rawInput ? JSON.stringify(t.rawInput, null, 2) : t.title || '' })).ok);
+    const ok = plait || (o.web === 'allow' && t.kind === 'fetch' && !nearby(raw)) || (o.consult && t.kind === 'edit' && t.locations?.length && !!o.may?.(wants)) || (o.consult || !cur ? (t.kind === 'search' && !(t.locations || []).some(l => path.relative(o.cwd, path.resolve(o.cwd, l.path)).startsWith('..') || path.isAbsolute(path.relative(o.cwd, path.resolve(o.cwd, l.path))))) || (o.consult === 'agent' && t.kind === 'read' && t.locations?.length && t.locations.every(l => !path.relative(o.cwd, path.resolve(o.cwd, l.path)).startsWith('..') && !path.isAbsolute(path.relative(o.cwd, path.resolve(o.cwd, l.path))))) : (await cur.on.ask({ kind: 'tool', name: (t.name || t.kind || 'Tool').replace(/_/g, ' '), detail: t.title || '', path: file, paths: t.kind === 'edit' ? wants : undefined, full: t.rawInput ? JSON.stringify(t.rawInput, null, 2) : t.title || '' })).ok);
     const choice = pick(ok ? 'allow_once' : 'reject_once');
     return { outcome: choice ? { outcome: 'selected', optionId: choice.optionId } : { outcome: 'cancelled' } };
   };

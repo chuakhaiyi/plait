@@ -28,11 +28,13 @@ async function info(p) {
     return { ...none, state: [401, 403].includes(e.status) ? 'signin' : 'error', error: e.name === 'TimeoutError' ? `${p.name} did not answer.` : e.message, models: [] }; }
 }
 
-// Links can point out of the folder, so the real path is what counts.
+// Links can point out of the folder and short names like GIT~1 hide what they stand for, so the real path is what counts.
+const there = p => !!fs.lstatSync(p, { throwIfNoEntry: false }); // also true for a link to nothing, which realpath then refuses
 function inside(cwd, file) {
-  const root = fs.realpathSync(cwd), full = path.resolve(root, String(file || '.'));
-  let real = full, rest = ''; while (!fs.existsSync(real)) { rest = path.join(path.basename(real), rest); real = path.dirname(real); }
-  real = path.join(fs.realpathSync(real), rest);
+  const root = fs.realpathSync.native(cwd), full = path.resolve(root, String(file || '.'));
+  let real = full, rest = ''; while (!there(real)) { rest = path.join(path.basename(real), rest); real = path.dirname(real); }
+  real = path.join(fs.realpathSync.native(real), rest);
+  if (path.relative(root, real).includes(':')) throw new Error('That file name cannot be used.'); // a colon would write into a hidden part of a file
   if (path.relative(root, real).startsWith('..') || path.isAbsolute(path.relative(root, real))) throw new Error('Only files in this folder can be used.');
   return real;
 }

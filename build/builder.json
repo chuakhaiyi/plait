@@ -1,7 +1,7 @@
 {
   "appId": "app.plait.desktop", "productName": "Plait",
   "directories": { "output": "dist", "buildResources": "build" },
-  "files": ["src/**", "ui/**", "skills/**", "package.json", "!node_modules/@types/**", "!node_modules/marked/{man,bin,README.md}", "!node_modules/dompurify/{src/**,README.md}", "!**/*.{map,mjs,mts,ts}"],
+  "files": ["src/**", "ui/**", "skills/**", "package.json", "!node_modules/@types/**", "!node_modules/marked/{man,bin,README.md}", "!node_modules/dompurify/{src/**,README.md}", "!node_modules/temml/{src,contrib}/**", "!node_modules/temml/dist/{*.css,*.woff2,temml.js}", "!**/*.{map,mjs,mts,ts}"],
   "asar": true, "electronLanguages": ["en-US"],
   "win": { "target": ["dir"], "icon": "build/icon.ico" },
   "electronFuses": { "runAsNode": false, "enableNodeOptionsEnvironmentVariable": false, "enableNodeCliInspectArguments": false, "enableEmbeddedAsarIntegrityValidation": true, "onlyLoadAppFromAsar": true },

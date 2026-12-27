@@ -6,4 +6,6 @@ function write(home, x) { fs.mkdirSync(home, { recursive: true }); const f = fil
 // A folder you pick gets a folder of ours inside it, so that nothing of yours is ever mixed in or removed.
 const ours = (p, name = 'Plait') => path.basename(p).toLowerCase() === name.toLowerCase() ? p : path.join(p, name);
 const DATA = ['plait.db', 'plait.db-wal', 'plait.db-shm', 'skills'];
-module.exports = { read, write, ours, DATA };
+// Copies Plait itself leaves beside the conversations, see restore.js.
+const LEFT = /^(before-restore-\d+|could-not-open-\d+|restore)\.db(\.part)?(-wal|-shm)?$/;
+module.exports = { read, write, ours, DATA, LEFT };
