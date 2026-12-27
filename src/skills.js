@@ -2,7 +2,8 @@
 const fs = require('node:fs'), path = require('node:path');
 
 function parse(md, fallback = '') {
-  const m = String(md).replace(/^\uFEFF/, '').match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/), head = {};
+  md = String(md).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n'); // Notepad and Git on Windows write \r\n, which part() would not match
+  const m = md.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/), head = {};
   // shortcut: reads "key: value" and folded text only, use a YAML parser if skills need nested settings
   if (m) { let k; for (const l of m[1].split(/\r?\n/)) { const x = l.match(/^([\w-]+):\s*(.*)$/); if (x) { k = x[1]; head[k] = /^[>|][+-]?$/.test(x[2]) ? '' : x[2].replace(/^(["'])(.*)\1$/, '$2'); } else if (k && /^\s+\S/.test(l)) head[k] = `${head[k]} ${l.trim()}`.trim(); } }
   const name = String(head.name || fallback).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 40), prompt = (m ? m[2] : String(md)).trim();

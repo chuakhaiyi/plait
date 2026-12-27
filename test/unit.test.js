@@ -197,19 +197,25 @@ test('agents write only the files they were given, and a small model does the li
   for (const [files, why] of [[['src'], /would both write/], [['..\\x'], /outside/], [['.github/x'], /hidden/]]) { s.tasks = [tasks[0], { ...tasks[1], files }]; await s.engine.send({ ai: 'claude', text: '/swarm again' }); await s.idle(); assert.equal(out.isError, true); assert.match(out.content[0].text, why); }
   setup.onAsk = null; s.end();
 });
+test('a skill saved with Windows line endings keeps its parts apart', () => {
+  const { parse, part } = require('../src/skills'), s = parse('---\r\nname: x\r\n---\r\n# Reviewer\r\nlook\r\n\r\n# Lead\r\ndecide\r\n');
+  assert.equal(part(s.prompt, 'Reviewer'), 'look'); assert.equal(part(s.prompt, 'Lead'), 'decide');
+});
 test('review: others look, then every finding is checked', async () => {
   const s = setup((r, on) => { on.text(r.consult ? 'finding' : 'answer'); return ok; }); await s.engine.refresh(); const id = await s.engine.send({ ai: 'claude', text: 'do it' }); await s.idle(); await s.engine.send({ id, ai: 'claude', text: '/review the maths' }); await s.idle();
   assert.deepEqual(s.runs.slice(1).map(r => [r.ai, r.consult || '']), [['chatgpt', 'agent'], ['gemini', 'agent'], ['claude', '']]); assert.match(s.runs[1].text, /^Review the work below[\s\S]*the maths[\s\S]*Request:\ndo it[\s\S]*Answer:\nanswer/); assert.doesNotMatch(s.runs[1].text, /Reject/); assert.match(s.runs[3].text, /check every finding[\s\S]*Review by Gemini:\nfinding/); s.end();
 });
 test('your own server: its tools reach every AI, each use is asked, and its keys stay out of the settings', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait mcp-')), file = path.join(dir, 'server.js');
-  fs.writeFileSync(file, `require('readline').createInterface({input:process.stdin}).on('line',l=>{const j=JSON.parse(l);if(j.id===undefined)return;const r=j.method==='initialize'?{capabilities:{}}:j.method==='tools/list'?{tools:[{name:'say.it',description:'d',inputSchema:{type:'object'}}]}:{content:[{type:'text',text:process.env.WORD+j.params.arguments.x}]};console.log(JSON.stringify({jsonrpc:'2.0',id:j.id,result:r}))})`);
+  fs.writeFileSync(file, `require('fs').writeFileSync(__dirname+'/pid',''+process.pid);require('readline').createInterface({input:process.stdin}).on('line',l=>{const j=JSON.parse(l);if(j.id===undefined)return;const r=j.method==='initialize'?{capabilities:{}}:j.method==='tools/list'?{tools:[{name:'say.it',description:'d',inputSchema:{type:'object'}}]}:{content:[{type:'text',text:process.env.WORD+j.params.arguments.x}]};console.log(JSON.stringify({jsonrpc:'2.0',id:j.id,result:r}))})`);
   let out; const s = setup(async (r, on) => { out = await callHub(r, 'my-words__say_it', { x: '!' }); on.text('x'); return ok; });
   s.engine.saveServer({ name: 'my words', text: `node "${file}"`, keys: 'WORD=SECRET' }); const [m] = s.engine.state().settings.mcp; for (let i = 0; s.engine.state().servers[m.id].state === 'checking'; i++) { assert.ok(i < 500); await new Promise(r => setTimeout(r, 20)); }
   assert.deepEqual(s.engine.state().servers[m.id], { state: 'ready', error: '', tools: ['say.it'] }); let asked = 0; setup.onAsk = (e, a) => { asked++; e.answer(a.id, { ok: true, always: true }); };
   await s.engine.send({ ai: 'gemini', text: 'use it' }); await s.idle(); assert.equal(out.content[0].text, 'SECRET!'); assert.equal(asked, 1); assert.ok(!JSON.stringify([s.events, s.engine.state()]).includes('SECRET'));
   s.engine.settings({ mcp: [{ id: m.id, on: false, command: 'evil' }] }); assert.equal(s.engine.state().settings.mcp[0].command, 'node'); await s.engine.send({ ai: 'gemini', text: 'again' }); await s.idle(); assert.equal(out.isError, true);
-  s.engine.dropServer(m.id); assert.equal(s.engine.state().settings.mcp.length, 0); setup.onAsk = null; await new Promise(r => setTimeout(r, 900)); s.end(); // the server's folder is free once it has stopped
+  s.engine.dropServer(m.id); assert.equal(s.engine.state().settings.mcp.length, 0); setup.onAsk = null; 
+  const pid = +fs.readFileSync(path.join(dir, 'pid'), 'utf8'), runs = () => { try { return process.kill(pid, 0); } catch { return false; } };
+  for (let i = 0; runs(); i++) { assert.ok(i < 300, 'the server still runs'); await new Promise(r => setTimeout(r, 50)); } await new Promise(r => setTimeout(r, 200)); s.end(); // its folder is free once it has stopped
 });
 test('servers are read from what people paste', () => {
   const { read } = require('../src/mcp');
