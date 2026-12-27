@@ -1,6 +1,6 @@
 // Setup, update and removal run instead of the app.
 const setup = require('./setup'), where = require('./where'), { createUpdater } = require('./update');
-const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, clipboard, safeStorage, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, clipboard, safeStorage, Notification, net } = require('electron');
 const path = require('node:path'), fs = require('node:fs'), os = require('node:os');
 const { createStore } = require('./store'), { createHub } = require('./hub'), { createEngine, DEFAULTS } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom'), browser = require('./browser'), plugins = require('./plugins'), restore = require('./restore'), skills = require('./skills');
 
@@ -63,7 +63,7 @@ app.whenReady().then(() => {
   const on = (name, fn) => ipcMain.handle(name, (e, ...a) => { if (e.senderFrame !== win.webContents.mainFrame) throw new Error('Refused'); return fn(...a); });
   on('win', v => v === 'close' ? win.close() : v === 'min' ? win.minimize() : win.isMaximized() ? win.unmaximize() : win.maximize());
   on('clip', (v, x) => { const c = win.webContents; if (['cut', 'copy', 'paste'].includes(v)) c[v](); else if (v === 'replace') c.replaceMisspelling(String(x)); else if (v === 'learn') c.session.addWordToSpellCheckerDictionary(String(x)); else if (v === 'link') clipboard.writeText(String(x)); });
-  updater = createUpdater({ repo: require('../package.json').repo, version: app.getVersion(), dir: path.join(home, 'updates'), gh: ais.find('gh')?.[0], tell: x => tell('update', x) });
+  updater = createUpdater({ repo: require('../package.json').repo, version: app.getVersion(), dir: path.join(home, 'updates'), get: (url, o) => net.fetch(url, o), tell: x => tell('update', x) });
   on('state', () => ({ ...engine.state(), update: updater.now }));
   on('checkUpdate', () => updater.check());
   on('installUpdate', () => { if (updater.install()) app.quit(); });

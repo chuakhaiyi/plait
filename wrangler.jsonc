@@ -1,0 +1,8 @@
+// Puts site/ online at https://plait.convistudio.workers.dev. Run: npx wrangler deploy
+{
+  "name": "plait",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./site" }
+}

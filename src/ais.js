@@ -6,7 +6,7 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
 const home = os.homedir();
 function find(name) {
   const dirs = [...(process.env.PATH || '').split(path.delimiter), path.join(home, '.local', 'bin'),
-    path.join(process.env.LOCALAPPDATA || '', 'agy', 'bin'), path.join(process.env.APPDATA || '', 'npm'), path.join(process.env.ProgramFiles || '', 'GitHub CLI')].filter(path.isAbsolute);
+    path.join(process.env.LOCALAPPDATA || '', 'agy', 'bin'), path.join(process.env.APPDATA || '', 'npm')].filter(path.isAbsolute);
   for (const d of dirs) {
     const exe = path.join(d, name + (process.platform === 'win32' ? '.exe' : ''));
     if (fs.existsSync(exe)) return [exe];

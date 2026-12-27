@@ -12,7 +12,7 @@ Claude, ChatGPT and Gemini each need their own program, signed in by you: Claude
 
 ## Updates
 
-Plait looks for a new release when it opens and installs it when you close it. You can turn this off or check yourself in Settings, under About. The releases are private, so this needs [GitHub CLI](https://cli.github.com), signed in to an account that can see this repository. Plait checks each download against the fingerprint GitHub gives for it.
+Plait looks for a new release when it opens and installs it when you close it. You can turn this off or check yourself in Settings, under About. Updates come from the public repository `chuakhaiyi/plait-site`, so no GitHub account is needed. Plait checks each download against the fingerprint GitHub gives for it.
 
 ## Skills, plugins and servers
 
@@ -70,7 +70,9 @@ Settings files inside a folder are not loaded, for the same reason. Your own Cla
 
 `site/` is Plait's website: `index.html` is the front page and `design.html` shows the design system. It is plain HTML, CSS and JavaScript with nothing to build, so you can open `site/index.html` in a browser or put the folder on any web host. It is not part of the installed app.
 
-It is online at https://chuakhaiyi.github.io/plait-site/, from the public repository `chuakhaiyi/plait-site`. That repository holds a copy of `site/`, so copy your changes there to publish them.
+It is online at https://plait.convistudio.workers.dev. To publish your changes, run `npx wrangler deploy` in this folder, signed in to the Cloudflare account that owns it. The settings are in `wrangler.jsonc`.
+
+The public repository `chuakhaiyi/plait-site` holds the installers and a copy of `site/`.
 
 The download buttons use one address, `GET` at the top of `site/common.js`. It points to the releases of the public repository. This repository, with the app's code, stays private. The version and file size on the front page are written by hand in `site/index.html`, so change them with each release.
 

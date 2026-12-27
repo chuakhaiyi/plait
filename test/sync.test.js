@@ -39,9 +39,10 @@ test('export files from Claude and ChatGPT, zipped or not', () => {
 test('updates: compares versions, refuses a download with the wrong fingerprint, accepts the right one', async () => {
   const { createUpdater, newer } = require('../src/update'), crypto = require('node:crypto'); assert.ok(newer('1.10.0', '1.9.9')); assert.ok(!newer('1.0.0', '1.0.0')); assert.ok(!newer('0.9.0', '1.0.0'));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-up-')), good = 'sha256:' + crypto.createHash('sha256').update('app').digest('hex'); let digest = 'sha256:' + '0'.repeat(64), said = [];
-  const run = (gh, a, o, done) => { if (a[0] === 'api') return done(null, JSON.stringify({ tag_name: 'v1.1.0', assets: [{ name: 'Plait-Setup-1.1.0.exe', size: 3, digest }] })); fs.writeFileSync(path.join(dir, 'Plait-Setup-1.1.0.exe'), 'app'); done(null, ''); };
-  const u = createUpdater({ repo: 'a/b', version: '1.0.0', dir, gh: 'gh', tell: x => said.push(x.state), run });
+  const asked = [], get = async url => { asked.push(url); return url.includes('/download/') ? new Response('app') : Response.json({ tag_name: 'v1.1.0', assets: [{ name: 'Plait-Setup-1.1.0.exe', size: 3, digest }] }); };
+  const u = createUpdater({ repo: 'a/b', version: '1.0.0', dir, tell: x => said.push(x.state), get });
   await u.check(); assert.equal(u.now.state, 'error'); assert.match(u.now.error, /fingerprint/); assert.deepEqual(fs.readdirSync(dir), []); assert.equal(u.install(), false);
   digest = good; await u.check(); assert.equal(u.now.state, 'ready'); fs.writeFileSync(path.join(dir, 'Plait-Setup-1.1.0.exe'), 'bad'); assert.equal(u.install(), false);
-  const none = createUpdater({ version: '1.0.0', dir, gh: null, tell() {} }); await none.check(); assert.match(none.now.error, /GitHub CLI/); await none.check(true); assert.deepEqual(none.now, {}); fs.rmSync(dir, { recursive: true });
+  assert.deepEqual(asked.slice(-2), ['https://api.github.com/repos/a/b/releases/latest', 'https://github.com/a/b/releases/download/v1.1.0/Plait-Setup-1.1.0.exe']); assert.deepEqual(fs.readdirSync(dir), ['Plait-Setup-1.1.0.exe']);
+  const none = createUpdater({ version: '1.0.0', dir, tell() {}, get: async () => new Response('', { status: 429 }) }); await none.check(); assert.match(none.now.error, /limiting/); await none.check(true); assert.deepEqual(none.now, {}); fs.rmSync(dir, { recursive: true });
 });
