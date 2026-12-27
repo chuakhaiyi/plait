@@ -3,10 +3,10 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 const { catchUp } = require('../src/lib'), custom = require('../src/custom'), { createEngine } = require('../src/engine'), { createHub } = require('../src/hub'), { createStore } = require('../src/store');
 
 const ok = { ok: true, tokens: { in: 1, cached: 0, out: 1 }, model: 'm' };
-function setup(script, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-h-'))) {
+function setup(script, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-h-')), more = {}) {
   const store = createStore(path.join(dir, 't.db')), runs = [], asked = [];
   const ais = { info: async () => ({ state: 'ready', windows: [], commands: [], models: [], mcp: [], plugins: [] }), connect(ai, o) { const c = { dead: true, turn: async (text, on) => { const r = { ai, ...o, text }; runs.push(r); await null; return script(r, on, runs.length); }, close() { c.closed = true; } }; return c; } };
-  const engine = createEngine({ store, ais, custom, createHub, keys: { get: () => '', set() {} }, data: dir, root: path.join(dir, 'files'), emit(t, d) { if (t === 'asks') d.forEach(a => { asked.push(a); engine.answer(a.id, { ok: true }); }); } });
+  const engine = createEngine({ store, ais, custom, createHub, ...more, keys: { get: () => '', set() {} }, data: dir, root: path.join(dir, 'files'), emit(t, d) { if (t === 'asks') d.forEach(a => { asked.push(a); engine.answer(a.id, { ok: true }); }); } });
   return { dir, store, runs, asked, engine, one: () => store.get('work:' + engine.state().works[0].id), idle: async () => { for (let i = 0; engine.state().busy.length; i++) { if (i > 1500) throw new Error('stuck'); await new Promise(r => setTimeout(r, 10)); } }, end() { engine.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } };
 }
 const callHub = async (r, name, a, signal) => { const x = await fetch(r.hub.url, { method: 'POST', signal, headers: { authorization: 'Bearer ' + r.hub.token }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: a } }) }); return JSON.parse((await x.text()).match(/data: (.*)/)[1]).result; };
@@ -104,4 +104,11 @@ test('a small model stays inside its room, stops repeating itself, and gets file
   await model((n, j) => j.tool_choice === 'none' ? { text: 'best I have' } : { calls: [{ name: 'read_file', args: { path: 'f.txt', start: (n % 4) * 7000 } }] }, async m => { fs.writeFileSync(path.join(m.cwd, 'f.txt'), 'q'.repeat(40000)); assert.ok((await m.go({ model: 'tiny' })).ok); assert.equal(m.said(), 'best I have'); assert.ok(Math.max(...m.seen.map(j => JSON.stringify(j.messages).length)) < 8000 * 3.5 * 1.1); });
   await model((n, j) => j.tool_choice === 'none' ? { text: 'x' } : { calls: [{ name: 'list_files', args: {} }] }, async m => { await m.go(); assert.equal(m.seen.length, 6); });
   await model((n, j) => j.tools ? { status: 400, error: 'tools are not supported' } : { text: 'ok' }, async m => { fs.writeFileSync(path.join(m.cwd, 'n.txt'), 'the secret is 42'); await m.go({ files: ['n.txt'] }); assert.match(m.seen.at(-1).messages[1].content, /the secret is 42/); });
+});
+
+test('a synced chat put in a space, taken back and put in again is kept once', async () => {
+  const sync = { lists: { claude: [{ id: 'c1', title: 'Old chat', at: 5, cwd: '' }], chatgpt: [], gemini: [] }, read: async () => [{ r: 'you', t: 'hi', at: 5 }], use() {}, close() {}, focus() {} };
+  const s = setup(async () => ok, undefined, { createSync: () => sync });
+  const a = await s.engine.edit('chat:claude:c1', { sp: 'bio' }); assert.equal(s.one().sp, 'bio'); s.engine.remove(a);
+  const b = await s.engine.edit('chat:claude:c1', { sp: 'art' }); assert.notEqual(a, b); assert.equal(s.engine.state().works.length, 1); assert.equal(s.one().sp, 'art'); s.end();
 });

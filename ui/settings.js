@@ -77,7 +77,7 @@ const PARTS = {
     + line('Thanks to', 'Ideas in Plait’s own skills come from pstack by Lauren Tan, which is open source under the MIT licence.', '<a class="b up" href="https://github.com/cursor/plugins/tree/main/pstack">See pstack</a>')),
 };
 function settingsPage(m) {
-  m.innerHTML = `<div class="sets"><div class="rail" role="navigation" aria-label="Settings"><h1>Settings</h1><svg aria-hidden="true"><path/><path class="on"/></svg>${SECTIONS.map(([id, t]) => `<button data-a="jump" data-v="${id}" ${id === spot ? 'aria-current="true"' : ''}>${t}</button>`).join('')}</div><div class="setb">${SECTIONS.map(([id, t]) => `<section id="set-${id}"><h2>${t}<svg viewBox="0 0 400 12" preserveAspectRatio="none" aria-hidden="true"><path d="M0 6C90 -2 150 14 230 6S340 6 400 6"/><path d="M0 6C90 14 150 -2 230 6S340 6 400 6"/></svg></h2><div>${PARTS[id]()}</div></section>`).join('')}</div></div>`;
+  m.innerHTML = `<div class="sets"><div class="rail" role="navigation" aria-label="Settings"><h1>Settings</h1><svg aria-hidden="true"><path/><path class="on"/></svg>${SECTIONS.map(([id, t]) => `<button data-a="jump" data-v="${id}" ${id === spot ? 'aria-current="true"' : ''}>${t}</button>`).join('')}</div><div class="setb">${SECTIONS.map(([id, t]) => `<section id="set-${id}"><h2>${t}${rule}</h2><div>${PARTS[id]()}</div></section>`).join('')}</div></div>`;
   thread2(); plait.facts().catch(() => null).then(f => { const first = !facts; facts = f || {}; if (first) part('data'), part('about'); });
 }
 // Redraw one section, so a change never moves the page or steals the focus.

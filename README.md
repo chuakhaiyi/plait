@@ -53,6 +53,7 @@ An automation cannot make or change other automations. After restoring a backup,
 - Formulas in LaTeX are drawn, and every code block has a copy button. Copying an answer keeps its formatting in Word and similar programs.
 - Before an AI changes a file, you see the lines it changes. After each answer you see which files changed and can undo it. Undo only touches files that Plait saw the AI write. Files that may be yours or another conversation's are listed, but left alone.
 - `Ctrl+K` finds a word in any conversation and opens it at that place. `Ctrl+F` searches the open one.
+- Drag a conversation or a synced chat onto a space in the sidebar to move it there, or onto **New space**. `Esc` puts it back. The menu you get by right-clicking it does the same.
 - Conversations and whole spaces can be saved as Word, PDF or Markdown.
 - A space can hold instructions and files that every AI there gets, and passages you saved. Its menu writes one AI-use statement for all its work and lists the web pages named in it as BibTeX.
 - Other keys: `Ctrl+N` new, `Ctrl+,` settings, `Alt+Y` and `Alt+N` to answer a permission question, up arrow in an empty message box for your last message, `Esc` to stop an answer.

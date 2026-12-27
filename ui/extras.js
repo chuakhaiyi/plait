@@ -1,4 +1,4 @@
-/* global $, esc, ic, op, pop, shut, sure, toast, oops, plait, act, S, R:writable, works, work, space, change, draw, clip, AI, spIcon, dialog, k, marked, DOMPurify, temml, mathRules, statement, calendar, due, saveSettings, clock, nm */
+/* global $, esc, ic, op, pop, shut, sure, toast, oops, plait, act, S, R:writable, moveTo, works, work, space, change, draw, clip, AI, spIcon, dialog, k, marked, DOMPurify, temml, mathRules, statement, calendar, due, saveSettings, clock, nm */
 // Reading and keeping answers: formulas, code, changes, finding inside a conversation, export and saved passages.
 
 /* ---------- text of an answer ---------- */
@@ -64,7 +64,7 @@ function rowMenu(id, x, y) {
   const w = works.get(id) || act.known(id); if (!w) return; const spot = { getBoundingClientRect: () => ({ left: x, top: y, bottom: y, width: 1 }), contains: () => false, isConnected: false };
   pop(spot, w.chat ? op('move', ic('tray'), 'Keep in a space') + op('export', ic('down'), 'Save as a file') : op('name', ic('pen'), 'Rename') + op('pin', ic('up'), w.pin ? 'Unpin' : 'Pin to the top') + op('move', ic('tray'), 'Move to a space') + op('export', ic('down'), 'Save as a file') + op('rep', ic('auto'), 'Repeat this') + op('del', ic('bin'), 'Delete'), v => {
     shut(); if (v === 'pin') return change(id, { pin: !w.pin }); if (v === 'export') return exportMenu(spot, { id }); if (v === 'del') return act.drop(id); if (v === 'rep') return act.repeat(id);
-    if (v === 'move') return pop(spot, [...S.settings.spaces.map(s => op(s.id, spIcon(s), esc(s.name), '', s.id === w.sp)), w.chat ? '' : op('', spIcon(), 'Unfiled', '', !space(w.sp))].join('') || '<p class="soft" style="padding:10px">Make a space first.</p>', sp => { shut(); change(id, { sp }); toast('Moved. Existing files stay where they are.'); });
+    if (v === 'move') return pop(spot, [...S.settings.spaces.map(s => op(s.id, spIcon(s), esc(s.name), '', s.id === w.sp)), w.chat ? '' : op('', spIcon(), 'Unfiled', '', !space(w.sp))].join('') || '<p class="soft" style="padding:10px">Make a space first.</p>', sp => { shut(); moveTo(id, sp); });
     pop(spot, `<label class="lbl" for="rn">New name</label><input class="fld" id="rn" maxlength="90" value="${esc(w.t)}">`, () => {}); $('rn').select(); $('rn').onkeydown = e => { if (e.key !== 'Enter') return; const t = e.target.value.trim(); shut(); if (t) change(id, { t }); };
   });
 }

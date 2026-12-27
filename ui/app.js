@@ -89,7 +89,15 @@ const comp = ph => `<form class="comp"><div id="clips"></div><textarea id="ask" 
 function meter(a) {
   const x = info(a), w = tight(a), l = outUntil(a);
   const word = x.state === 'missing' ? 'Not installed' : x.state === 'signin' ? 'Sign in' : x.state === 'error' ? 'Problem' : l ? (l.resets ? `Back ${clock(l.resets)}` : 'Out') : w ? `${w.left}% left` : x.state === 'checking' ? 'Checking' : info(a).local ? 'On this PC' : 'Connected';
-  return `<button class="meter ${a}" data-a="usage" data-v="${a}" title="${AI[a]}: ${word}, ${k(todayTokens(a))} tokens today"><span class="ai">${ic(a)}<span class="w">${AI[a]}</span></span><span class="w">${word}</span><span class="w soft">${k(todayTokens(a))}</span><i><b style="width:${l ? 0 : w ? w.left : 0}%"></b></i></button>`;
+  const n = l ? 0 : w?.left;
+  return `<button class="meter ${a}" data-a="usage" data-v="${a}" title="${esc(AI[a])}: ${word}, ${k(todayTokens(a))} tokens today"><span class="ai">${ic(a)}<span class="w">${esc(AI[a])}</span></span>${n === undefined || l ? `<span class="w word">${word}</span>` : `${strand([[a, 0, n]], n)}<b class="w">${n}%</b>`}</button>`;
+}
+// A strand of cord. Each part is [AI, from, to] in percent; what is left over stays a thin thread.
+const WAVE = 'M0 6C10 1 15 1 25 6S40 11 50 6 65 1 75 6 90 11 100 6', strand = (parts, bead) => `<span class="str" aria-hidden="true"><svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d="${WAVE}"/>${parts.map(([a, from, to]) => `<path class="on" style="stroke:var(--${a});clip-path:inset(-4px ${100 - to}% -4px ${from}%)" d="${WAVE}"/>`).join('')}</svg>${bead > 0 && bead < 100 ? `<i style="left:${bead}%"></i>` : ''}</span>`;
+// Today's tokens as one cord: each AI's share in its own colour.
+function today() {
+  const L = [...new Set([...order(), ...Object.keys(S.spent)])].map(a => [a, todayTokens(a)]).filter(x => x[1] && AI[x[0]]), all = L.reduce((n, x) => n + x[1], 0); let at = 0;
+  return `<button class="today w" data-a="today" title="Tokens your AIs used through Plait today"><span>Used today</span><b>${k(all)} tokens</b>${strand(L.map(([a, n]) => [a, at, at += n / all * 100]))}</button>`;
 }
 function nav() {
   const st = S.settings, cur = c => c ? ' aria-current="page"' : '', un = all().filter(w => loose(w) && tidy(w)).length, out = chats().length + all().filter(w => w.web && !space(w.sp)).length, needs = new Set(S.asks.map(a => a.work));
@@ -98,11 +106,11 @@ function nav() {
   <button class="nl" data-a="home" title="New"${cur(R.v === 'home')}>${ic('pen')}<span>New</span></button><button class="nl" data-a="find" title="Find">${ic('find')}<span>Find</span><kbd>Ctrl K</kbd></button>
   <button class="nl" data-a="tools" title="Plugins and tools"${cur(R.v === 'tools')}>${ic('plug')}<span>Plugins and tools</span></button>
   <button class="nl" data-a="autos" title="Automations"${cur(R.v === 'autos')}>${ic('auto')}<span>Automations</span>${S.autos.some(a => needs.has(a.last?.work)) ? '<em title="Needs your answer"></em>' : ''}</button>
-  ${un ? `<button class="nl" data-a="space" data-v="" title="Unfiled"${cur(R.v === 'space' && !R.id)}>${ic('tray')}<span>Unfiled</span><kbd>${un}</kbd></button>` : ''}
-  ${out ? `<button class="nl" data-a="chats" title="Synced chats"${cur(R.v === 'chats' || (R.v === 'work' && work()?.chat))}>${ic('sync')}<span>Synced chats</span><kbd>${out}</kbd></button>` : ''}
+  ${un || (lift && !lift.web) ? `<button class="nl" data-drop="" data-a="space" data-v="" title="Unfiled"${cur(R.v === 'space' && !R.id)}>${ic('tray')}<span>Unfiled</span><kbd>${un || ''}</kbd></button>` : ''}
+  ${out ? `<button class="nl" ${lift?.web ? 'data-drop=""' : ''} data-a="chats" title="Synced chats"${cur(R.v === 'chats' || (R.v === 'work' && work()?.chat))}>${ic('sync')}<span>Synced chats</span><kbd>${out}</kbd></button>` : ''}
   <div class="sph"><span>Your spaces</span><button class="b ico plus" data-a="newsp" aria-label="New space" title="New space">${ic('plus')}</button></div>
-  <ul id="spaces">${st.spaces.map(s => `<li data-id="${s.id}"><button class="nl" data-a="space" data-v="${s.id}" title="${esc(s.name)}"${cur((R.v === 'space' && R.id === s.id) || (R.v === 'work' && work()?.sp === s.id))}>${spIcon(s)}<span>${esc(s.name)}</span>${all().some(w => w.sp === s.id && needs.has(w.id)) ? '<em title="Needs your answer"></em>' : ''}</button><button class="b ico edit" data-a="editsp" data-v="${s.id}" aria-label="Customize ${esc(s.name)}" title="Customize">${ic('more')}</button></li>`).join('')}</ul>
-  <div class="room"><p class="cap w"><span>Plan left</span><span>Tokens today</span></p>${order().map(meter).join('')}
+  <ul id="spaces">${st.spaces.map(s => `<li data-id="${s.id}" data-drop="${s.id}"><button class="nl" data-a="space" data-v="${s.id}" title="${esc(s.name)}"${cur((R.v === 'space' && R.id === s.id) || (R.v === 'work' && work()?.sp === s.id))}>${spIcon(s)}<span>${esc(s.name)}</span>${all().some(w => w.sp === s.id && needs.has(w.id)) ? '<em title="Needs your answer"></em>' : ''}</button><button class="b ico edit" data-a="editsp" data-v="${s.id}" aria-label="Customize ${esc(s.name)}" title="Customize">${ic('more')}</button></li>`).join('')}${lift ? `<li data-drop="+"><span class="nl">${ic('plus')}<span>New space</span></span></li>` : ''}</ul>
+  <div class="room"><p class="cap w">Left on your plans</p><div class="plans">${order().map(meter).join('')}</div>${today()}
   <button class="nl" data-a="settings" data-key="Ctrl ," title="Settings"${cur(R.v === 'settings')}>${ic('tune')}<span>Settings</span></button></div>`;
 }
 
@@ -114,7 +122,7 @@ function status(w) {
   if (w.limit) return `${AI[w.limit.ai]} reached its limit. Ready to continue.`;
   return (w.due ? `Due ${due(w.due)}. ` : '') + (w.last || names(w));
 }
-const row = (w, spot) => `<button class="row" data-a="work" data-v="${esc(w.id)}"><span><strong>${w.pin ? ic('up', 'pin') : ''}${esc(w.t)}</strong><small>${spot?.t ? lit(spot.t) : esc(status(w))}</small></span>${cord(w)}<time>${when(w.at || w.created)}</time></button>`;
+const row = (w, spot) => `<button class="row ${held.has(w.id) ? 'held' : ''}" data-a="work" data-v="${esc(w.id)}"><span><strong>${w.pin ? ic('up', 'pin') : ''}${esc(w.t)}</strong><small>${spot?.t ? lit(spot.t) : esc(status(w))}</small></span>${cord(w)}<time>${when(w.at || w.created)}</time></button>`;
 const words = () => $('q').value.toLowerCase().split(/\s+/).filter(x => /[\p{L}\p{N}]/u.test(x));
 const lit = t => { const ws = words().map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')); return ws.length ? t.split(new RegExp(`(${ws.join('|')})`, 'gi')).map((x, i) => i % 2 ? `<mark>${esc(x)}</mark>` : esc(x)).join('') : esc(t); };
 function groups(L) {
@@ -174,7 +182,7 @@ async function fillBrief(w, ai) { const c = await plait.preview(w.id, ai); if (!
 /* ---------- pages ---------- */
 let shell = '';
 function draw(enter) {
-  nav(); const m = $('main'), st = $('stage'), was = $('ask') && draw.page, at = $('ask')?.selectionStart, had = document.activeElement?.id === 'ask', y = m.scrollTop, low = m.scrollHeight - m.scrollTop - m.clientHeight < 90;
+  const seats = enter ? null : seatsNow(); nav(); const m = $('main'), st = $('stage'), was = $('ask') && draw.page, at = $('ask')?.selectionStart, had = document.activeElement?.id === 'ask', y = m.scrollTop, low = m.scrollHeight - m.scrollTop - m.clientHeight < 90;
   const oldBrief = !enter && $('brief')?.value;
   if (R.v === 'work' && !work()) R = { v: 'home' };
   if (R.v !== 'work') { st.classList.remove('who'); shell = ''; }
@@ -183,12 +191,12 @@ function draw(enter) {
     m.innerHTML = `<div class="home"><h1>What are you working on?</h1>${comp('Ask anything, or type / for commands')}${L.length ? `<div class="sec">Pick up where you left off</div>${L.map(w => row(w)).join('')}` : ''}${S.settings.spaces.length ? '' : `<div class="sec">Make your first space</div><p class="soft">A space keeps one course or project together, whichever AI you use. You can change everything later.</p><div class="acts">${[['Assignments', 'book', 145], ['Research', 'compass', 300], ['Coding', 'code', 255]].map(([n, i, h]) => `<button class="b up" data-a="first" data-v="${n}|${i}|${h}"><span class="sp" style="--h:${h};display:flex">${ic(i)}</span>${n}</button>`).join('')}</div>`}${C.length ? `<div class="sec">From your AI programs</div>${C.map(w => row(w)).join('')}` : ''}</div>`;
   } else if (R.v === 'space') {
     const s = space(R.id), L = all().filter(w => (s ? w.sp === s.id : loose(w)) && tidy(w)); if ($('sab') && document.activeElement === $('sab') && !enter) return;
-    m.innerHTML = `<div class="page"><div class="ph">${s ? `<svg class="i sp" style="--h:${s.h}" viewBox="0 0 24 24" aria-hidden="true"><path d="${I[s.icon]}"/></svg>` : ic('tray')}<h1>${s ? esc(s.name) : 'Unfiled'}</h1><div class="r"><button class="b" data-a="group" aria-haspopup="true">Group by ${({ label: 'label', ai: 'AI', due: 'due date', none: 'nothing' })[S.settings.group]}${ic('chev', 'chev')}</button>${s ? `<button class="b up" data-a="editsp" data-v="${s.id}">Customize</button><button class="b ico" data-a="spmore" aria-label="More" title="More" aria-haspopup="true">${ic('more')}</button>` : ''}</div></div>${s ? comp('Start something in ' + s.name) + about(s) : ''}${L.length ? groups(L).map(([n, v]) => `${n ? `<div class="sec">${esc(n)}</div>` : '<div style="height:24px"></div>'}${v.map(w => row(w)).join('')}`).join('') : '<p class="empty">Nothing here yet. Write your first message above and it will be kept in this space.</p>'}</div>`;
+    m.innerHTML = `<div class="page parts"><div class="ph">${s ? `<svg class="i sp" style="--h:${s.h}" viewBox="0 0 24 24" aria-hidden="true"><path d="${I[s.icon]}"/></svg>` : ic('tray')}<h1>${s ? esc(s.name) : 'Unfiled'}</h1><div class="r"><button class="b" data-a="group" aria-haspopup="true">Group by ${({ label: 'label', ai: 'AI', due: 'due date', none: 'nothing' })[S.settings.group]}${ic('chev', 'chev')}</button>${s ? `<button class="b up" data-a="editsp" data-v="${s.id}">Customize</button><button class="b ico" data-a="spmore" aria-label="More" title="More" aria-haspopup="true">${ic('more')}</button>` : ''}</div></div>${s ? comp('Start something in ' + s.name) + about(s) : ''}${L.length ? groups(L).map(([n, v]) => `${n ? sec(esc(n), v.length) : '<div style="height:24px"></div>'}${v.map(w => row(w)).join('')}`).join('') : '<p class="empty">Nothing here yet. Write your first message above and it will be kept in this space.</p>'}</div>`;
   } else if (R.v === 'chats') {
     const L = [...chats(), ...all().filter(w => w.web && !space(w.sp))].filter(w => !from || w.segs[0].ai === from).sort((x, y) => y.at - x.at), days = new Map; L.slice(0, many).forEach(w => days.set(when(w.at), [...(days.get(when(w.at)) || []), w]));
-    m.innerHTML = `<div class="page"><div class="ph">${ic('sync')}<h1>Synced chats</h1><div class="r"><button class="b up" data-a="syncset">Sync settings</button></div></div><p class="soft lead">Chats from the AI programs on this computer, kept up to date while Plait is open.</p>
+    m.innerHTML = `<div class="page parts ${from}"><div class="ph">${ic('sync')}<h1>Synced chats</h1><div class="r"><button class="b up" data-a="syncset">Sync settings</button></div></div><p class="soft lead">Chats from the AI programs on this computer, kept up to date while Plait runs. Drag one onto a space to keep it there.</p>
     <div class="seg3" role="group" aria-label="AI"><button class="b" data-a="from" data-v="" aria-pressed="${!from}">All</button>${BUILT.filter(a => S.chats[a].length || L.some(w => w.segs[0].ai === a)).map(a => `<button class="b" data-a="from" data-v="${a}" aria-pressed="${from === a}">${nm(a)}</button>`).join('')}</div>
-    ${[...days].map(([d, v]) => `<div class="sec">${d}</div>${v.map(w => row(w)).join('')}`).join('') || '<p class="empty">No chats found yet.</p>'}${L.length > many ? `<div class="acts"><button class="b up" data-a="moreChats">Show older chats</button></div>` : ''}</div>`;
+    ${[...days].map(([d, v]) => `${sec(d, v.length)}${v.map(w => row(w)).join('')}`).join('') || '<p class="empty">No chats found yet.</p>'}${L.length > many ? `<div class="acts"><button class="b up" data-a="moreChats">Show older chats</button></div>` : ''}</div>`;
   } else if (R.v === 'tools') toolsPage(m);
   else if (R.v === 'autos') autosPage(m, enter);
   else if (R.v === 'settings') settingsPage(m);
@@ -206,7 +214,7 @@ function draw(enter) {
   const box = $('ask'); if (box && (was !== page() || !box.value)) box.value = draft().t; draw.page = page();
   if (enter) { unfind(); $('slash').classList.remove('open'); m.firstElementChild.classList.add('in'); m.scrollTop = R.v === 'work' ? 1e7 : 0; if (R.v === 'work') { requestAnimationFrame(() => { m.scrollTop = 1e7; }); $('ask')?.focus({ preventScroll: true }); } }
   else { m.scrollTop = low && R.v === 'work' ? 1e7 : y; if (box && had && was === page()) { box.focus({ preventScroll: true }); box.setSelectionRange(at, at); } if (oldBrief && $('brief')) $('brief').value = oldBrief; }
-  fresh = false; paint(); if (enter && jump) requestAnimationFrame(() => requestAnimationFrame(land));
+  if (seats) settle(seats); fresh = false; paint(); if (enter && jump) requestAnimationFrame(() => requestAnimationFrame(land));
 }
 const connectText = a => { const s = info(a).state; if (!BUILT.includes(a) && s !== 'error') return s === 'signin' ? 'Needs a key. Open Settings, choose this AI and press Edit.' : ''; return s === 'missing' ? `${({ claude: 'Claude Code', chatgpt: 'Codex', gemini: 'Antigravity CLI' })[a]} is not installed on this computer. Plait uses it to reach ${AI[a]}.` : s === 'signin' ? (a === 'chatgpt' ? 'Sign in with your ChatGPT account in your browser. Plait never sees your password.' : `Open a terminal, run "${a === 'claude' ? 'claude' : 'agy login'}" and sign in. Then check again here.`) : s === 'error' ? esc(clip(info(a).error || 'Something went wrong.', 260)) : ''; };
 
@@ -290,7 +298,7 @@ const act = {
   },
   sp(v, el) { const c = plan().sp?.id; pop(el, S.settings.spaces.map(s => op(s.id, spIcon(s), esc(s.name), '', s.id === c)).join('') + op('', spIcon(), 'Unfiled', '', !c), x => { pick.sp = x; shut(); paint(); $('ask').focus(); }); },
   group(v, el) { pop(el, [['label', 'Label'], ['ai', 'AI'], ['due', 'Due date'], ['none', 'Nothing']].map(([g, t]) => op(g, '', t, '', S.settings.group === g)).join(''), x => { S.settings.group = x; saveSettings(); shut(); draw(); }); },
-  move(v, el) { const id = R.id; pop(el, [...S.settings.spaces.map(s => op(s.id, spIcon(s), esc(s.name), '', s.id === work().sp)), op('', spIcon(), 'Unfiled', '', !space(work().sp))].join(''), x => { shut(); change(id, { sp: x }); toast('Moved. Existing files stay where they are.'); }); },
+  move(v, el) { const id = R.id; pop(el, [...S.settings.spaces.map(s => op(s.id, spIcon(s), esc(s.name), '', s.id === work().sp)), op('', spIcon(), 'Unfiled', '', !space(work().sp))].join(''), x => { shut(); moveTo(id, x); }); },
   label(v, el) {
     const id = R.id, L = S.settings.labels; pop(el, L.map((l, i) => op(i, ic('tag'), esc(l), '', l === work().label)).join('') + (work().label ? op('none', ic('shut'), 'No label') : '') + '<input class="fld" id="nlb" maxlength="30" placeholder="New label, then Enter" aria-label="New label">', x => { shut(); change(id, { label: x === 'none' ? '' : L[x] }); });
     if ($('nlb')) $('nlb').onkeydown = e => { const t = e.target.value.trim(); if (e.key !== 'Enter' || !t) return; if (!L.includes(t)) { L.push(t); saveSettings(); } shut(); change(id, { label: t }); };
@@ -307,6 +315,10 @@ const act = {
   newsp() { const L = S.settings.spaces.length; S.settings.slim = false; const id = addSpace('New space', SP[L % SP.length], HUE[L % HUE.length]); R = { v: 'space', id }; draw(1); openEditor(id); },
   first(v) { const [n, i, h] = v.split('|'); R = { v: 'space', id: addSpace(n, i, +h) }; draw(1); $('ask').focus(); },
   editsp(v) { if (S.settings.slim && !(R.v === 'space' && R.id === v)) { R = { v: 'space', id: v }; draw(1); } openEditor(v); },
+  today(v, el) {
+    const L = [...new Set([...order(), ...Object.keys(S.spent)])].filter(a => AI[a]);
+    pop(el, `<div class="use"><p><b>Tokens used today</b></p>${L.map(a => `<div class="win"><span>${nm(a)}</span><b>${todayTokens(a).toLocaleString()}</b></div>`).join('')}<p class="soft" style="font-size:13.5px">Only what went through Plait. Text an AI had already read is not counted. Plans report what is left as a percentage, so tokens do not add up to it.</p></div>`, () => {});
+  },
   usage(v, el) {
     const x = info(v), t = S.spent[v] || { in: 0, cached: 0, out: 0 }, first = S.settings.order[0] === v;
     pop(el, `<div class="use ${v}"><p>${nm(v)}</p>${connectText(v) ? `<p class="soft">${connectText(v)}</p>` : ''}${x.windows.map(w => `<div class="win"><span>${esc(w.name)}</span><b>${w.left}% left</b><i><b style="width:${w.left}%"></b></i><small class="soft">${w.resets ? 'Resets ' + clock(w.resets) : ''}</small></div>`).join('')}<div class="win"><span>Tokens today, through Plait</span><b>${used(t).toLocaleString()}</b><small class="soft">${(t.in - t.cached).toLocaleString()} in, ${t.out.toLocaleString()} out, plus ${t.cached.toLocaleString()} cached</small></div><p class="soft" style="font-size:13.5px">${x.windows.length ? 'Your plan reports a percentage, not a token count.' : ''} ${x.at ? 'Checked ' + clock(x.at) + '.' : ''}</p></div>${x.state === 'signin' && v === 'chatgpt' ? '<button class="b go chatgpt" style="margin:4px 8px 8px" data-p="login">Sign in with ChatGPT</button>' : ''}${op('again', ic('clock'), 'Check again')}${first ? '' : op('first', ic('up'), 'Use before the others')}`, async p => {

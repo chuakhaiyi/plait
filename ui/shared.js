@@ -49,6 +49,8 @@ function pop(el,html,fn){const same=pop.anchor===el&&$('pop').classList.contains
  p.style.left=x+'px';p.style.top=y+'px';p.style.transformOrigin=`${r.left+r.width/2-x}px ${below?'top':'bottom'}`;p.classList.add('open');(p.querySelector('input')||p.querySelector('button'))?.focus({preventScroll:true,focusVisible:pop.keys})}
 function shut(focus){const p=$('pop');if(!p.classList.contains('open'))return;p.classList.remove('open');if(focus&&pop.anchor?.isConnected)pop.anchor.focus()}
 const op=(v,icon,t,sub,on)=>`<button class="op" data-p="${v}">${icon}<span>${t}${sub?`<small>${sub}</small>`:''}</span>${on?ic('ok','ok'):''}</button>`;
+// A length of cord that opens a section. Lines below it are parted by hairlines, and small headings hold together what belongs together.
+const rule='<svg class="rule" viewBox="0 0 400 12" preserveAspectRatio="none" aria-hidden="true"><path d="M0 6C90 -2 150 14 230 6S340 6 400 6"/><path d="M0 6C90 14 150 -2 230 6S340 6 400 6"/></svg>',sec=(t,n='')=>`<h2 class="sct">${t}${n?` <span class="soft">${n}</span>`:''}${rule}</h2>`;
 function toast(t,u,name='Undo'){toast.undo=u||null;$('toast').innerHTML=`<span>${esc(t)}</span>${u?`<button class="b" data-a="undo">${esc(name)}</button>`:'<span style="width:8px"></span>'}`;$('toast').classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').classList.remove('on'),u?7000:2600)}
 // Drag to reorder spaces: tracks the pointer 1:1, neighbours slide out of the way.
 document.addEventListener('pointerdown',e=>{const li=e.target.closest('#spaces li,#ais li');window.dragged=false;if(!li||e.button||e.target.closest('.edit')||li.parentElement.id==='ais'&&!e.target.closest('.grip'))return;const y0=e.clientY,ul=li.parentElement;let base=li.offsetTop,on=false;
