@@ -28,7 +28,7 @@ function build(db) {
       const h = head(w, run);
       s.together(() => {
         s.set('work:' + w.id, w); s.set('head:' + w.id, h);
-        if (!run) index.run(row.get('work:' + w.id).n, w.t + ' ' + w.segs.flatMap(x => x.m.map(m => m.t)).join(' '));
+        if (!run) index.run(row.get('work:' + w.id).n, w.t + ' ' + w.segs.flatMap(x => x.m.map(m => m.r === 'page' ? `${m.title} ${m.t}` : m.t)).join(' '));
       });
       return h;
     },

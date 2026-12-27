@@ -8,6 +8,7 @@ function register(custom = []) {
   for (const id in NAME) delete NAME[id];
   Object.assign(NAME, BUILT_IN, Object.fromEntries(custom.map(c => [c.id, c.name])));
 }
+const pages = require('./pages');
 const slug = s => s.toLowerCase().replace(/[^\p{L}\p{N}.]+/gu, '-').replace(/^-|-$/g, '');
 const find = word => AIS.find(a => a === word.toLowerCase() || slug(NAME[a]) === slug(word));
 
@@ -18,7 +19,9 @@ const estimate = text => Math.ceil(text.length / 4);
 // Shortens from the middle: the start says what it is about, the end how it finished.
 const cut = (t, n) => t.length <= n ? t : `${t.slice(0, Math.floor(n * .6))}\n\n[${t.length - n} characters left out here]\n\n${t.slice(-Math.floor(n * .4))}`;
 
-function line(m) {
+// Fits [].map: the whole list tells which version of a page is the newest, and seen what the reader knows already.
+function line(m, _, all = [m], seen = 0) {
+  if (m.r === 'page') return pages.line(m, all, seen, m.by === 'you' ? 'The user' : NAME[m.by]);
   if (m.r === 'you') return `User: ${m.t}`;
   if (m.r === 'ai') return `${NAME[m.ai]}: ${m.t}${m.cut ? '\n(This answer stopped before it was finished.)' : ''}`;
   if (m.r === 'aside') return `${NAME[m.ai]} (asked on the side: ${m.q}): ${m.t}${m.error ? `\n(It did not finish: ${m.error})` : ''}`;
@@ -33,7 +36,7 @@ function line(m) {
 // start stays the same from one message to the next and the company can reuse it. What the user asked and what last failed is always kept.
 // key: which of its sessions, see kind() in engine.js.
 function catchUp(w, key, upTo = Infinity, max = 60000) {
-  const seen = w.sessions?.[key]?.seen || 0, all = flat(w).slice(0, upTo).slice(seen).map(m => ({ you: m.r === 'you', bad: m.r !== 'ai' && (m.ok === false || !!m.error), t: line(m) })).filter(x => x.t).map(x => ({ ...x, t: cut(x.t, Math.floor(max * .4)) }));
+  const seen = w.sessions?.[key]?.seen || 0, had = flat(w).slice(0, upTo), all = had.slice(seen).map(m => ({ you: m.r === 'you', bad: m.r !== 'ai' && (m.ok === false || !!m.error), t: line(m, 0, had, seen) })).filter(x => x.t).map(x => ({ ...x, t: cut(x.t, Math.floor(max * .4)) }));
   if (!all.length) return { text: '', count: 0 };
   const room = max * .75, step = room / 4, total = all.reduce((n, x) => n + x.t.length + 2, 0), drop = total > room ? Math.ceil((total - room) / step) * step : 0;
   let from = 0; for (let at = 0; at < drop && from < all.length - 1; from++) at += all[from].t.length + 2;

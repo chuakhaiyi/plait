@@ -77,7 +77,7 @@ const LINK = /https?:\/\/[^\s<>()[\]"'`\\|]+(?:\([^\s<>()]*\)[^\s<>()[\]"'`\\|]*
 function sources(ws) {
   const out = new Map;
   for (const w of ws) for (const s of w.segs) for (const m of s.m) {
-    if (!['ai', 'aside'].includes(m.r) || !m.t) continue; const named = new Map([...m.t.matchAll(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)/g)].map(x => [x[2], x[1].replace(/[*_`]/g, '')]));
+    if (!['ai', 'aside', 'page'].includes(m.r) || !m.t) continue; const named = new Map([...m.t.matchAll(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)/g)].map(x => [x[2], x[1].replace(/[*_`]/g, '')]));
     for (let [u] of m.t.matchAll(LINK)) { u = u.replace(/[.,;:!?*_]+$/, ''); let h; try { h = new URL(u).hostname.replace(/^www\./, ''); } catch { continue; } const old = out.get(u); if (!old || (old.t === old.h && named.has(u))) out.set(u, { u, h, t: named.get(u) || h, at: m.at, w: w.t }); }
   }
   return [...out.values()];

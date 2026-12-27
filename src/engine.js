@@ -2,7 +2,7 @@
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const { AIS, NAME, register, slug, flat, line, catchUp, compose, brief, command, title, clip, cut: shorten, estimate, LEVELS, pickModel } = require('./lib');
 const { tools: hubTools, PAGE } = require('./hub'), { builtIn, part: skillPart } = require('./skills'), servers = require('./mcp'), { diff } = require('./diff'), changes = require('./changes'), check = require('./check');
-const { SHAPE } = require('./style'), { teamwork } = require('./lib'), os = require('node:os'), plan = require('./autos');
+const { SHAPE } = require('./style'), pages = require('./pages'), { teamwork } = require('./lib'), os = require('node:os'), plan = require('./autos');
 
 const today = () => new Date().toLocaleDateString('sv'); // local date, YYYY-MM-DD
 const EMPTY = { state: 'checking', windows: [], commands: [], models: [], mcp: [], plugins: [] };
@@ -138,7 +138,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
   const mode = (w, ai) => provider(ai) || (settings.load[ai] !== 'full' && !w.full?.[ai]) ? 'light' : 'full';
   // An AI's session carries what it was started with, so light and full ones are kept apart.
   const kind = (w, ai) => mode(w, ai) === 'full' ? ai : ai + ':light';
-  const about = (ai, light, w, light0) => { const s = settings.spaces.find(x => x.id === w?.sp), shelf = (s?.shelf || []).filter(f => fs.existsSync(path.join(folderFor(w), f))); return [light && `You are ${NAME[ai]} in Plait, a desktop app where one person works with several AIs. Answer in Markdown. Use tools only when they help.`, SHAPE, settings.about && `About the user, in their words: ${settings.about}`, s?.about && `For everything in "${s.name}", the user says: ${s.about}`, s?.check && !light0 && `This folder has a check the user trusts: ${s.check}. After you change files, call run_check and fix what fails before you say the work is done.`, 'Before you finish, check the result against the request. Say plainly what you could not check.', shelf.length && `Files the user keeps in the working folder for "${s.name}", to read when they matter: ${shelf.join(', ')}`].filter(Boolean).join('\n\n'); };
+  const about = (ai, light, w, light0) => { const s = settings.spaces.find(x => x.id === w?.sp), shelf = (s?.shelf || []).filter(f => fs.existsSync(path.join(folderFor(w), f))); return [light && `You are ${NAME[ai]} in Plait, a desktop app where one person works with several AIs. Answer in Markdown. Use tools only when they help.`, SHAPE, !light0 && 'When the answer is a document to keep, hand in or send, write it with the page tool of Plait instead of in the chat or as a file. Make a real file of it only when the user names a file type.', settings.about && `About the user, in their words: ${settings.about}`, s?.about && `For everything in "${s.name}", the user says: ${s.about}`, s?.check && !light0 && `This folder has a check the user trusts: ${s.check}. After you change files, call run_check and fix what fails before you say the work is done.`, 'Before you finish, check the result against the request. Say plainly what you could not check.', shelf.length && `Files the user keeps in the working folder for "${s.name}", to read when they matter: ${shelf.join(', ')}`].filter(Boolean).join('\n\n'); };
   function modelFor(ai, level = 'standard') {
     const want = settings.models[ai] || '', no = info[ai].refused || [];
     if (level !== 'standard') { const own = settings.tiers[ai]?.[level], m = own && !no.includes(own) ? own : pickModel(info[ai].models, level, no); if (m) return m; }
@@ -301,6 +301,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
       const r = await approve(w, ai, { kind: 'question', questions }, null); if (!r.ok) return 'The user skipped the question. Decide yourself and say what you assumed.';
       return questions.map(q => `${q.text}\n${[].concat(r.answers?.[q.id] || 'No answer').join(', ')}`).join('\n\n');
     }
+    if (name === 'page') return page(w, ai, a);
     if (name === 'automation') return automation(w, ai, a);
     if (name === 'open_page' && web && settings.web !== 'off') return openPage(w, ai, a);
     if (name === 'see_screen' && web && settings.screen) {
@@ -348,6 +349,15 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
       if (hit) throw new Error(`"${hit.t.title}" and "${t.title}" would both write ${f}. Give each file to one agent only.`);
       all.push({ t, p }); return p;
     });
+  }
+  async function page(w, ai, a) {
+    if (!a.as) { const { m, say } = pages.change(flat(w), a, ai); if (m) { w.segs.at(-1).m.push(m); save(w); } return say; }
+    const p = pages.real(flat(w), a), cwd = folderFor(w), own = new Set(w.files.filter(f => f.by).map(f => f.path.toLowerCase())); let f = p.file;
+    for (let n = 2; fs.existsSync(path.join(cwd, f)) && !own.has(path.join(cwd, f).toLowerCase()); n++) f = p.file.replace(/\.\w+$/, x => ` (${n})${x}`); // a file of the user's with that name stays
+    const to = custom.inside(cwd, f), q = { kind: 'tool', name: 'Write', detail: f, path: to, full: `${p.title}\n\n${p.t}` };
+    if (!(settings.edits === 'allow' && files(cwd, q)) && !(await approve(w, ai, q, askKey(cwd, ai, q))).ok) throw new Error('The user said no.');
+    const x = await pages.save(p, a.as, web?.pdf), at = path.join(cwd, f); addFile(w, at, ai); wrote(w, at); fs.writeFileSync(to, x); save(w);
+    return `Saved in the working folder as ${f}. The user can open it from the chat. Do not repeat its text.`;
   }
   async function openPage(w, ai, a) {
     let url; try { url = new URL(String(a.url)); } catch { throw new Error('That is not a full link.'); } if (!/^https?:$/.test(url.protocol) || url.username) throw new Error('Only web links can be opened.');
@@ -430,11 +440,11 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
     helper.run = !!sk?.team || ['swarm', 'review'].includes(cmd?.cmd); // whoever leads can run the tests, after asking you
     if (cmd?.cmd === 'swarm') ask = `${skillNamed('swarm').prompt}\n\nTask:\n${cmd.text}${cmd.only ? `\n\nUse only these agents: ${cmd.only.map(a => slug(NAME[a])).join(', ')}` : ''}`;
     if (cmd?.cmd === 'review') {
-      const all = flat(w).slice(0, before), answer = all.findLast(m => m.r === 'ai' && m.t), by = AIS.filter(a => a !== answer.ai && ready(a) && (!cmd.only || cmd.only.includes(a))).sort((a, b) => settings.order.indexOf(a) - settings.order.indexOf(b)).slice(0, 2);
+      const all = flat(w).slice(0, before), answer = all.findLast(m => m.r === 'ai' && m.t), papers = pages.newest(all.slice(all.findLastIndex(m => m.r === 'you' && !command(m.t)))), by = AIS.filter(a => a !== answer.ai && ready(a) && (!cmd.only || cmd.only.includes(a))).sort((a, b) => settings.order.indexOf(a) - settings.order.indexOf(b)).slice(0, 2);
       if (!by.length) throw new Error('Connect a second AI to use /review.');
       const q = all.slice(0, all.indexOf(answer)).findLast(m => m.r === 'you' && !command(m.t)), cwd = folderFor(w), own = w.files.map(f => f.path).filter(p => within(cwd, p) && fs.existsSync(p)).map(p => path.relative(cwd, p)), p = skillNamed('review').prompt;
       const c = spaceOf(w)?.check && !helper.stopped && (spaceOf(w).auto || (await approve(w, ai, { kind: 'tool', name: 'Run the check', detail: spaceOf(w).check, full: spaceOf(w).check }, `${ai}|check|${cwd}|${spaceOf(w).check}`)).ok) && await runCheck(w, seg, spaceOf(w).check, helper);
-      const it = `${cmd.text ? `Look closely at: ${cmd.text}\n\n` : ''}Request:\n${q?.t || w.t}\n\nAnswer:\n${answer.t}${own.length ? `\n\nFiles that belong to it: ${own.join(', ')}` : ''}${c ? `\n\nThe check "${c.t}" ${c.ok ? 'passed' : 'failed'}:\n${shorten(c.out, 3000)}` : ''}`;
+      const it = `${cmd.text ? `Look closely at: ${cmd.text}\n\n` : ''}Request:\n${q?.t || w.t}\n\nAnswer:\n${answer.t}${papers.map(m => `\n\nPage "${m.title}", part of the answer:\n${m.t}`).join('')}${own.length ? `\n\nFiles that belong to it: ${own.join(', ')}` : ''}${c ? `\n\nThe check "${c.t}" ${c.ok ? 'passed' : 'failed'}:\n${shorten(c.out, 3000)}` : ''}`;
       const got = await Promise.allSettled(by.map(a => consult(w, seg, a, `${skillPart(p, 'Reviewer')}\n\n${it}`, 'you', { part: 'Review' })));
       if (helper.stopped) return; const good = got.map((g, i) => g.status === 'fulfilled' && `Review by ${NAME[by[i]]}:\n${g.value}`).filter(Boolean); if (!good.length) throw new Error('No AI could finish the review.');
       ask = `${skillPart(p, 'Lead')}\n\n${it}\n\n${good.join('\n\n')}`;
@@ -613,7 +623,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
     },
     wipe() { for (const id of heads.keys()) gone.add(id); for (const id of running.keys()) this.stop(id); store.together(() => { for (const id of heads.keys()) store.drop(id); }); heads.clear(); full.clear(); emit('works', []); for (const a of ['claude', 'chatgpt', 'gemini']) sayChats(a); },
     async backup(to) { const tmp = to + '.part'; fs.rmSync(tmp, { force: true }); try { await store.backup(tmp); fs.renameSync(tmp, to); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; } }, // an older backup is only replaced by a complete new one
-    folder: id => isChat(id) ? sync.lists[cut(id).ai]?.find(c => c.id === cut(id).id)?.cwd : folderFor(get(id)), file: (id, p) => heads.get(id)?.files.find(f => f.path === p)?.path,
+    folder: id => isChat(id) ? sync.lists[cut(id).ai]?.find(c => c.id === cut(id).id)?.cwd : folderFor(get(id)), files: id => heads.get(id)?.files.map(f => f.path) || [], file: (id, p) => heads.get(id)?.files.find(f => f.path === p)?.path,
     // Where a search word stands in a conversation, so that the list can show it and open it there.
     spots(q, ids) {
       const ws = String(q).toLowerCase().split(/\s+/).filter(x => /[\p{L}\p{N}]/u.test(x)), out = {}; if (!ws.length) return out;
@@ -629,6 +639,10 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
       if (id) { if (!isChat(id)) return [get(id)]; const { ai, id: own } = cut(id), c = sync.lists[ai]?.find(x => x.id === own), m = await sync.read(ai, own); return [{ t: c?.title || 'Chat', created: m[0]?.at || c?.at || Date.now(), segs: [{ ai, m }] }]; }
       return [...heads.values()].filter(h => h.sp === sp).sort((a, b) => a.created - b.created).map(h => get(h.id));
     },
+    // Pages: one version, a change by hand, and what a version changed.
+    page(id, pid, n) { const L = pages.versions(flat(get(id)), pid), m = L[(n || L.length) - 1]; if (!m) throw new Error('That page is gone.'); return m; },
+    pageEdit(id, pid, x) { if (running.has(id)) throw new Error('Wait until the answer is finished, then save again.'); const w = get(id), { m } = pages.change(flat(w), { id: pid, text: String(x.t), title: String(x.title || '') }, 'you'); if (!m) return null; w.segs.at(-1).m.push(m); save(w); return m; },
+    pageDiff(id, pid, n) { const L = pages.versions(flat(get(id)), pid); return L[n - 2] ? diff(L[n - 2].t, L[n - 1].t).lines : []; },
     // What one answer did to the files, and taking it back.
     changed(id, key) { if (!key?.startsWith('undo:' + id + ':')) return []; return (store.get(key) || []).map(c => ({ f: c.f, how: c.how, known: c.known, lines: c.known ? diff(c.old || '', c.now || '').lines.slice(0, 1500) : [] })); },
     undo(id, key) {

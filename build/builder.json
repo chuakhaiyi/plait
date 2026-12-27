@@ -1,7 +1,7 @@
 {
   "appId": "app.plait.desktop", "productName": "Plait",
   "directories": { "output": "dist", "buildResources": "build" },
-  "files": ["src/**", "ui/**", "skills/**", "package.json", "LICENSE", "!node_modules/@types/**", "!node_modules/marked/{man,bin,README.md}", "!node_modules/dompurify/{src/**,README.md}", "!node_modules/temml/{src,contrib}/**", "!node_modules/temml/dist/{*.css,*.woff2,temml.js}", "!**/*.{map,mjs,mts,ts}"],
+  "files": ["src/**", "ui/**", "skills/**", "package.json", "LICENSE", "!node_modules/@types/**", "!node_modules/marked/{man,bin,README.md}", "!node_modules/dompurify/{src/**,README.md}", "!node_modules/temml/{src,contrib}/**", "!node_modules/temml/dist/{*.css,*.woff2,temml.js}", "!node_modules/{marked,dompurify,temml}/**/*.mjs", "!node_modules/pdfjs-dist/{legacy,web,types,image_decoders,standard_fonts,iccs}/**", "!node_modules/pdfjs-dist/{webpack.mjs,README.md,CODE_OF_CONDUCT.md}", "!node_modules/pdfjs-dist/build/{pdf,pdf.worker,pdf.sandbox,pdf.sandbox.min,pdf.renderer,pdf.renderer.min}.mjs", "!node_modules/pdfjs-dist/wasm/{*.js,quickjs*}", "!node_modules/@napi-rs/**", "!**/*.{map,mts,ts}"],
   "asar": true, "electronLanguages": ["en-US"],
   "win": { "target": ["dir"], "icon": "build/icon.ico" },
   "electronFuses": { "runAsNode": false, "enableNodeOptionsEnvironmentVariable": false, "enableNodeCliInspectArguments": false, "enableEmbeddedAsarIntegrityValidation": true, "onlyLoadAppFromAsar": true },

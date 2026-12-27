@@ -135,7 +135,7 @@ function groups(L) {
 /* ---------- one piece of work ---------- */
 const usageLine = m => m.tokens ? `<span title="Tokens. In includes the AI's own instructions and plugins. Cached text was already read earlier and costs less.">${k(m.tokens.in - m.tokens.cached)} in, ${k(m.tokens.out)} out${m.tokens.cached ? `, ${k(m.tokens.cached)} cached` : ''}${m.model ? ` · ${esc(m.model)}` : ''}</span>` : '';
 function message(m, ai, id) {
-  if (m.r === 'files') return filesCard(m);
+  if (m.r === 'files') return filesCard(m) + view.files(m);
   if (m.r === 'note') return `<p class="did soft">${ic('back')} ${esc(m.t.split('.')[0])}.</p>`;
   if (m.r === 'check') return `<details class="did chk"><summary class="soft">${ic(m.ok ? 'ok' : 'shut')}${m.ok ? 'Check passed' : 'Check failed'}: ${esc(clip(m.t, 60))}${ic('chev', 'chev')}</summary><pre class="diff out">${esc(m.out || 'It printed nothing.')}</pre></details>`;
   if (m.r === 'you') { const long = m.t.length > 1400 || m.t.split('\n').length > 16; return `<div class="msg you ${long ? 'long' : ''}" id="${id}">${esc(m.t)}${m.files?.length ? `<small>${ic('file')}${m.files.map(esc).join(', ')}</small>` : ''}</div>${long ? '<button class="b more" data-a="unfold">Show all</button>' : ''}`; }
@@ -147,7 +147,7 @@ const seen = new WeakMap(); // drawn text of a finished message, kept while the 
 function body(s, si, skip = 0) {
   const h = [];
   for (let i = Math.max(0, skip); i < s.m.length; i++) {
-    if (s.m[i].r !== 'tool') { const m = s.m[i], id = `m-${si}-${i}`; let x = seen.get(m); if (!x) { x = message(m, s.ai, id); if (!m.live) seen.set(m, x); } h.push(x); continue; }
+    if (s.m[i].r !== 'tool') { const m = s.m[i], id = `m-${si}-${i}`; let x = m.r === 'page' ? view.card(m, id) : seen.get(m); if (x === undefined) { x = message(m, s.ai, id); if (!m.live) seen.set(m, x); } h.push(x); continue; }
     const t = []; while (s.m[i]?.r === 'tool') t.push(s.m[i++]); i--;
     h.push(`<details class="did"><summary class="soft">${ic('plug')}${t.length > 1 ? `${t.length} steps, last: ` : ''}${esc(t.at(-1).name)} ${esc(clip(short(t.at(-1).t), 60))}${ic('chev', 'chev')}</summary>${t.map(x => `<p><b>${esc(x.name)}</b> ${esc(short(x.t))}</p>`).join('')}</details>`);
   }
@@ -214,7 +214,7 @@ function draw(enter) {
   const box = $('ask'); if (box && (was !== page() || !box.value)) box.value = draft().t; draw.page = page();
   if (enter) { unfind(); $('slash').classList.remove('open'); m.firstElementChild.classList.add('in'); m.scrollTop = R.v === 'work' ? 1e7 : 0; if (R.v === 'work') { requestAnimationFrame(() => { m.scrollTop = 1e7; }); $('ask')?.focus({ preventScroll: true }); } }
   else { m.scrollTop = low && R.v === 'work' ? 1e7 : y; if (box && had && was === page()) { box.focus({ preventScroll: true }); box.setSelectionRange(at, at); } if (oldBrief && $('brief')) $('brief').value = oldBrief; }
-  if (seats) settle(seats); fresh = false; paint(); if (enter && jump) requestAnimationFrame(() => requestAnimationFrame(land));
+  if (seats) settle(seats); fresh = false; paint(); view.draw(); if (enter && jump) requestAnimationFrame(() => requestAnimationFrame(land));
 }
 const connectText = a => { const s = info(a).state; if (!BUILT.includes(a) && s !== 'error') return s === 'signin' ? 'Needs a key. Open Settings, choose this AI and press Edit.' : ''; return s === 'missing' ? `${({ claude: 'Claude Code', chatgpt: 'Codex', gemini: 'Antigravity CLI' })[a]} is not installed on this computer. Plait uses it to reach ${AI[a]}.` : s === 'signin' ? (a === 'chatgpt' ? 'Sign in with your ChatGPT account in your browser. Plait never sees your password.' : `Open a terminal, run "${a === 'claude' ? 'claude' : 'agy login'}" and sign in. Then check again here.`) : s === 'error' ? esc(clip(info(a).error || 'Something went wrong.', 260)) : ''; };
 
@@ -335,7 +335,7 @@ const act = {
       toast('Finish signing in in your browser.'); try { await plait.login(); toast('ChatGPT is connected.'); } catch (e) { oops(e); }
     });
   },
-  who(v, el) { el.setAttribute('aria-pressed', $('stage').classList.toggle('who')); }, stmt() { const w = work(); change(w.id, { statement: statement(w) }); }, file(v) { plait.showFile(R.id, work().files[v].path); },
+  who(v, el) { view.close(); el.setAttribute('aria-pressed', $('stage').classList.toggle('who')); }, stmt() { const w = work(); change(w.id, { statement: statement(w) }); }, file(v) { view.file(R.id, work().files[v].path); },
   copy() { copy($('stm').value); }, copyMsg(v) { const [, s, i] = v.split('-'); rich($(v), work().segs[s].m[i].t); },
   yes: v => plait.answer(v, { ok: true }), always: v => plait.answer(v, { ok: true, always: true }), no: v => plait.answer(v, { ok: false }),
   later() { plait.edit(R.id, { resume: !work().resume }); if (!work().resume) toast('It continues when the limit resets, as long as Plait is open.'); },
@@ -369,7 +369,7 @@ document.addEventListener('change', e => { if (e.target.id === 'stm') plait.edit
 document.addEventListener('contextmenu', e => { const r = e.target.closest('.row'), s = e.target.closest('#spaces li'); if (r) { e.preventDefault(); const b = r.getBoundingClientRect(); if ($('find').open) $('find').close(); rowMenu(r.dataset.v, e.clientX || b.left + 20, e.clientY || b.bottom); } else if (s) { e.preventDefault(); act.editsp(s.dataset.id); } });
 document.addEventListener('keydown', e => {
   const menu = $('slash').classList.contains('open');
-  if (e.key === 'Escape') { if (menu) $('slash').classList.remove('open'); else if ($('pop').classList.contains('open')) shut(true); else if (!unfind() && !document.querySelector('dialog[open]') && R.v === 'work' && S.busy.includes(R.id)) plait.stop(R.id); }
+  if (e.key === 'Escape') { if (menu) $('slash').classList.remove('open'); else if ($('pop').classList.contains('open')) shut(true); else if (!unfind() && !document.querySelector('dialog[open]') && !view.close() && R.v === 'work' && S.busy.includes(R.id)) plait.stop(R.id); }
   if (e.target.id === 'fq' && e.key === 'Enter') { e.preventDefault(); moreAct[e.shiftKey ? 'fprev' : 'fnext'](); }
   if (e.altKey && !e.ctrlKey && ['y', 'n'].includes(e.key.toLowerCase())) { const b = document.querySelector(`.talk .hand [data-a=${e.key.toLowerCase() === 'y' ? 'yes' : 'no'}]`); if (b) { e.preventDefault(); b.click(); } }
   if (e.target.id === 'ask' && !e.isComposing) {
@@ -416,6 +416,7 @@ plait.on((type, d) => {
   if (type === 'go') return act.work(d);
   if (type === 'gone') { works.delete(d); stale(); return; }
   if (type === 'info') { S.info[d.ai] = d.info; nav(); if (R.v === 'settings') part('ais'); else if (R.v === 'tools' && document.activeElement?.id !== 'tf') draw(); else paint(); return; }
+  if (type === 'view') return view.on(d);
   if (type === 'quiet') { (S.quiet ||= {})[d.id] = d.at; return; }
   if (type === 'servers') { S.servers = d; if (R.v === 'tools') draw(); return; }
   if (type === 'asks' || type === 'busy') { S[type] = d; if (fixed()) nav(); else draw(); return; }

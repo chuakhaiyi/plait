@@ -2,12 +2,13 @@
 const setup = require('./setup'), where = require('./where'), { createUpdater } = require('./update');
 const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, clipboard, safeStorage, Notification, net } = require('electron');
 const path = require('node:path'), fs = require('node:fs'), os = require('node:os');
-const { createStore } = require('./store'), { createHub } = require('./hub'), { createEngine, DEFAULTS } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom'), browser = require('./browser'), plugins = require('./plugins'), restore = require('./restore'), skills = require('./skills'), { createPastes } = require('./pastes'), { setTray } = require('./tray');
+const { createStore } = require('./store'), { createHub } = require('./hub'), { createEngine, DEFAULTS } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom'), browser = require('./browser'), plugins = require('./plugins'), restore = require('./restore'), skills = require('./skills'), { createPastes } = require('./pastes'), viewer = require('./viewer'), { setTray } = require('./tray');
 
 if (process.env.PLAIT_DATA) app.setPath('userData', process.env.PLAIT_DATA);
 app.setAppUserModelId(app.isPackaged ? 'app.plait.desktop' : 'app.plait.dev'); // Windows lists one shortcut per ID, so a test run must not take the installed app's place in search
 if (setup.active) return;
 if (!app.requestSingleInstanceLock()) return app.quit();
+viewer.scheme();
 // Drawing without the graphics card saves about 50 MB. The choice is a file, because it is needed before the settings can be read.
 const GPU = path.join(app.getPath('userData'), 'use-gpu'); if (!fs.existsSync(GPU)) app.disableHardwareAcceleration();
 
@@ -21,7 +22,8 @@ const tell = (type, data) => { if (win && !win.isDestroyed()) win.webContents.se
 function createWindow() {
   win = new BrowserWindow({ width: 1280, height: 840, minWidth: 560, minHeight: 480, show: false, title: 'Plait', titleBarStyle: 'hidden',
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#10151a' : '#e2e8ec', icon: path.join(__dirname, '../ui/icon.png'),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true } });
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true, webviewTag: true } });
+  viewer.guard(win.webContents, { web, tell });
   win.webContents.setWindowOpenHandler(({ url }) => { web(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { e.preventDefault(); web(url); });
   win.webContents.session.setPermissionRequestHandler((_, p, done) => done(p === 'clipboard-sanitized-write'));
@@ -49,7 +51,7 @@ app.whenReady().then(() => {
   fs.mkdirSync(dir, { recursive: true });
   let store; try {
     restore.swapIn(dir); store = createStore(path.join(dir, 'plait.db'));
-    engine = createEngine({ store, ais, custom, createHub, createSync, keys: createKeys(path.join(home, 'keys.json'), safeStorage), data: dir, root, web: { page: browser.page, isLocal: browser.isLocal, see: () => browser.see(win) },
+    engine = createEngine({ store, ais, custom, createHub, createSync, keys: createKeys(path.join(home, 'keys.json'), safeStorage), data: dir, root, web: { page: browser.page, isLocal: browser.isLocal, see: () => browser.see(win), pdf: viewer.toPdf },
       emit: (type, d) => {
         if (type !== 'done') return tell(type, d);
         if (!settings().notify || !win || win.isFocused()) return;
@@ -84,7 +86,7 @@ app.whenReady().then(() => {
   on('state', () => ({ ...engine.state(), update: updater.now }));
   on('checkUpdate', () => updater.check());
   on('installUpdate', () => { if (updater.install()) app.quit(); });
-  for (const f of ['open', 'send', 'stop', 'answer', 'edit', 'remove', 'restore', 'preview', 'refresh', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget']) on(f, (...a) => engine[f](...a));
+  for (const f of ['open', 'send', 'stop', 'answer', 'edit', 'remove', 'restore', 'preview', 'refresh', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff']) on(f, (...a) => engine[f](...a));
   on('find', q => engine.find(String(q)));
   on('settings', s => { engine.settings(s); look(settings()); engine.startSync(); });
   on('login', async () => { await ais.codexLogin(web); await engine.refresh('chatgpt'); });
@@ -101,6 +103,9 @@ app.whenReady().then(() => {
   on('pickFolder', async () => (await dialog.showOpenDialog(win, { title: 'Choose a folder you trust. AIs can read it, and may run setup files inside it.', properties: ['openDirectory', 'createDirectory'] })).filePaths[0]);
   on('openFolder', id => { const f = engine.folder(id); if (f && fs.statSync(f).isDirectory()) shell.openPath(f); });
   on('showFile', (id, file) => { const f = engine.file(id, file); if (f) shell.showItemInFolder(f); });
+  const views = viewer.create({ folder: engine.folder, files: engine.files, page: engine.page, tell, dialog });
+  on('viewOpen', (id, f) => views.open(id, f)); on('viewRest', () => views.rest()); on('viewShow', (id, f) => shell.showItemInFolder(views.where(id, f)));
+  on('viewSave', async (id, what, as) => { const f = await views.save(win, id, what, as); if (f) saved = f; return f && path.basename(f); });
   on('dataFolder', () => shell.showItemInFolder(path.join(dir, 'plait.db')));
   const size = () => +(['', '-wal'].reduce((n, x) => { try { return n + fs.statSync(path.join(dir, 'plait.db' + x)).size; } catch { return n; } }, 0) / 1e6).toFixed(1);
   on('facts', () => ({ root: settings().root || root, mb: size(), version: app.getVersion() }));
@@ -118,11 +123,7 @@ app.whenReady().then(() => {
     const name = (what.sp ? settings().spaces.find(s => s.id === what.sp)?.name || 'Space' : works[0].t).replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/\.+$/, '').slice(0, 80) || 'Conversation';
     const { filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), `${name}.${how}`), filters: [{ name: TYPES[how], extensions: [how] }] }); if (!filePath) return false;
     const x = require('./export'); let data = how === 'md' ? x.markdown(works) : how === 'docx' ? x.docx(works) : null;
-    if (how === 'pdf') {
-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-pdf-')), page = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'export' } });
-      page.webContents.on('will-navigate', e => e.preventDefault()); page.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-      try { const f = path.join(tmp, 'page.html'); fs.writeFileSync(f, x.html(works)); await page.loadFile(f); data = await page.webContents.printToPDF({ pageSize: 'A4', printBackground: true, margins: { top: .7, bottom: .7, left: .75, right: .75 } }); } finally { page.destroy(); fs.rmSync(tmp, { recursive: true, force: true }); }
-    }
+    if (how === 'pdf') data = await viewer.toPdf(x.html(works));
     fs.writeFileSync(filePath, data); saved = filePath; return path.basename(filePath);
   });
   on('showSaved', () => { if (saved) shell.showItemInFolder(saved); });
