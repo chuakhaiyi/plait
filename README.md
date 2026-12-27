@@ -1,110 +1,107 @@
-# Plait
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/source-dark.webp">
+  <img src="docs/img/source-light.webp" alt="Plait. One desktop app for your own AIs. Three strands join into one cord behind a window where Claude asks before it edits a file.">
+</picture>
 
-One Windows app for your own AIs: Claude, ChatGPT, Gemini, local models and any service that uses the OpenAI chat format. It keeps your work in spaces, shows which AI did what, and lets another AI carry on when one runs out. Design notes and sources are in [PROPOSAL.md](PROPOSAL.md).
+<p>
+  <a href="https://github.com/chuakhaiyi/plait-site/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/chuakhaiyi/plait-site?style=flat-square&label=release&labelColor=1c2530&color=b5326f"></a>
+  <a href="LICENSE"><img alt="licence: MIT" src="https://img.shields.io/badge/licence-MIT-b07a1e?style=flat-square&labelColor=1c2530"></a>
+  <a href="https://github.com/chuakhaiyi/plait-site#readme"><img alt="platform: Windows" src="https://img.shields.io/badge/platform-Windows-1b8a84?style=flat-square&labelColor=1c2530"></a>
+</p>
 
-Plait is free and open source under the [MIT licence](LICENSE). It is an independent project and is not made or endorsed by Anthropic, OpenAI or Google.
+Plait is a Windows app that runs your own Claude, ChatGPT and Gemini accounts side by side, along with local models and any service that uses the OpenAI chat format. It keeps the work in spaces, shows which AI did what, and passes the work on when one AI reaches its limit.
 
-## Install
+This repository is the source code. **To use Plait, [download it here](https://github.com/chuakhaiyi/plait-site#readme)**, or see [the website](https://plait.convistudio.workers.dev).
 
-Download it from [the website](https://plait.convistudio.workers.dev/download) or [the releases page](https://github.com/chuakhaiyi/plait-site/releases/latest) and open it. It installs for your Windows account only and needs no administrator rights.
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Around the code](#around-the-code) · [User guide](docs/GUIDE.md) · [Contributing](CONTRIBUTING.md)
 
-The file is not signed, so Windows SmartScreen may warn about it. Smart App Control, if it is on, blocks it.
+## What it does
 
-Claude, ChatGPT and Gemini each need their own program, signed in by you: Claude Code (`claude`), Codex (`codex`) and Antigravity CLI (`agy`). An AI that is missing or signed out is marked in the sidebar. You can add others in Settings, under Your AIs.
+### Several AIs, one piece of work
 
-## Updates
+Any AI can carry on where another stopped. It gets what you asked for from the start, the last failures and the newest messages. With `/swarm`, one AI splits a big task and leads the others. You approve the team first, and each agent can write only the files it was given.
 
-Plait looks for a new release when it opens and once a day, and installs it when you quit. You can turn this off or check yourself in Settings, under About. Updates come from the public repository `chuakhaiyi/plait-site`, so no GitHub account is needed. Plait checks each download against the fingerprint GitHub gives for it.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/team-dark.webp">
+  <img src="docs/img/team-light.webp" alt="Claude proposes three agents, Gemini, ChatGPT and Claude, each with its own part, and waits for approval.">
+</picture>
 
-## Skills, plugins and servers
+### Nothing changes without your yes
 
-Type `/` in a message.
+The AIs ask before they change a file or run a command, and you see the exact lines first. After an answer you can undo the files that Plait saw the AI write.
 
-- `/swarm`: one AI splits a big task and leads the others. Each agent can write only the files it was given and cannot run commands. Simple parts go to a small model and hard parts to a strong one. It can also let several AIs make the same thing and merge the best parts, and it retries a part that failed. You approve the team first.
-- `/compare` and `/review`: other AIs answer the same question, or check the last answer.
-- `@name question`: asks one other AI on the side.
-- `/automation`: turns a sentence into work that repeats by itself.
-- `/council`, `/explain`, `/quiz`, and your own.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/code-dark.webp">
+  <img src="docs/img/code-light.webp" alt="Claude wants to edit lessons.js. The changed lines are shown above the buttons Allow once, Allow all file changes in this work, and Do not allow.">
+</picture>
 
-Plain words work too, at the start of a message. "Team up with Gemini and ChatGPT to…" starts a team of the AIs you name, and "ask ChatGPT about…" or "communicate with ChatGPT to…" goes to that AI. If you name one that is not connected, Plait says so.
+### Work that repeats by itself
 
-Open **Plugins and tools** to change what your AIs can use:
+An automation is a line you read from left to right: when it runs, which AI does what, and where the answer lands. Make one by hand, or ask for it in any chat.
 
-- **All AIs:** edit or write skills, add one from a folder or GitHub, and add MCP servers. Plait runs these servers itself, so they also work with AIs you connected.
-- **Claude, ChatGPT, Gemini:** add, remove and set up the plugins and servers of that AI's own program. These changes also apply outside Plait.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/autos-dark.webp">
+  <img src="docs/img/autos-light.webp" alt="The Automations page. Every weekday at 8, Gemini finds the news and Claude sums it up.">
+</picture>
 
-Every AI can open web pages. Seeing your screen is off until you turn it on in Settings, under Permissions, and then asks each time. Controlling the computer is not built in; you can add a server for it.
+### Tidy by hand
 
-## Automations
+Drag a chat onto a space to move it, including chats made in the AIs' own programs.
 
-An automation is work that Plait starts by itself. Each one is a line you read from left to right: when it runs, which AI does what, and where the answer lands. Press any part of the line to change it.
+<img src="docs/img/drag.gif" alt="A chat is picked up from one space and dropped on another in the sidebar.">
 
-- **Make one:** say it in the Automations tab, or in any chat, to any AI: "Every weekday at 8, let Gemini find the news and Claude sum it up." You see every step and confirm before it is saved. "Repeat this" in a conversation's menu turns its messages into steps.
-- **When:** on chosen days, every few hours, once, or only when you press Run.
-- **Steps:** up to six, each with its own AI. Each step sees the answers before it, and a step can start with a skill such as `/council`. From the second run on, it is also given the last answer, so that it can report what is new.
-- **If an AI is out:** the next in your order does its part. An AI on your own computer is never replaced, because you may have chosen it to keep things private.
-- **Permissions stay the same.** A step that needs your yes waits for it and notifies you. "Always allow" holds for later runs of that automation until you change its steps, and its menu can take it back.
-- **Plait must be running.** Closing the window keeps it by the clock, where automations carry on. You can turn this off in Settings, under About. A run missed while Plait was not running happens once when it starts.
+There is more in [the user guide](docs/GUIDE.md): skills, plugins and MCP servers, checks after changes, export, and what the AIs may do.
 
-An automation cannot make or change other automations. After restoring a backup, all of them are off.
+## How it works
 
-## Reading and keeping answers
+Plait does not sign in to Claude, ChatGPT or Gemini itself. It runs each vendor's own program, unmodified, which you have signed in to, so it never sees those passwords or login tokens. Conversations stay in a database on your computer.
 
-- Formulas in LaTeX are drawn, and every code block has a copy button. Copying an answer keeps its formatting in Word and similar programs.
-- Before an AI changes a file, you see the lines it changes. After each answer you see which files changed and can undo it. Undo only touches files that Plait saw the AI write. Files that may be yours or another conversation's are listed, but left alone.
-- `Ctrl+K` finds a word in any conversation and opens it at that place. `Ctrl+F` searches the open one.
-- Drag a conversation or a synced chat onto a space in the sidebar to move it there, or onto **New space**. `Esc` puts it back. The menu you get by right-clicking it does the same.
-- Conversations and whole spaces can be saved as Word, PDF or Markdown.
-- A space can hold instructions and files that every AI there gets, and passages you saved. Its menu writes one AI-use statement for all its work and lists the web pages named in it as BibTeX.
-- Other keys: `Ctrl+N` new, `Ctrl+,` settings, `Alt+Y` and `Alt+N` to answer a permission question, up arrow in an empty message box for your last message, `Esc` to stop an answer.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/map-dark.webp">
+  <img src="docs/img/map-light.webp" alt="The window talks to the engine. The engine runs Claude Code, Codex, Antigravity CLI and local models or services, saves to this computer, and has its own MCP server, which any AI can use to ask another.">
+</picture>
 
-## Long and unattended work
+Why it is built this way is in [the harness report](reports/AI%20agent%20harness%20design.md) and [the design notes](PROPOSAL.md).
 
-- **Send while it works:** a message you send during an answer waits and goes next. An empty message box stops the answer.
-- **Check after changes:** in a space, open "What every AI should know here" and enter a command such as `npm test`. The AIs can run it, after asking you, and see the real result. If you let it run without asking, Plait runs it after every change and gives a failure back to the AI once. The command runs code the AI has just written, with your rights, so allow this only for projects you trust.
-- **When a limit resets:** the "is out" card can continue the work by itself, as long as Plait is open.
-- **When something breaks:** a short fault is tried again in the same session. A cut answer is marked and can be continued, also after Plait was closed.
-- **Handing over:** the next AI gets what you asked for from the start, the last failures, the state of the check and the newest messages.
-- **Small models:** long conversations with an AI you added are shortened to fit the room its model has.
+## Quick start
 
-The reasons and the sources are in [AI agent harness design](reports/AI%20agent%20harness%20design.md).
+You need Windows and a current [Node.js](https://nodejs.org).
 
-## Where things are
+```sh
+git clone https://github.com/chuakhaiyi/plait.git
+cd plait
+npm install
+npm start
+```
 
-The setup asks for these folders. The usual ones are:
+To talk to an AI, install its program and sign in there: Claude Code (`claude`), Codex (`codex`) or Antigravity CLI (`agy`). You can also add a local model in Settings, under Your AIs.
 
-- Conversations and settings: `%APPDATA%/Plait/plait.db`
-- Keys for added AIs and servers: always `%APPDATA%/Plait/keys.json`, encrypted by Windows for your account and never part of a backup
-- Files the AIs work on: `Documents/Plait/<space name>`, or a folder you choose
+| Command | What it does |
+|---|---|
+| `npm start` | Runs the app from the source |
+| `npm test` | Runs the tests. They use no AI plan |
+| `npm run build` | Makes `dist/Plait-Setup-<version>.exe` |
 
-## What the AIs may do
+## Around the code
 
-They ask before they change a file or run a command. In Settings, under Permissions, you can allow file changes inside a space's folder. Files and folders whose name starts with a dot always ask, because they can hold settings that run programs. An AI that is asked by another one cannot change files, except the files you approve for it in a team.
+It is plain JavaScript on Electron, with three small libraries and no build step for the interface.
 
-Settings files inside a folder are not loaded, for the same reason. Your own Claude Code, Codex and Antigravity settings are.
+| Path | What is in it |
+|---|---|
+| [`src/engine.js`](src/engine.js) | Runs each piece of work: who is speaking, what is saved, what needs your yes |
+| [`src/ais.js`](src/ais.js), [`src/custom.js`](src/custom.js) | Claude, ChatGPT and Gemini through their own programs, and every AI that speaks the OpenAI chat format |
+| [`src/hub.js`](src/hub.js) | Plait's own MCP server, which lets one AI reach the others |
+| [`src/setup.js`](src/setup.js), [`src/update.js`](src/update.js) | The installer and the updates |
+| [`ui/`](ui) | The interface: its own icons, controls, calendar and scroll bars |
+| [`skills/`](skills) | The skills that come with Plait, such as `/swarm` and `/council` |
+| [`test/`](test) | Tests for undo, handoff, retries, checks, teams, sync and more |
+| [`site/`](site) | The website |
 
-## Website
+More to read: [the design rules](DESIGN.md) and [website and releases](docs/RELEASING.md).
 
-`site/` is Plait's website: `index.html` is the front page and `design.html` shows the design system. It is plain HTML, CSS and JavaScript with nothing to build, so you can open `site/index.html` in a browser or put the folder on any web host. It is not part of the installed app.
+## Contributing
 
-It is online at https://plait.convistudio.workers.dev. To publish your changes, run `npx wrangler deploy` in this folder, signed in to the Cloudflare account that owns it. The settings are in `wrangler.jsonc`.
-
-The public repository `chuakhaiyi/plait-site` holds the installers and a copy of `site/`.
-
-The download buttons lead to `site/download.html`, which starts the download and explains the Windows warning. With each release, change `VERSION` and `HASH` at the top of `site/common.js`; `npm test` fails if they do not match `package.json` and the built installer. The installer itself goes in the releases of `chuakhaiyi/plait-site`.
-
-The site copies its icons and colours from the app. `npm test` fails when the two stop matching. The screenshots in `site/img/` show made-up work. The design rules are in [DESIGN.md](DESIGN.md).
-
-## Develop
-
-- `npm install`, then `npm start`
-- `npm test` runs the logic tests. They use no AI plan. `test/harness.test.js` covers undo, handoff, retries, checks and teams.
-- `npm run build` makes `dist/Plait-Setup-<version>.exe`.
-- To release: raise the version in `package.json` and run `npm run build`. Then set `VERSION` and `HASH` in `site/common.js`, run `gh release create v<version> dist/Plait-Setup-<version>.exe -R chuakhaiyi/plait-site`, and publish the website.
-
-## Contribute
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as [SECURITY.md](SECURITY.md) explains.
+Bug reports, ideas and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems privately, as [SECURITY.md](SECURITY.md) explains.
 
 ## Credits
 
@@ -118,4 +115,4 @@ The studies behind the harness are listed in [the report](<reports/AI agent harn
 
 ## Licence
 
-[MIT](LICENSE). Plait also includes [Electron](https://github.com/electron/electron), [marked](https://github.com/markedjs/marked), [DOMPurify](https://github.com/cure53/DOMPurify) and [Temml](https://github.com/ronkok/Temml), each under its own licence. The AI programs that Plait runs are not included and have their own terms.
+[MIT](LICENSE). Plait also includes [Electron](https://github.com/electron/electron), [marked](https://github.com/markedjs/marked), [DOMPurify](https://github.com/cure53/DOMPurify) and [Temml](https://github.com/ronkok/Temml), each under its own licence. The AI programs that Plait runs are not included and have their own terms. Plait is an independent project and is not made or endorsed by Anthropic, OpenAI or Google.
