@@ -1,5 +1,5 @@
 /* Shared by both pages: icons, download address, theme. */
-const GET = 'https://github.com/chuakhaiyi/plait/releases/latest'; // the only place to change the download address
+const GET = 'https://github.com/chuakhaiyi/plait-site/releases/latest'; // the only place to change the download address
 const $ = i => document.getElementById(i), root = document.documentElement, nm = a => `<span class="ai ${a}">${ic(a)}${AI[a]}</span>`;
 const store = (() => { try { return JSON.parse(localStorage.plait || '{}'); } catch { return {}; } })(), keep = () => { try { localStorage.plait = JSON.stringify(store); } catch { /* private window */ } };
 function icons(el = document) { el.querySelectorAll('[data-i]').forEach(e => { if (!e.firstChild) e.innerHTML = ic(e.dataset.i); }); }

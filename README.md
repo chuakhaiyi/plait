@@ -70,7 +70,9 @@ Settings files inside a folder are not loaded, for the same reason. Your own Cla
 
 `site/` is Plait's website: `index.html` is the front page and `design.html` shows the design system. It is plain HTML, CSS and JavaScript with nothing to build, so you can open `site/index.html` in a browser or put the folder on any web host. It is not part of the installed app.
 
-The download buttons use one address, `GET` at the top of `site/common.js`. It points to this repository's releases, which only people with access can open while the repository is private. The version and file size on the front page are written by hand in `site/index.html`, so change them with each release.
+It is online at https://chuakhaiyi.github.io/plait-site/, from the public repository `chuakhaiyi/plait-site`. That repository holds a copy of `site/`, so copy your changes there to publish them.
+
+The download buttons use one address, `GET` at the top of `site/common.js`. It points to the releases of the public repository. This repository, with the app's code, stays private. The version and file size on the front page are written by hand in `site/index.html`, so change them with each release.
 
 The site copies its icons and colours from the app. `npm test` fails when the two stop matching. The screenshots in `site/img/` show made-up work. The design rules are in [DESIGN.md](DESIGN.md).
 
