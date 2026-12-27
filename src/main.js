@@ -12,6 +12,8 @@ if (!app.requestSingleInstanceLock()) return app.quit();
 const GPU = path.join(app.getPath('userData'), 'use-gpu'); if (!fs.existsSync(GPU)) app.disableHardwareAcceleration();
 
 let win, engine, updater, quitting = false; const HIDDEN = '--hidden'; // Windows starts Plait with this, so that it waits by the clock
+// Electron points the Start menu shortcut at whichever copy shows a notification, so a test run stays silent.
+const notify = (o, click) => { if (process.env.PLAIT_DATA) return; const n = new Notification({ silent: true, icon: path.join(__dirname, '../ui/icon.png'), ...o }); n.on('click', click); n.show(); };
 const show = () => { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); };
 const web = url => { if (/^(https?|mailto):/i.test(url)) shell.openExternal(url); };
 const tell = (type, data) => { if (win && !win.isDestroyed()) win.webContents.send('event', type, data); };
@@ -28,7 +30,7 @@ function createWindow() {
   win.once('ready-to-show', () => { if (!(process.argv.includes(HIDDEN) && engine.state().settings.tray)) win.show(); });
   win.on('close', e => {
     const s = engine.state().settings; if (quitting || !s.tray) return; e.preventDefault(); win.hide();
-    if (!s.trayed) { engine.settings({ trayed: true }); tell('settings', engine.state().settings); const n = new Notification({ title: 'Plait is still running', body: 'Answers and automations carry on. Find Plait by the clock to open or quit it.', silent: true, icon: path.join(__dirname, '../ui/icon.png') }); n.on('click', show); n.show(); }
+    if (!s.trayed) { engine.settings({ trayed: true }); tell('settings', engine.state().settings); notify({ title: 'Plait is still running', body: 'Answers and automations carry on. Find Plait by the clock to open or quit it.' }, show); }
   });
   win.loadFile(path.join(__dirname, '../ui/index.html'));
 }
@@ -51,7 +53,7 @@ app.whenReady().then(() => {
       emit: (type, d) => {
         if (type !== 'done') return tell(type, d);
         if (!settings().notify || !win || win.isFocused()) return;
-        const n = new Notification({ title: d.ok ? 'Answer ready' : 'Plait needs you', body: d.t, silent: true, icon: path.join(__dirname, '../ui/icon.png') }); n.on('click', () => { show(); tell('go', d.id); }); n.show();
+        notify({ title: d.ok ? 'Answer ready' : 'Plait needs you', body: d.t }, () => { show(); tell('go', d.id); });
       } });
   } catch (e) { try { store?.close(); } catch { /* already closed */ } return setup.problem('Plait could not open its data', `Your data is in ${dir}. Nothing was changed. The reason given: ${e.message}`, dir, restore.earlier(dir) && (() => { restore.goBack(dir); app.relaunch(); app.exit(0); })); }
   const settings = () => engine.state().settings;
