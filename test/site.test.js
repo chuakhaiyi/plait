@@ -11,5 +11,10 @@ test('the website uses the colours, depth and motion of the app', () => {
   for (const n of names) { const of = css => [...css.matchAll(new RegExp(`--${n}:([^;]+);`, 'g'))].map(m => m[1]).slice(0, 2); assert.deepEqual(of(site), of(app), n); }
 });
 test('every file the website names is there', () => {
-  for (const p of ['index.html', 'design.html']) for (const [, f] of read('site/' + p).matchAll(/(?:src|href)="([^"#:]+)"/g)) assert.ok(fs.existsSync(path.join(__dirname, '../site', f)), f);
+  for (const p of ['index.html', 'design.html', 'download.html']) for (const [, f] of read('site/' + p).matchAll(/(?:src|href)="([^"#:]+)(?:#[^"]*)?"/g)) assert.ok(fs.existsSync(path.join(__dirname, '../site', f)), f);
+});
+test('the website offers this version, with the fingerprint of the built installer', t => {
+  const js = read('site/common.js'), { version } = require('../package.json'); assert.equal(js.match(/VERSION = '([^']+)'/)[1], version);
+  const exe = path.join(__dirname, `../dist/Plait-Setup-${version}.exe`); if (!fs.existsSync(exe)) return t.skip('no installer built');
+  assert.equal(js.match(/HASH = '([^']+)'/)[1], require('node:crypto').createHash('sha256').update(fs.readFileSync(exe)).digest('hex'));
 });

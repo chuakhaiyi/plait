@@ -74,7 +74,7 @@ It is online at https://plait.convistudio.workers.dev. To publish your changes, 
 
 The public repository `chuakhaiyi/plait-site` holds the installers and a copy of `site/`.
 
-The download buttons use one address, `GET` at the top of `site/common.js`. It points to the releases of the public repository. This repository, with the app's code, stays private. The version and file size on the front page are written by hand in `site/index.html`, so change them with each release.
+The download buttons lead to `site/download.html`, which starts the download and explains the Windows warning. With each release, change `VERSION` and `HASH` at the top of `site/common.js`; `npm test` fails if they do not match `package.json` and the built installer. The installer itself goes in the releases of `chuakhaiyi/plait-site`. This repository, with the app's code, stays private.
 
 The site copies its icons and colours from the app. `npm test` fails when the two stop matching. The screenshots in `site/img/` show made-up work. The design rules are in [DESIGN.md](DESIGN.md).
 
