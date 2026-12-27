@@ -66,6 +66,14 @@ They ask before they change a file or run a command. In Settings, under Permissi
 
 Settings files inside a folder are not loaded, for the same reason. Your own Claude Code, Codex and Antigravity settings are.
 
+## Website
+
+`site/` is Plait's website: `index.html` is the front page and `design.html` shows the design system. It is plain HTML, CSS and JavaScript with nothing to build, so you can open `site/index.html` in a browser or put the folder on any web host. It is not part of the installed app.
+
+The download buttons use one address, `GET` at the top of `site/common.js`. It points to this repository's releases, which only people with access can open while the repository is private. The version and file size on the front page are written by hand in `site/index.html`, so change them with each release.
+
+The site copies its icons and colours from the app. `npm test` fails when the two stop matching. The screenshots in `site/img/` show made-up work. The design rules are in [DESIGN.md](DESIGN.md).
+
 ## Develop
 
 - `npm install`, then `npm start`
