@@ -1,6 +1,6 @@
 // Plait's own MCP server. It is how one AI in a chat reaches the others and your saved work.
 // Local only, and each turn gets its own token that dies with the turn.
-const http = require('node:http'), crypto = require('node:crypto'), pages = require('./pages');
+const http = require('node:http'), crypto = require('node:crypto'), pages = require('./pages'), vault = require('./vault');
 
 // Built for each request from what is connected right now. ais: [{ id, about }]. x: what else is switched on.
 const obj = (properties, required = Object.keys(properties)) => ({ type: 'object', properties, required }), str = description => ({ type: 'string', ...(description && { description }) });
@@ -16,6 +16,7 @@ const tools = (ais, x = {}) => [
   ...(x.ask ? [{ name: 'ask_user', description: 'Ask the user a question with choices and wait for the answer. Use it only when you cannot decide without them. They can also type an answer of their own.',
     inputSchema: obj({ questions: { type: 'array', minItems: 1, maxItems: 4, items: obj({ question: str(), options: { type: 'array', minItems: 2, maxItems: 5, items: obj({ label: str('1 to 5 words'), note: str() }, ['label']) }, many: { type: 'boolean' } }, ['question', 'options']) } }) }] : []),
   pages.TOOL,
+  ...(x.mind ? vault.tools : []),
   { name: 'search_work', description: 'Search the user\'s earlier conversations saved in Plait, across all their AIs. Returns ids and titles.', inputSchema: obj({ query: str() }) },
   { name: 'read_work', description: 'Read one earlier conversation from Plait by the id that search_work returned, or a long report by the id given with it. It comes in parts.', inputSchema: obj({ id: str(), find: str('Start near this text'), start: { type: 'integer', description: 'Where to continue' } }, ['id']) },
   ...(x.check ? [{ name: 'run_check', description: `Run the user's own check for this folder (${x.check}) and get its result. Use it after you change files and before you say the work is done.`, inputSchema: obj({}) }] : []),

@@ -186,7 +186,7 @@ const view = (() => {
     file: (id, f) => open(id, { file: f }), page: (id, p, n) => open(id, { page: p, ...(n && { n }) }), close,
     // After every draw of the app: follows the work on screen, and shows what the AIs did to a page.
     draw() {
-      const id = R.v === 'work' && work()?.full ? R.id : '', s = sets.get(id);
+      const id = R.v === 'work' && work()?.full ? R.id : R.v === 'vault' ? 'space:' + R.id : '', s = sets.get(id);
       if (id !== on) { if (isOpen()) { clean(); hide(true); } on = id; if (s?.open) { reveal(); show(); } }
       if (!id) return; const L = all(), old = met.get(id), fresh = L.at(-1); met.set(id, new Set(L.map(m => m.id)));
       if (old && fresh && !old.has(fresh.id) && fresh.by !== 'you' && !covers() && !edit) return open(id, { page: fresh.id }, false); // a new page opens by itself, as long as it does not cover the chat

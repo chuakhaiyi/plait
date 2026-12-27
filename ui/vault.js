@@ -1,0 +1,37 @@
+/* global S, R, $, act, draw, esc, ic, space, works, plait, oops, toast, AI, drafts, view, vaultMap, vaultPeek, reduced, saveSettings, about */
+// The memory of a space in the app: its entry on the space's page, the full map, and what is told while AIs use it. The map itself is in vaultmap.js.
+const memory = (() => {
+  const maps = {}, lit = {}; let map = null, on = '';
+  const has = s => s && s.memory !== false;
+  // look: also check the folder and the chats for changes. What is found is told by the app afterwards.
+  async function load(id, look) {
+    const m = await plait.memory(id, look).catch(() => null); if (!m) return; maps[id] = m;
+    if (R.id !== id) return; if (R.v === 'vault') { if (map && on === id) map.update(m); else draw(); } else if (R.v === 'space') draw();
+  }
+  const say = (id, t) => { const d = drafts['s:' + id] ||= { t: '', f: [] }; d.t = `${t} ${d.t}`.trimEnd() + ' '; act.space(id); const a = $('ask'); a.focus(); a.setSelectionRange(a.value.length, a.value.length); };
+  const does = id => ({
+    open(n) { const r = n.ref || {}; if (r.url) plait.openLink(r.url); else if (r.work && works.has(r.work)) act.work(r.work); else if (r.path) view.file('space:' + id, r.path); else toast('There is nothing more to open here.'); },
+    ask(n) { const r = n.ref || {}; say(id, r.path ? `About ${r.path}${n.kind === 'symbol' || n.kind === 'part' ? ` (${n.label})` : ''}:` : `About "${n.label}":`); },
+    async forget(n) { try { const x = await plait.dropNote(id, n.ref.note); if (x) toast('Forgotten.', () => plait.addNote(id, x).catch(oops)); } catch (e) { oops(e); } },
+  });
+  return {
+    has, load, peek: s => has(s) && maps[s.id] ? vaultPeek(maps[s.id]) : '',
+    row: s => `<div class="autock"><span>Memory for this space<small class="soft">Every AI here can find things in its files and other chats, and is given short pieces that fit your message. Turned off, nothing is read or shared. Notes are kept.</small></span><button class="switch" role="switch" data-a="mind" aria-checked="${has(s)}" aria-label="Memory for this space"><i></i></button></div>`,
+    // Before each draw: leaving the page ends the map.
+    leave() { if (map && (R.v !== 'vault' || R.id !== on)) { map.stop(); map = null; on = ''; } },
+    page(m) {
+      const s = space(R.id); if (map && on === s.id && $('vmap')) return; on = s.id;
+      m.innerHTML = `<div class="col vmpage"><div class="top"><button class="b ico back" data-a="space" data-v="${esc(s.id)}" aria-label="Back to ${esc(s.name)}">${ic('back')}</button><h1>What ${esc(s.name)} remembers</h1></div><div id="vmap"></div></div>`;
+      map = vaultMap($('vmap'), maps[s.id] || { nodes: [], links: [], stats: {} }, { key: s.id, reduced, ...does(s.id) }); if (lit[s.id]) map.light(lit[s.id].ids, lit[s.id].ai);
+    },
+    on(type, d) {
+      if (type === 'memory') { if (maps[d.sp] || R.id === d.sp) load(d.sp); }
+      else if (type === 'recalled') { lit[d.sp] = d; if (map && on === d.sp) map.light(d.ids, d.ai); }
+      else toast(`${AI[d.ai] || 'An AI'} will remember: ${d.t.length > 120 ? d.t.slice(0, 119) + '…' : d.t}`, () => plait.dropNote(d.sp, d.id).catch(oops));
+    },
+    act: {
+      vault() { const id = R.id; R = { v: 'vault', id }; draw(1); load(id, true); },
+      mind() { const s = space(R.id); s.memory = !has(s); about.open = s.id; saveSettings(); draw(); if (has(s)) load(s.id, true); },
+    },
+  };
+})();

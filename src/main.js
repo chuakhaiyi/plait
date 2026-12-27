@@ -2,7 +2,7 @@
 const setup = require('./setup'), where = require('./where'), { createUpdater } = require('./update');
 const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, clipboard, safeStorage, Notification, net } = require('electron');
 const path = require('node:path'), fs = require('node:fs'), os = require('node:os');
-const { createStore } = require('./store'), { createHub } = require('./hub'), { createEngine, DEFAULTS } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom'), browser = require('./browser'), plugins = require('./plugins'), restore = require('./restore'), skills = require('./skills'), { createPastes } = require('./pastes'), viewer = require('./viewer'), { setTray } = require('./tray');
+const { createStore } = require('./store'), { createHub } = require('./hub'), { createEngine, DEFAULTS } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom'), browser = require('./browser'), plugins = require('./plugins'), restore = require('./restore'), skills = require('./skills'), { createPastes } = require('./pastes'), viewer = require('./viewer'), { createVault } = require('./vault'), { setTray } = require('./tray');
 
 if (process.env.PLAIT_DATA) app.setPath('userData', process.env.PLAIT_DATA);
 app.setAppUserModelId(app.isPackaged ? 'app.plait.desktop' : 'app.plait.dev'); // Windows lists one shortcut per ID, so a test run must not take the installed app's place in search
@@ -51,7 +51,7 @@ app.whenReady().then(() => {
   fs.mkdirSync(dir, { recursive: true });
   let store; try {
     restore.swapIn(dir); store = createStore(path.join(dir, 'plait.db'));
-    engine = createEngine({ store, ais, custom, createHub, createSync, keys: createKeys(path.join(home, 'keys.json'), safeStorage), data: dir, root, web: { page: browser.page, isLocal: browser.isLocal, see: () => browser.see(win), pdf: viewer.toPdf },
+    engine = createEngine({ store, ais, custom, createHub, createSync, createVault, keys: createKeys(path.join(home, 'keys.json'), safeStorage), data: dir, root, web: { page: browser.page, isLocal: browser.isLocal, see: () => browser.see(win), pdf: viewer.toPdf },
       emit: (type, d) => {
         if (type !== 'done') return tell(type, d);
         if (!settings().notify || !win || win.isFocused()) return;
@@ -86,7 +86,7 @@ app.whenReady().then(() => {
   on('state', () => ({ ...engine.state(), update: updater.now }));
   on('checkUpdate', () => updater.check());
   on('installUpdate', () => { if (updater.install()) app.quit(); });
-  for (const f of ['open', 'send', 'stop', 'answer', 'edit', 'remove', 'restore', 'preview', 'refresh', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff']) on(f, (...a) => engine[f](...a));
+  for (const f of ['open', 'send', 'stop', 'answer', 'edit', 'remove', 'restore', 'preview', 'refresh', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff', 'memory', 'dropNote', 'addNote']) on(f, (...a) => engine[f](...a));
   on('find', q => engine.find(String(q)));
   on('settings', s => { engine.settings(s); look(settings()); engine.startSync(); });
   on('login', async () => { await ais.codexLogin(web); await engine.refresh('chatgpt'); });

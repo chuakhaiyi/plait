@@ -26,6 +26,24 @@ Any AI can carry on where another stopped. It gets what you asked for from the s
   <img src="docs/img/team-light.webp" alt="Claude proposes three agents, Gemini, ChatGPT and Claude, each with its own part, and waits for approval.">
 </picture>
 
+### A memory every AI can use
+
+Each space remembers its files and conversations and how they are linked. An AI that joins gets the places that fit your message, instead of reading the whole folder again. You can walk through the same memory as a map in depth, and turn it off for any space.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/memory-dark.webp">
+  <img src="docs/img/memory-light.webp" alt="The memory of a space as a map of linked points. The files and chats that Gemini used are lit in its colour.">
+</picture>
+
+### Pages and files beside the chat
+
+Ask for an essay and it opens as a page that you can edit and save as Word, PDF or text. PDFs, spreadsheets, web pages and code open there too.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/page-dark.webp">
+  <img src="docs/img/page-light.webp" alt="An essay on osmosis is open as a page beside the chat, with its versions and an Edit button.">
+</picture>
+
 ### Nothing changes without your yes
 
 The AIs ask before they change a file or run a command, and you see the exact lines first. After an answer you can undo the files that Plait saw the AI write.
@@ -84,13 +102,15 @@ To talk to an AI, install its program and sign in there: Claude Code (`claude`),
 
 ## Around the code
 
-It is plain JavaScript on Electron, with three small libraries and no build step for the interface.
+It is plain JavaScript on Electron, with four small libraries and no build step for the interface.
 
 | Path | What is in it |
 |---|---|
 | [`src/engine.js`](src/engine.js) | Runs each piece of work: who is speaking, what is saved, what needs your yes |
 | [`src/ais.js`](src/ais.js), [`src/custom.js`](src/custom.js) | Claude, ChatGPT and Gemini through their own programs, and every AI that speaks the OpenAI chat format |
 | [`src/hub.js`](src/hub.js) | Plait's own MCP server, which lets one AI reach the others |
+| [`src/vault.js`](src/vault.js) | The memory of each space: what it keeps, how it answers, and the points and links of its map |
+| [`src/pages.js`](src/pages.js), [`src/viewer.js`](src/viewer.js) | Pages that AIs write, and opening files safely beside the chat |
 | [`src/setup.js`](src/setup.js), [`src/update.js`](src/update.js) | The installer and the updates |
 | [`ui/`](ui) | The interface: its own icons, controls, calendar and scroll bars |
 | [`skills/`](skills) | The skills that come with Plait, such as `/swarm` and `/council` |
@@ -111,8 +131,10 @@ Plait's own skills take ideas from [pstack](https://github.com/cursor/plugins/tr
 - `/review`, `/council` and `/compare`: separate opinions first, then checking each claim.
 - `/automation`: runs that are safe to repeat, never blocking on the user for small choices, and showing proof of the result.
 
+The memory of a space takes the idea of a linked map for AIs from graphify, and its look from the graph view of Obsidian. Its code is Plait's own.
+
 The studies behind the harness are listed in [the report](<reports/AI agent harness design.md>).
 
 ## Licence
 
-[MIT](LICENSE). Plait also includes [Electron](https://github.com/electron/electron), [marked](https://github.com/markedjs/marked), [DOMPurify](https://github.com/cure53/DOMPurify) and [Temml](https://github.com/ronkok/Temml), each under its own licence. The AI programs that Plait runs are not included and have their own terms. Plait is an independent project and is not made or endorsed by Anthropic, OpenAI or Google.
+[MIT](LICENSE). Plait also includes [Electron](https://github.com/electron/electron), [marked](https://github.com/markedjs/marked), [DOMPurify](https://github.com/cure53/DOMPurify), [Temml](https://github.com/ronkok/Temml) and [PDF.js](https://github.com/mozilla/pdf.js), each under its own licence. The AI programs that Plait runs are not included and have their own terms. Plait is an independent project and is not made or endorsed by Anthropic, OpenAI or Google.

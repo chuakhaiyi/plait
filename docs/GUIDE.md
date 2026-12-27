@@ -6,6 +6,27 @@ What each part of Plait does. To install it, see [the download page](https://git
 
 Plait looks for a new release when it opens and once a day, and installs it when you quit. You can turn this off or check yourself in Settings, under About. Updates come from the public repository `chuakhaiyi/plait-site`, so no GitHub account is needed. Plait checks each download against the fingerprint GitHub gives for it.
 
+## Writing a message
+
+- **Skills, links and code** each look different while you type. `Ctrl` and a click opens a link.
+- **Lists go on by themselves:** numbers, letters, roman numerals, dashes and dots. A sentence that ends in "iv." stays a sentence. `Enter` on an empty item ends the list.
+- Inside a list or a code block, `Enter` starts a new line. `Ctrl+Enter` always sends.
+- **A long paste becomes a card,** from 25 lines or 2,000 characters. Click the card to read it. `Ctrl+Shift+V` pastes the text into the message instead.
+
+## Pages and files
+
+- **Pages:** when you ask for an essay, a report or something else to keep, the AI writes a page. It opens beside the chat, where you can read and edit it, go back to an earlier version and see what changed. Save it as Word, PDF, Markdown or text when you need a file. The AI makes a real PDF or Word file only when you ask for one.
+- **Files:** click a file to open it beside the chat: PDF, Word, Excel, tables, web pages, pictures, Markdown and code. Word files are shown without their page layout, headers and footnotes.
+- A web page opened this way runs closed off: it cannot reach the internet, your files or Plait. Pictures it loads from the web are therefore missing.
+
+## The memory of a space
+
+Each space remembers what is in its folder and its conversations, and how they are linked. An AI that joins gets the few places that fit your message, and can look up more instead of reading the whole folder again. It can also keep a lasting decision as a note. You see each note when it is made, and can take it back.
+
+- **See it:** open a space and click "This space remembers…". Files, chats, notes and web sources are points in depth. Turn it, search it, or find how two points are linked. What an AI looked up lights up in its colour.
+- **What it keeps:** a small index of words and places on your computer, plus the text of PDFs and a line or two about each question you asked. Other text is read from the files when it is needed. Files that look like they hold passwords or keys are left out, and so is everything in a home folder or a whole drive.
+- **What an AI sees:** short pieces of that space's files and other chats, without asking you each time. They go to the company of the AI you are using. To stop this for a space, open "What every AI should know here" and turn its memory off. Notes are kept until you remove them.
+
 ## Skills, plugins and servers
 
 Type `/` in a message.
@@ -40,6 +61,7 @@ An automation cannot make or change other automations. After restoring a backup,
 
 ## Reading and keeping answers
 
+- Answers come with highlights, callouts, steps and tables you can sort by clicking a heading. Long ones get an outline.
 - Formulas in LaTeX are drawn, and every code block has a copy button. Copying an answer keeps its formatting in Word and similar programs.
 - Before an AI changes a file, you see the lines it changes. After each answer you see which files changed and can undo it. Undo only touches files that Plait saw the AI write. Files that may be yours or another conversation's are listed, but left alone.
 - `Ctrl+K` finds a word in any conversation and opens it at that place. `Ctrl+F` searches the open one.
@@ -64,6 +86,7 @@ The reasons and the sources are in [AI agent harness design](../reports/AI%20age
 The setup asks for these folders. The usual ones are:
 
 - Conversations and settings: `%APPDATA%/Plait/plait.db`
+- The memory of each space: `memory`, next to `plait.db`. Notes are also part of a backup
 - Keys for added AIs and servers: always `%APPDATA%/Plait/keys.json`, encrypted by Windows for your account and never part of a backup
 - Files the AIs work on: `Documents/Plait/<space name>`, or a folder you choose
 

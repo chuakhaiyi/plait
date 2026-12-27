@@ -112,3 +112,17 @@ test('a synced chat put in a space, taken back and put in again is kept once', a
   const a = await s.engine.edit('chat:claude:c1', { sp: 'bio' }); assert.equal(s.one().sp, 'bio'); s.engine.remove(a);
   const b = await s.engine.edit('chat:claude:c1', { sp: 'art' }); assert.notEqual(a, b); assert.equal(s.engine.state().works.length, 1); assert.equal(s.one().sp, 'art'); s.end();
 });
+
+test('an AI that joins a space is given what the memory knows, can ask it, and gets nothing when it is off', async () => {
+  const { createVault } = require('../src/vault'); let found, kept;
+  const s = setup(async (r, on, n) => { on.session('s-' + r.ai); on.text('x'); if (n === 2) { found = await callHub(r, 'recall', { query: 'turgor pressure' }); kept = await callHub(r, 'remember', { text: 'The user wants Harvard references.', file: 'plants.md' }); } if (n === 4) found = await callHub(r, 'recall', { query: 'turgor pressure' }); return ok; }, undefined, { createVault });
+  const folder = path.join(s.dir, 'bio'); fs.mkdirSync(folder); fs.writeFileSync(path.join(folder, 'plants.md'), '# Water\n\nTurgor pressure holds a leaf upright.\n'); fs.writeFileSync(path.join(folder, '.env'), 'KEY=verysecretvalue\n');
+  s.engine.settings({ spaces: [{ id: 'b', name: 'Biology', folder }] }); await s.engine.memory('b', true); for (let i = 0; !(await s.engine.memory('b')).nodes.length; i++) { assert.ok(i < 100); await new Promise(r => setTimeout(r, 50)); }
+  const id = await s.engine.send({ sp: 'b', ai: 'claude', text: 'Explain turgor pressure' }); await s.idle(); assert.match(s.runs[0].text, /<space_memory>[^]*plants\.md[^]*Explain turgor pressure/); assert.doesNotMatch(s.runs[0].text, /verysecretvalue/);
+  await s.engine.send({ id, ai: 'gemini', text: 'And turgor pressure in roots?' }); await s.idle(); assert.match(s.runs[1].text, /<space_memory>/, 'another AI gets it without asking');
+  assert.match(found.content[0].text, /plants\.md:\d/); assert.ok(!kept.isError); const map = await s.engine.memory('b'), note = map.nodes.find(n => n.kind === 'note'); assert.match(note.label, /Harvard/); assert.equal(s.store.get('notes:b').length, 1);
+  await s.engine.dropNote('b', note.ref.note); assert.equal(s.store.get('notes:b').length, 0);
+  await s.engine.send({ id, ai: 'gemini', text: 'More about turgor pressure' }); await s.idle(); assert.doesNotMatch(s.runs[2].text, /<space_memory>/, 'an AI that knows the space is not told again');
+  s.engine.settings({ spaces: [{ id: 'b', name: 'Biology', folder, memory: false }] }); await s.engine.send({ sp: 'b', ai: 'claude', text: 'Explain turgor pressure' }); await s.idle();
+  assert.doesNotMatch(s.runs[3].text, /<space_memory>/); assert.ok(found.isError); assert.equal(await s.engine.memory('b'), null); s.end();
+});

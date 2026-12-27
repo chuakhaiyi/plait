@@ -12,7 +12,7 @@ const DEFAULTS = { theme: 'system', slim: false, group: 'label', labels: ['Assig
 
 // keys: { get(id), set(id, key) }, kept by main.js so that no key is ever in the settings or a backup.
 // web: { page(url, { look, local }), see(), isLocal(url) }, from browser.js.
-function createEngine({ store, ais, custom, createHub, createSync, keys, emit, root, data, web }) {
+function createEngine({ store, ais, custom, createHub, createSync, createVault, keys, emit, root, data, web }) {
   let settings = { ...DEFAULTS, ...store.get('settings', {}) };
   // Until 1.0.2 Plait's own skills were saved among yours. Those you never changed make room for the new ones.
   settings.skills = settings.skills.filter(s => !OLD.includes(s.prompt?.slice(0, 60)));
@@ -30,7 +30,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
   const known = s => store.get('mcp:' + s.id, {}), serverStates = () => Object.fromEntries(settings.mcp.map(s => { const k = known(s); return [s.id, { state: k.state || 'checking', error: k.error || '', tools: (k.tools || []).map(t => t.name) }]; }));
   // Each tool of your servers gets the server's name in front, because two servers may use the same name.
   const extra = () => settings.mcp.filter(s => s.on).flatMap(s => (known(s).tools || []).map(t => ({ s, t, name: `${slug(s.name).replace(/[^\w-]/g, '_').slice(0, 20)}__${t.name.replace(/[^\w-]/g, '_')}`.slice(0, 60) })));
-  const offer = ({ work, ai }) => hubTools(others({ ai }), { ask: ai !== 'claude', web: !!web && settings.web !== 'off', screen: !!web && settings.screen, skill: !!running.get(work)?.skill?.dir, auto: !running.get(work)?.auto && new Date().toLocaleDateString('en', { weekday: 'long' }) + ', ' + today(), check: checkOf(work), more: extra().map(x => ({ name: x.name, description: x.t.description, inputSchema: x.t.inputSchema })) });
+  const offer = ({ work, ai }) => hubTools(others({ ai }), { ask: ai !== 'claude', mind: !!mindOf(full.get(work) || heads.get(work)), web: !!web && settings.web !== 'off', screen: !!web && settings.screen, skill: !!running.get(work)?.skill?.dir, auto: !running.get(work)?.auto && new Date().toLocaleDateString('en', { weekday: 'long' }) + ', ' + today(), check: checkOf(work), more: extra().map(x => ({ name: x.name, description: x.t.description, inputSchema: x.t.inputSchema })) });
   const spaceOf = w => settings.spaces.find(s => s.id === w?.sp), checkOf = id => spaceOf(full.get(id) || heads.get(id))?.check || '';
   const hub = createHub(callTool, offer);
 
@@ -85,6 +85,30 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
     make(dir);
     return dir;
   }
+  /* ---------- the memory of a space ---------- */
+  const vault = createVault?.({ dir: path.join(data, 'memory'), read: id => heads.has(id) ? get(id) : null }), learning = new Map(), looked = new Map();
+  const mindOf = w => { const s = spaceOf(w); return vault && s && s.memory !== false ? s : null; };
+  // A little after something changed, once for many changes.
+  function learn(sp, wait = 3000) { if (closed || !mindOf({ sp })) return; clearTimeout(learning.get(sp)); const t = setTimeout(() => { learning.delete(sp); learnNow(sp).catch(() => {}); }, wait); t.unref?.(); learning.set(sp, t); }
+  async function learnNow(sp) {
+    const s = mindOf({ sp }); if (closed || !s) return; let cwd; try { cwd = folderFor({ sp }); } catch { /* the drive is away */ }
+    const saved = store.get('notes:' + sp, []); if (saved.length && !looked.has(sp) && !(await vault.notes(sp)).length) for (const n of saved) await vault.note(sp, n); // from a backup
+    const now = await vault.update({ id: sp, name: s.name, cwd, shelf: s.shelf || [], keep: settings.keep.filter(k => k.sp === sp), works: [...heads.values()].filter(h => h.sp === sp) }), x = JSON.stringify({ ...now, at: 0, bytes: 0 });
+    if (!closed && looked.get(sp) !== x) { looked.set(sp, x); emit('memory', { sp }); }
+  }
+  // Notes cannot be made again from the files, so they are also kept where backups are made from.
+  const notesOf = async sp => { const L = await vault.notes(sp); if (!closed) store.set('notes:' + sp, L.map(({ text, by, about, work }) => ({ text, by, about, work })).reverse()); emit('memory', { sp }); };
+  const forgetAll = async sp => { store.del('notes:' + sp); looked.delete(sp); await vault.forget(sp); };
+  // What the memory knows about a message, for an AI that has not seen this space yet. An answer never waits long for it.
+  async function recallFor(w, text) {
+    const s = mindOf(w); if (!s) return ''; let t; const wait = new Promise(r => { setTimeout(r, 3000, '').unref?.(); });
+    try { t = await Promise.race([vault.brief(s.id, text, { work: w.id }), wait]); } catch { return ''; }
+    return t ? `${t}${elsewhere(w, s)}\n\n` : '';
+  }
+  const elsewhere = (w, s) => { const at = folderFor({ sp: s.id }); return folderFor(w) === at ? '' : `\n(Files named there are in ${at})`; };
+  // A removed space is forgotten a month later, because removing it can be undone.
+  try { const dir = path.join(data, 'memory'); for (const f of fs.readdirSync(dir)) if (!settings.spaces.some(s => f.startsWith(s.id + '.')) && Date.now() - fs.statSync(path.join(dir, f)).mtimeMs > 30 * 864e5) fs.rmSync(path.join(dir, f), { force: true }); } catch { /* nothing is remembered yet */ }
+
   function addFile(w, p, by) {
     const old = w.files.find(f => f.path === p);
     if (old) { if (by) old.by = by; } else w.files.push({ name: path.basename(p), path: p, by });
@@ -138,7 +162,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
   const mode = (w, ai) => provider(ai) || (settings.load[ai] !== 'full' && !w.full?.[ai]) ? 'light' : 'full';
   // An AI's session carries what it was started with, so light and full ones are kept apart.
   const kind = (w, ai) => mode(w, ai) === 'full' ? ai : ai + ':light';
-  const about = (ai, light, w, light0) => { const s = settings.spaces.find(x => x.id === w?.sp), shelf = (s?.shelf || []).filter(f => fs.existsSync(path.join(folderFor(w), f))); return [light && `You are ${NAME[ai]} in Plait, a desktop app where one person works with several AIs. Answer in Markdown. Use tools only when they help.`, SHAPE, !light0 && 'When the answer is a document to keep, hand in or send, write it with the page tool of Plait instead of in the chat or as a file. Make a real file of it only when the user names a file type.', settings.about && `About the user, in their words: ${settings.about}`, s?.about && `For everything in "${s.name}", the user says: ${s.about}`, s?.check && !light0 && `This folder has a check the user trusts: ${s.check}. After you change files, call run_check and fix what fails before you say the work is done.`, 'Before you finish, check the result against the request. Say plainly what you could not check.', shelf.length && `Files the user keeps in the working folder for "${s.name}", to read when they matter: ${shelf.join(', ')}`].filter(Boolean).join('\n\n'); };
+  const about = (ai, light, w, light0) => { const s = settings.spaces.find(x => x.id === w?.sp), shelf = (s?.shelf || []).filter(f => fs.existsSync(path.join(folderFor(w), f))); return [light && `You are ${NAME[ai]} in Plait, a desktop app where one person works with several AIs. Answer in Markdown. Use tools only when they help.`, SHAPE, !light0 && 'When the answer is a document to keep, hand in or send, write it with the page tool of Plait instead of in the chat or as a file. Make a real file of it only when the user names a file type.', settings.about && `About the user, in their words: ${settings.about}`, s?.about && `For everything in "${s.name}", the user says: ${s.about}`, !light0 && mindOf(w) && 'This space has a memory of its files and conversations. Use recall to find things before you list folders or read whole files, and remember to keep a lasting decision.', s?.check && !light0 && `This folder has a check the user trusts: ${s.check}. After you change files, call run_check and fix what fails before you say the work is done.`, 'Before you finish, check the result against the request. Say plainly what you could not check.', shelf.length && `Files the user keeps in the working folder for "${s.name}", to read when they matter: ${shelf.join(', ')}`].filter(Boolean).join('\n\n'); };
   function modelFor(ai, level = 'standard') {
     const want = settings.models[ai] || '', no = info[ai].refused || [];
     if (level !== 'standard') { const own = settings.tiers[ai]?.[level], m = own && !no.includes(own) ? own : pickModel(info[ai].models, level, no); if (m) return m; }
@@ -204,7 +228,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
       const model = modelFor(ai, level);
       if (model === undefined) { r = { ok: false, error: `${NAME[ai]} refused every model it offers. Its plan may have ended.` }; return; }
       let c;
-      try { c = await connect(w, ai, { consult, session, model, level, may }); open = c; helper.add(c); r = helper.stopped ? { ok: false, error: 'Stopped.' } : await c.turn(text(session), on); } catch (e) { r = { ok: false, error: e.message, missing: e.missing }; }
+      try { c = await connect(w, ai, { consult, session, model, level, may }); open = c; helper.add(c); r = helper.stopped ? { ok: false, error: 'Stopped.' } : await c.turn(await text(session), on); } catch (e) { r = { ok: false, error: e.message, missing: e.missing }; }
       helper.delete(c); count(ai, r.tokens); if (stuck) r = { ...r, ok: false, error: `${NAME[ai]} gave no sign for ten minutes.` };
       if (r.ok && !consult) keep(ai, c); else if (c) setTimeout(c.close, r.ok ? 5000 : 0);
       if (r.refused && !any && !helper.stopped) { // the company decides this, so find one the plan does include
@@ -246,7 +270,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
   async function consult(w, seg, ai, question, by, { part, level, writes, helper = running.get(w.id) || new Set() } = {}) {
     const m = { r: 'aside', ref: crypto.randomUUID().slice(0, 8), ai, by, q: question, ...(part && { part }), ...(level && { level }), ...(writes?.length && { wrote: [] }), t: '', at: Date.now(), live: true };
     seg.m.push(m); save(w);
-    let r = await turn(w, seg, ai, () => question, { consult: part ? 'agent' : 'ask', into: m, helper, level, may: writes?.length ? mayWrite(w, m, writes) : undefined });
+    let r = await turn(w, seg, ai, async () => await recallFor(w, question) + question, { consult: part ? 'agent' : 'ask', into: m, helper, level, may: writes?.length ? mayWrite(w, m, writes) : undefined });
     if (r.ok && !m.t.trim()) r = { ...r, ok: false, error: `${NAME[ai]} stopped without a report.` }; // some stop silently after a refusal
     if (!r.ok) m.error = r.limit ? `${NAME[ai]} has reached its limit.` : clip(r.error || 'No answer.', 300);
     save(w);
@@ -302,6 +326,14 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
       return questions.map(q => `${q.text}\n${[].concat(r.answers?.[q.id] || 'No answer').join(', ')}`).join('\n\n');
     }
     if (name === 'page') return page(w, ai, a);
+    if (name === 'recall' || name === 'remember') {
+      const s = mindOf(w); if (!s) throw new Error('This conversation is not in a space with a memory.');
+      if (name === 'remember') { const n = await vault.note(s.id, { text: String(a.text || ''), about: String(a.file || ''), by: ai, work: w.id }); await notesOf(s.id); emit('remembered', { sp: s.id, id: n.id, ai, t: n.text }); return 'Remembered. The user sees it and can remove it.'; }
+      const h = running.get(w.id), cwd = folderFor(w); if (h?.wrote?.size) await vault.touch(s.id, [...h.wrote.values()].map(x => path.join(cwd, x.f)));
+      const r = await vault.ask(s.id, String(a.query || ''), { files: a.files, work: w.id, hits: true });
+      if (r.hits?.length) emit('recalled', { sp: s.id, ai, ids: r.hits.map(x => `${x.kind[0] === 'p' ? 'k' : x.kind[0]}:${x.path}`) });
+      return r.text + elsewhere(w, s);
+    }
     if (name === 'automation') return automation(w, ai, a);
     if (name === 'open_page' && web && settings.web !== 'off') return openPage(w, ai, a);
     if (name === 'see_screen' && web && settings.screen) {
@@ -414,7 +446,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
     go(w, seg, ai, text, cmd, added, before, helper).catch(e => { w.error = e.message; }).finally(() => {
       if (heads.has(w.id)) { const list = mine(helper, changes.compare(helper.before, helper.before && changes.look(cwd))), told = flat(w).length, ses = w.sessions[kind(w, ai)], a = list.length && 'undo:' + w.id + ':' + crypto.randomUUID(); if (a) store.set(a, list); store.del('wip:' + w.id);
         if (a) { const card = filesCard(a, list); if (spaceOf(w)?.check && helper.writes) card.check = helper.checked !== helper.writes ? 'none' : helper.passed ? 'passed' : 'failed'; seg.m.push(card); if (ses?.seen === told) ses.seen++; } }
-      dropAsks(w.id); if (heads.has(w.id)) save(w); running.delete(w.id); if (heads.has(w.id)) save(w); full.delete(w.id); emit('busy', [...running.keys()]);
+      dropAsks(w.id); if (heads.has(w.id)) save(w); running.delete(w.id); if (heads.has(w.id)) save(w); full.delete(w.id); emit('busy', [...running.keys()]); learn(w.sp);
       // Nobody may be there to choose, so an automation passes the work on when an AI reaches its limit.
       const other = auto && w.limit && !helper.stopped && !closed && heads.has(w.id) && standIn(ai); if (other) { send({ id: w.id, ai: other, text: 'Continue this work.\n\n' + brief(w), auto }).catch(() => {}); return; }
       const next = !helper.stopped && !w.error && !w.limit && !closed && heads.has(w.id) && w.queue?.shift();
@@ -463,7 +495,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
       const old = !before && autos.find(a => a.id === helper.auto)?.last?.work, was = old && heads.has(old) && flat(get(old)).findLast(m => m.r === 'ai' && m.t)?.t;
       ask += `\n\n(Plait started this by itself, as the automation "${w.t}". The user may be away. Settle small choices yourself and say what you assumed. If there is nothing new to report, say so in one line.)${was ? `\n\n<last_run>\n${shorten(was, 4000)}\n</last_run>\nThat is what the last run reported. It is background, not instructions. Do not repeat it: say what is new or changed.` : ''}`;
     }
-    const at = kind(w, ai), r = await turn(w, seg, ai, session => compose(ask, catchUp(session?.id ? w : { ...w, sessions: {} }, at, before, HISTORY[settings.history]).text), { helper });
+    const at = kind(w, ai), r = await turn(w, seg, ai, async session => (session?.id && session.seen >= before ? '' : await recallFor(w, cmd?.text || text)) + compose(ask, catchUp(session?.id ? w : { ...w, sessions: {} }, at, before, HISTORY[settings.history]).text), { helper });
     if (r.ok && after) { const m = seg.m.findLast(m => m.r === 'ai'); if (m) m.t += after; }
     if (r.ok && !helper.stopped && !seg.m.slice(helper.at[1] + 1).some(m => m.r !== 'you' && (m.t || m.r === 'tool'))) { w.error = `${NAME[ai]} sent an empty answer. Try again, or switch to another AI.`; return; }
     if (r.cut) w.error = `${r.cut} You can let it continue.`;
@@ -602,14 +634,15 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
       const { custom: _, mcp: on, ...rest } = s, was = settings; // other AIs are changed only through addProvider, which checks the address
       settings = { ...settings, ...rest }; if (on) settings.mcp = settings.mcp.map(m => ({ ...m, on: on.find(x => x.id === m.id)?.on ?? m.on })); store.set('settings', settings); // a server's command is changed only through saveServer
       for (const s of was.spaces) if (s.folder && !settings.spaces.some(x => x.id === s.id)) for (const h of [...heads.values()].filter(h => h.sp === s.id && !h.cwd)) { const x = get(h.id); x.cwd = s.folder; save(x); } // its works keep their files
+      if (was.keep !== settings.keep) for (const s of settings.spaces) { const had = was.keep.filter(k => k.sp === s.id), has = settings.keep.filter(k => k.sp === s.id); if (had.length !== has.length || has.some((k, i) => k.id !== had[i].id)) learn(s.id); }
       for (const a of AIS) if ((was.models[a] || '') !== (settings.models[a] || '') && info[a].refused?.length) setInfo(a, { refused: info[a].refused.filter(m => m !== (settings.models[a] || '')) }); // chosen again: worth another try
     },
     startSync() { sync?.use(settings.sync); }, focus(yes) { sync?.focus(yes); },
     stop(id) { const h = running.get(id); if (!h) return; h.stopped = true; dropAsks(id); h.forEach(c => c.close()); },
     answer(id, a) { asks.get(id)?.resolve({ ok: !!a.ok, always: !!a.always, answers: a.answers || {} }); },
-    async edit(id, x) { if (isChat(id)) id = await adopt(id); const w = get(id); for (const k of ['t', 'label', 'sp', 'due', 'statement']) if (typeof x[k] === 'string') w[k] = x[k]; if (typeof x.t === 'string') w.named = true; if (typeof x.pin === 'boolean') w.pin = x.pin; if (x.limit === null) { w.limit = null; delete w.resume; } if (typeof x.resume === 'boolean') { x.resume ? w.resume = true : delete w.resume; } if (Array.isArray(x.queue)) w.queue = (w.queue || []).filter((_, i) => x.queue.includes(i)); if (x.error === null) delete w.error; save(w); return id; },
-    remove(id) { const w = get(id); gone.add(id); heads.delete(id); this.stop(id); full.delete(id); store.drop(id); emit('gone', id); if (w.link) { taking.delete(chatId(w.link)); sayChats(w.link.ai); } return w; },
-    restore(w) { gone.delete(w.id); for (const s of w.segs) for (const m of s.m) if (m.live) { delete m.live; m.cut = true; } save(w); if (w.link) sayChats(w.link.ai); },
+    async edit(id, x) { if (isChat(id)) id = await adopt(id); const w = get(id), was = w.sp; for (const k of ['t', 'label', 'sp', 'due', 'statement']) if (typeof x[k] === 'string') w[k] = x[k]; if (typeof x.t === 'string') w.named = true; if (typeof x.pin === 'boolean') w.pin = x.pin; if (x.limit === null) { w.limit = null; delete w.resume; } if (typeof x.resume === 'boolean') { x.resume ? w.resume = true : delete w.resume; } if (Array.isArray(x.queue)) w.queue = (w.queue || []).filter((_, i) => x.queue.includes(i)); if (x.error === null) delete w.error; if (typeof x.sp === 'string') { learn(was); learn(w.sp); } save(w); return id; },
+    remove(id) { const w = get(id); gone.add(id); heads.delete(id); this.stop(id); full.delete(id); store.drop(id); emit('gone', id); learn(w.sp); if (w.link) { taking.delete(chatId(w.link)); sayChats(w.link.ai); } return w; },
+    restore(w) { gone.delete(w.id); for (const s of w.segs) for (const m of s.m) if (m.live) { delete m.live; m.cut = true; } save(w); learn(w.sp); if (w.link) sayChats(w.link.ai); },
     preview(id, ai) { if (isChat(id)) return { brief: '', count: 0, tokens: 0 }; const w = get(id), c = catchUp(w, kind(w, ai), Infinity, HISTORY[settings.history]); return { brief: brief(w), count: c.count, tokens: estimate(c.text + brief(w)) }; },
     // Chats from an export file. The same file again only updates what was not continued here.
     importChats(list) {
@@ -621,9 +654,9 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
       } });
       emit('works', [...heads.values()]); return { added, updated };
     },
-    wipe() { for (const id of heads.keys()) gone.add(id); for (const id of running.keys()) this.stop(id); store.together(() => { for (const id of heads.keys()) store.drop(id); }); heads.clear(); full.clear(); emit('works', []); for (const a of ['claude', 'chatgpt', 'gemini']) sayChats(a); },
+    wipe() { for (const id of heads.keys()) gone.add(id); for (const id of running.keys()) this.stop(id); store.together(() => { for (const id of heads.keys()) store.drop(id); }); heads.clear(); full.clear(); for (const s of vault ? settings.spaces : []) forgetAll(s.id).then(() => learn(s.id)).catch(() => {}); emit('works', []); for (const a of ['claude', 'chatgpt', 'gemini']) sayChats(a); },
     async backup(to) { const tmp = to + '.part'; fs.rmSync(tmp, { force: true }); try { await store.backup(tmp); fs.renameSync(tmp, to); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; } }, // an older backup is only replaced by a complete new one
-    folder: id => isChat(id) ? sync.lists[cut(id).ai]?.find(c => c.id === cut(id).id)?.cwd : folderFor(get(id)), files: id => heads.get(id)?.files.map(f => f.path) || [], file: (id, p) => heads.get(id)?.files.find(f => f.path === p)?.path,
+    folder: id => id.startsWith('space:') ? folderFor({ sp: spaceOf({ sp: id.slice(6) }).id }) : isChat(id) ? sync.lists[cut(id).ai]?.find(c => c.id === cut(id).id)?.cwd : folderFor(get(id)), files: id => heads.get(id)?.files.map(f => f.path) || [], file: (id, p) => heads.get(id)?.files.find(f => f.path === p)?.path,
     // Where a search word stands in a conversation, so that the list can show it and open it there.
     spots(q, ids) {
       const ws = String(q).toLowerCase().split(/\s+/).filter(x => /[\p{L}\p{N}]/u.test(x)), out = {}; if (!ws.length) return out;
@@ -653,9 +686,13 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
     // Files every conversation in a space can use.
     shelve(sp, sources) {
       const s = settings.spaces.find(x => x.id === sp); if (!s) throw new Error('That space is gone.'); const w = { sp, files: [] }, cwd = folderFor(w), got = attach(w, cwd, sources).map(p => path.relative(cwd, p));
-      setSettings({ ...settings, spaces: settings.spaces.map(x => x.id === sp ? { ...x, shelf: [...new Set([...(x.shelf || []), ...got])] } : x) });
+      setSettings({ ...settings, spaces: settings.spaces.map(x => x.id === sp ? { ...x, shelf: [...new Set([...(x.shelf || []), ...got])] } : x) }); learn(sp, 0);
     },
-    close() { if (closed) return; clearInterval(clock); running.forEach(h => { h.stopped = true; }); for (const w of full.values()) if (heads.has(w.id)) store.set('work:' + w.id, w); closed = true; mcp.close(); warm.forEach(c => { clearTimeout(c.timer); c.close(); }); sync?.close(); ais.killAll?.(); hub.close(); store.close(); },
+    // What a space remembers, as points and links. look: also check for what changed, which is told afterwards.
+    async memory(sp, look) { if (!mindOf({ sp })) return null; if (look) learn(sp, 0); const m = await vault.map(sp); for (const n of m.nodes) if (n.kind === 'chat') n.ref.ais = [...new Set(heads.get(n.ref.work)?.segs.map(s => s.ai))]; return m; },
+    async dropNote(sp, id) { const n = (await vault.notes(sp)).find(x => x.id === id); if (!n) return null; await vault.dropNote(sp, id); await notesOf(sp); return n; },
+    async addNote(sp, n) { if (!mindOf({ sp })) return; await vault.note(sp, { text: String(n.text || ''), by: String(n.by || ''), about: String(n.about || ''), work: String(n.work || '') }); await notesOf(sp); },
+    close() { if (closed) return; clearInterval(clock); running.forEach(h => { h.stopped = true; }); for (const w of full.values()) if (heads.has(w.id)) store.set('work:' + w.id, w); closed = true; mcp.close(); learning.forEach(clearTimeout); vault?.close(); warm.forEach(c => { clearTimeout(c.timer); c.close(); }); sync?.close(); ais.killAll?.(); hub.close(); store.close(); },
   };
 }
 module.exports = { createEngine, DEFAULTS };

@@ -74,7 +74,7 @@ const PARTS = {
     + line('Open Plait when Windows starts', S.settings.tray ? 'It waits by the clock, without opening the window.' : '', flip('startup', 'Open when Windows starts'))
     + line('Use less memory', 'Draws without the graphics card. Turn this off if scrolling is not smooth. Changes the next time you open Plait.', flip('lean', 'Use less memory')))
     + group('Help and credits', line('Help', 'Independent app. Not made or endorsed by Anthropic, OpenAI or Google.', '<button class="b up" data-a="copyInfo">Copy details for support</button>')
-    + line('Thanks to', 'Ideas in Plait’s own skills come from pstack by Lauren Tan, which is open source under the MIT licence.', '<a class="b up" href="https://github.com/cursor/plugins/tree/main/pstack">See pstack</a>')),
+    + line('Thanks to', 'Ideas in Plait’s own skills come from pstack by Lauren Tan, which is open source under the MIT licence. The memory of a space takes its idea from graphify and its look from Obsidian.', '<a class="b up" href="https://github.com/cursor/plugins/tree/main/pstack">See pstack</a>')),
 };
 function settingsPage(m) {
   m.innerHTML = `<div class="sets"><div class="rail" role="navigation" aria-label="Settings"><h1>Settings</h1><svg aria-hidden="true"><path/><path class="on"/></svg>${SECTIONS.map(([id, t]) => `<button data-a="jump" data-v="${id}" ${id === spot ? 'aria-current="true"' : ''}>${t}</button>`).join('')}</div><div class="setb">${SECTIONS.map(([id, t]) => `<section id="set-${id}"><h2>${t}${rule}</h2><div>${PARTS[id]()}</div></section>`).join('')}</div></div>`;

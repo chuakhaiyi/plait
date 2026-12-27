@@ -86,6 +86,7 @@ const bib = L => { const used = new Set; return L.map(x => { let key = x.h.split
 function about(s) {
   const kept = S.settings.keep.filter(x => x.sp === s.id), shelf = s.shelf || [];
   return `<details class="abt" ${about.open === s.id ? 'open' : ''}><summary><span>${ic('book')}What every AI should know here</span><small class="soft">${[s.about ? 'Instructions' : '', s.check ? 'A check' : '', shelf.length ? `${shelf.length} file${shelf.length > 1 ? 's' : ''}` : '', kept.length ? `${kept.length} saved` : ''].filter(Boolean).join(', ') || 'Nothing yet'}</small>${ic('chev', 'chev')}</summary>
+  ${memory.row(s)}
   <label class="lbl" for="sab">Instructions for this space</label><textarea class="fld" id="sab" maxlength="4000" placeholder="For example: Use Harvard references. Explain steps, do not only give answers.">${esc(s.about || '')}</textarea>
   <div class="lbl">Files for every conversation here</div><div class="chips">${shelf.map((f, i) => `<button class="b chip" data-a="unshelve" data-v="${i}" title="Remove from this list. The file stays in the folder.">${ic('file')}${esc(f)}${ic('shut')}</button>`).join('')}<button class="b up" data-a="shelve">${ic('plus')}Add files</button></div>
   <label class="lbl" for="sck">Check to run after changes</label><input class="fld one" id="sck" maxlength="300" spellcheck="false" value="${esc(s.check || '')}" placeholder="For code, for example: npm test"><p class="soft hintx">The AIs see the real result, so they can fix what fails.${s.auto ? '' : ' Plait asks before it runs.'}</p>
