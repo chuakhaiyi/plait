@@ -23,6 +23,14 @@ function compare(before, after) {
   for (const [f, b] of before) if (!after.has(f)) out.push({ f, how: 'gone', add: 0, del: b.text?.split('\n').length, known: b.text !== null, old: b.text, now: null });
   return out;
 }
+// The same list for an answer that was cut off, from the notes kept while it worked: [{ f, old, was }].
+function since(cwd, notes) {
+  return notes.flatMap(({ f, old, was }) => {
+    const p = path.join(cwd, f); let now = null; try { const b = fs.readFileSync(p); if (b.length > EACH || b.subarray(0, 8000).includes(0)) return []; now = b.toString('utf8'); } catch { /* it was removed */ }
+    if (now === old || (was && old === null)) return []; const d = diff(old || '', now || '');
+    return [{ f, how: !was ? 'new' : now === null ? 'gone' : 'edit', add: d.add, del: d.del, known: true, old, now, sure: true }];
+  });
+}
 // Puts files back, but only those nobody touched since.
 function undo(cwd, list, inside) {
   const left = [];
@@ -35,4 +43,4 @@ function undo(cwd, list, inside) {
   }
   return left;
 }
-module.exports = { look, compare, undo };
+module.exports = { look, compare, since, undo };

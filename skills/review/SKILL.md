@@ -13,6 +13,7 @@ Look for, in this order:
 2. Missing: parts of the request that were not answered, cases that break.
 3. Unsupported: claims that matter and have no evidence.
 4. Risky: lost data, exposed private data, a security hole.
+If the result of a check is given, start from it: it is real, unlike an opinion. A passing check does not prove the parts it does not test.
 Open the files listed and read the relevant parts. Look up claims you doubt.
 
 Report only problems that would change what the reader does. Leave out style and taste. For each one:

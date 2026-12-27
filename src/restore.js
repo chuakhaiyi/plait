@@ -11,7 +11,7 @@ function settingsFrom(s, usual) {
   for (const k of ['edits', 'relay', 'web', 'screen', 'root', 'startup']) out[k] = usual[k];
   const custom = rows(out.custom).filter(c => okId(c.id) && typeof c.name === 'string').map(c => ({ ...c, hue: Number(c.hue) || 0 })), hues = Object.fromEntries(Object.entries(plain(out.hues) ? out.hues : {}).filter(([k, v]) => okId(k) && Number.isFinite(v))), off = plain(out.off) ? { ...out.off } : {}; for (const c of custom) off[c.id] = true;
   return { ...out, custom, off, hues, mcp: rows(out.mcp).filter(m => okId(m.id) && typeof m.name === 'string').map(m => ({ ...m, on: false })),
-    spaces: rows(out.spaces).filter(x => okId(x.id) && typeof x.name === 'string').map(({ folder, shelf, ...x }) => ({ ...x, h: Number(x.h) || 0, icon: typeof x.icon === 'string' && /^[a-z]+$/.test(x.icon) ? x.icon : 'leaf' })),
+    spaces: rows(out.spaces).filter(x => okId(x.id) && typeof x.name === 'string').map(({ folder, shelf, check, auto, ...x }) => ({ ...x, h: Number(x.h) || 0, icon: typeof x.icon === 'string' && /^[a-z]+$/.test(x.icon) ? x.icon : 'leaf' })),
     skills: rows(out.skills).filter(x => typeof x.name === 'string' && typeof x.prompt === 'string').map(x => typeof x.dir === 'string' && /^[\p{L}\p{N}-]+$/u.test(x.dir) ? x : (({ dir, ...y }) => y)(x)),
     labels: (out.labels || usual.labels).filter(x => typeof x === 'string'), order: (out.order || usual.order).filter(okId), keep: rows(out.keep), restored: true };
 }
@@ -21,7 +21,7 @@ function workFrom(w) {
   const segs = rows(w.segs).filter(s => okId(s.ai)).map(s => ({ ai: s.ai, m: rows(s.m).filter(m => typeof m.r === 'string' && m.r !== 'files').map(m => ({ ...m, t: typeof m.t === 'string' ? m.t : '', ...(m.ai !== undefined && { ai: okId(m.ai) ? m.ai : s.ai }) })) }));
   // A session name is handed to the AI's program, so only names that cannot be read as a switch are kept.
   const sessions = Object.fromEntries(Object.entries(plain(w.sessions) ? w.sessions : {}).filter(([k, s]) => okId(k) && plain(s) && okId(s.id)));
-  const { cwd, limit, error, full, link, ...rest } = w;
+  const { cwd, limit, error, full, link, queue, resume, ...rest } = w;
   return { ...rest, id: okId(w.id) ? w.id : crypto.randomUUID(), t: text('t') || 'Untitled', sp: text('sp'), label: text('label'), due: text('due'), created: time('created'), at: time('at'), files: rows(w.files).filter(f => typeof f.path === 'string' && typeof f.name === 'string'), sessions, segs };
 }
 // Makes `to` from the backup at `from`, or throws and leaves nothing behind.
@@ -33,7 +33,7 @@ function prepare(from, to, usual) {
     const old = s.get('settings'), ids = s.keys('work:'); if (!plain(old) && !ids.length) throw new Error('empty');
     s.together(() => {
       s.set('settings', settingsFrom(plain(old) ? old : {}, usual));
-      for (const p of ['info:', 'mcp:', 'undo:', 'head:']) for (const k of s.keys(p)) s.del(k);
+      for (const p of ['info:', 'mcp:', 'undo:', 'wip:', 'head:']) for (const k of s.keys(p)) s.del(k);
       for (const k of ids) { const was = s.get(k), w = workFrom(was); if (!w || 'work:' + w.id !== k) s.drop(k.slice(5)); if (w) s.save(w); }
     });
     s.close(); s = null; fs.renameSync(tmp, to);

@@ -229,7 +229,7 @@ dialog::backdrop{background:oklch(.2 .03 250/.34)}
 .md ul,.md ol{padding-left:1.4em}.md li{margin:.25em 0}.md a{color:var(--ai);text-underline-offset:3px}
 .md pre,.hand pre{background:var(--well);border-radius:12px;padding:12px 14px;overflow:auto;font:13.5px/1.5 "Cascadia Code",Consolas,monospace;max-height:420px}
 .md code{font:13.5px "Cascadia Code",Consolas,monospace;background:var(--well);padding:2px 5px;border-radius:5px}.md pre code{padding:0;background:none}
-.md table{border-collapse:collapse;display:block;overflow:auto}.md th,.md td{text-align:left;padding:6px 14px 6px 0;border-bottom:1px solid var(--hover);vertical-align:top}
+.md table{border-collapse:collapse;display:block;overflow:auto}.md th,.md td{text-align:left;padding:6px 14px 6px 0;border-bottom:1px solid var(--hover);vertical-align:top;overflow-wrap:break-word}
 .md blockquote{margin-left:0;padding:8px 14px;border-radius:12px;background:var(--well)}
 .md.wait::after{display:inline-block}.md.wait>:last-child{display:inline}
 .tok{display:flex;align-items:center;gap:10px;min-height:30px;font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}.tok .b{min-height:30px;width:30px;opacity:0}.tok .i{width:16px;height:16px}.seg:hover .tok .b,.tok .b:focus-visible{opacity:1}
@@ -373,3 +373,5 @@ pre.diff{font:13px/1.55 "Cascadia Code",Consolas,monospace;background:var(--well
 #inf{position:fixed;top:52px;right:26px;z-index:20;display:none;align-items:center;gap:4px;padding:5px 6px 5px 14px;border-radius:15px;background:var(--lift);box-shadow:var(--edge),var(--s3)}#inf.on{display:flex;animation:pal .2s var(--out)}#fq{width:min(230px,38vw);min-height:34px}#fq:focus-visible{outline:none}#fn{font-size:13.5px;min-width:58px;text-align:right;font-variant-numeric:tabular-nums}
 .paper{height:46vh;font-size:14.5px;line-height:1.6;resize:none}#prov:has(.paper){width:min(680px,calc(100vw - 32px))}
 #who>div{box-sizing:border-box;overflow-x:hidden}#who li,#who .fl span{overflow-wrap:anywhere;min-width:0}
+.queue{margin:14px 0 4px 44px;display:grid;gap:6px}.queue>p{font-size:14px}.queue>div{display:flex;align-items:center;gap:6px;padding:8px 8px 8px 16px;border-radius:16px;background:var(--well)}.queue>div span{flex:1;overflow-wrap:anywhere}@media(max-width:560px){.queue{margin-left:0}}
+.ck{font-style:normal;font-size:13px;padding:1px 9px;border-radius:9px;background:var(--well);color:var(--ink)}.ck.failed{font-weight:650}pre.diff.out{padding:10px 14px}.abt .fld.one{min-height:0}.autock{display:flex;align-items:center;gap:14px;justify-content:space-between;margin:10px 2px 4px}.autock small{display:block}

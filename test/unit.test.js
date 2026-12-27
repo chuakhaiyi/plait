@@ -17,7 +17,7 @@ test('an AI is told only what it has not seen', () => {
 test('long history keeps the newest part and says what was dropped', () => {
   const w = work(); w.segs[0].m[0].t = 'x'.repeat(90);
   const c = catchUp(w, 'gemini', Infinity, 60);
-  assert.match(c.text, /four/); assert.doesNotMatch(c.text, /xxx/); assert.match(c.text, /older messages were left out/);
+  assert.match(c.text, /four/); assert.doesNotMatch(c.text, /x{40}/); assert.match(c.text, /older messages were left out/);
   w.segs[1].m[1].t = 'y'.repeat(500); assert.equal(catchUp(w, 'gemini', Infinity, 60).count, 1);
 });
 test('commands', () => {
@@ -172,7 +172,7 @@ test('a team: approved once, at most two agents per AI, and a failed part moves 
   }); await s.engine.refresh(); setup.onAsk = (e, a) => { card = a; e.answer(a.id, { ok: true }); };
   await s.engine.send({ ai: 'claude', text: '/swarm big job' }); await s.idle();
   assert.match(s.runs[0].text, /You lead a team[\s\S]*Task:\nbig job/); assert.equal(card.kind, 'team'); assert.equal(card.tasks.length, 4); assert.ok(top <= 4);
-  assert.match(out.content[0].text, /## A \((Claude|ChatGPT)\)\ndid a\n[\s\S]*## B \(Claude\)\ndid b\n[\s\S]*## D \(ChatGPT\)\ndid d\n/); assert.equal(s.runs[1].consult, 'agent');
+  assert.match(out.content[0].text, /## A \((Claude|ChatGPT)\)\nEarlier try by Gemini failed: broken\ndid a\n[\s\S]*## B \(Claude\)\ndid b\n[\s\S]*## D \(ChatGPT\)\ndid d\n/); assert.equal(s.runs[1].consult, 'agent');
   setup.onAsk = (e, a) => e.answer(a.id, { ok: false }); await s.engine.send({ ai: 'claude', text: '/swarm again' }); await s.idle(); assert.equal(out.isError, true);
   s.engine.settings({ relay: 'off' }); await s.engine.send({ ai: 'claude', text: '/swarm x' }); await s.idle(); assert.match(JSON.stringify(s.engine.state().works), /turned off in Settings/); setup.onAsk = null; s.end();
 });
@@ -228,7 +228,7 @@ test('skills from a folder or GitHub', async () => {
 });
 test('an agent that says nothing has not done its part', async () => {
   let out; const s = setup(async (r, on) => { if (r.consult) { if (r.ai !== 'gemini') on.text('done'); return ok; } out = await callHub(r, 'run_agents', { tasks: [{ ai: 'gemini', title: 'A', brief: 'a' }, { ai: 'chatgpt', title: 'B', brief: 'b' }] }); on.text('x'); return ok; });
-  await s.engine.refresh(); s.engine.settings({ relay: 'allow' }); await s.engine.send({ ai: 'claude', text: '/swarm x' }); await s.idle(); assert.match(out.content[0].text, /## A \(ChatGPT\)\ndone/); assert.ok(s.one().segs[0].m.some(m => /without a report/.test(m.error))); s.end();
+  await s.engine.refresh(); s.engine.settings({ relay: 'allow' }); await s.engine.send({ ai: 'claude', text: '/swarm x' }); await s.idle(); assert.match(out.content[0].text, /## A \(ChatGPT\)\nEarlier try by Gemini failed.*\ndone/); assert.ok(s.one().segs[0].m.some(m => /without a report/.test(m.error))); s.end();
 });
 test('the lead can redo one failed part, and every agent is asked for a status', async () => {
   let out; const s = setup(async (r, on) => { on.text('done'); if (!r.consult) out = await callHub(r, 'run_agents', { tasks: [{ ai: 'gemini', title: 'A', brief: 'a', level: 'light' }] }); return ok; });
@@ -273,7 +273,7 @@ test('one answer cannot ask other AIs without end', async () => {
   await s.engine.refresh(); s.engine.settings({ relay: 'allow' }); await s.engine.send({ ai: 'claude', text: 'go' }); await s.idle(); assert.equal(refused, 3); s.end();
 });
 test('an answer shows what it changed, and the change can be taken back unless someone edited since', async () => {
-  const s = setup((r, on, n) => { fs.writeFileSync(path.join(r.cwd, 'a.txt'), n === 1 ? 'one\n' : 'one\ntwo\n'); if (n === 2) fs.writeFileSync(path.join(r.cwd, 'b.txt'), 'new'); on.session('x'); on.text('ok'); return ok; });
+  const s = setup((r, on, n) => { const put = (f, t) => { fs.writeFileSync(path.join(r.cwd, f), t); on.tool({ name: 'Write', path: path.join(r.cwd, f) }); }; put('a.txt', n === 1 ? 'one\n' : 'one\ntwo\n'); if (n === 2) put('b.txt', 'new'); on.session('x'); on.text('ok'); return ok; });
   const id = await s.engine.send({ ai: 'claude', text: 'go' }); await s.idle(); await s.engine.send({ id, ai: 'claude', text: 'more' }); await s.idle();
   const m = s.one().segs[0].m.filter(m => m.r === 'files'); assert.deepEqual(m[1].files.map(f => [f.f, f.how, f.add, f.del]), [['a.txt', 'edit', 1, 0], ['b.txt', 'new', 1, 0]]);
   const dir = path.join(s.dir, 'files', 'Unfiled'); fs.writeFileSync(path.join(dir, 'b.txt'), 'mine now');

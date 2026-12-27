@@ -23,7 +23,7 @@ function open(ai, args, opts = {}) {
   if (!cmd) throw Object.assign(new Error(`${PROGRAM[ai]} is not installed on this computer.`), { missing: true });
   const env = { ...(opts.env || process.env) }; for (const k in env) if (/^(CLAUDECODE|CLAUDE_CODE_(ENTRYPOINT|SSE_PORT|SESSION\w*))$/.test(k)) delete env[k]; // Plait may itself be started from Claude Code
   const child = spawn(cmd[0], [...cmd.slice(1), ...args], { windowsHide: true, ...opts, env });
-  live.add(child);
+  live.add(child); opts.born?.(child);
   child.errors = '';
   child.stderr.setEncoding('utf8').on('data', d => { child.errors = (child.errors + d).slice(-2000); });
   child.stdin.on('error', () => {}); // the program may exit while we are still writing
@@ -32,6 +32,7 @@ function open(ai, args, opts = {}) {
 }
 // The programs start helpers of their own, so end the whole tree.
 function kill(child) {
+  if (!child) return;
   if (child.exitCode !== null || !child.pid) return;
   if (process.platform === 'win32') execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
   else child.kill();
@@ -144,7 +145,8 @@ function claude(o) {
       if (!cur.wrote && cur.held.length < 12) return; // an error is also streamed as text, so wait for the first words
       cur.wrote = true; on.text(cur.held); cur.held = '';
     }
-    if (j.type === 'assistant' && !j.isApiErrorMessage && !j.error) for (const c of j.message.content) if (c.type === 'tool_use' && c.name !== 'ToolSearch') on.tool?.(toolLine(c.name, c.input));
+    if (j.type === 'assistant' && !j.isApiErrorMessage && !j.error) for (const c of j.message.content) if (c.type === 'tool_use' && c.name !== 'ToolSearch') on.tool?.({ id: c.id, ...toolLine(c.name, c.input) });
+    if (j.type === 'user' && Array.isArray(j.message?.content)) for (const c of j.message.content) if (c.type === 'tool_result') on.result?.(c.tool_use_id, !c.is_error, typeof c.content === 'string' ? c.content : (c.content || []).map(x => x.text || '').join('\n'));
     if (j.type === 'result') {
       const u = j.usage || {}, cached = u.cache_read_input_tokens || 0, error = j.is_error ? j.result || j.errors?.join('\n') || 'Claude stopped with an error.' : '';
       if (!j.is_error) { if (cur.held) { cur.wrote = true; on.text(cur.held); } else if (!cur.wrote && j.result) on.text(j.result); } // built-in commands answer without streaming
@@ -178,8 +180,8 @@ async function claudeAsk(cwd, from, ms) {
 /* ---------- ChatGPT, through Codex ---------- */
 const codexWindows = r => ['primary', 'secondary'].map(k => r?.rateLimits?.[k]).filter(Boolean).map(w => ({
   name: w.windowDurationMins > 11000 ? `${Math.round(w.windowDurationMins / 1440)} days` : w.windowDurationMins >= 10000 ? 'Week' : w.windowDurationMins ? `${Math.round(w.windowDurationMins / 60)} hours` : 'Limit', left: Math.max(0, 100 - w.usedPercent), resets: w.resetsAt ? w.resetsAt * 1000 : null }));
-async function codexOpen(handlers, env = {}) {
-  const child = open('chatgpt', ['app-server'], { env: { ...process.env, ...env } }), c = rpc(child, handlers);
+async function codexOpen(handlers, env = {}, born) {
+  const child = open('chatgpt', ['app-server'], { env: { ...process.env, ...env }, born }), c = rpc(child, handlers);
   await c.call('initialize', { clientInfo: { name: 'plait', title: 'Plait', version: '0.1.0' } });
   c.tell('initialized');
   return { child, ...c, close: () => kill(child) };
@@ -189,7 +191,7 @@ const CODEX_OFF = ['apps', 'plugins', 'remote_plugin', 'hooks', 'browser_use', '
 const codexLight = servers => ({ mcp_servers: Object.fromEntries(servers.map(n => [n, { enabled: false }])), features: Object.fromEntries(CODEX_OFF.map(f => [f, false])), agents: { enabled: false }, project_doc_max_bytes: 0,
   include_permissions_instructions: false, include_collaboration_mode_instructions: false, skills: { include_instructions: false, bundled: { enabled: false } } });
 function chatgpt(o) {
-  let c, cur = null, thread, model = ''; const conn = { dead: false };
+  let c, early, cur = null, thread, model = ''; const conn = { dead: false };
   const end = r => { const x = cur; cur = null; x?.resolve({ tokens: x.tokens, model, ...r }); };
   const request = async (method, p) => {
     if (o.consult && cur && o.may && method === 'item/fileChange/requestApproval' && !p.grantRoot) { const files = cur.files.get(p.itemId) || []; return { decision: files.length && o.may(files.flatMap(f => [f.path, f.kind?.move_path].filter(Boolean))) ? 'accept' : 'decline' }; }
@@ -213,10 +215,11 @@ function chatgpt(o) {
     if (!cur) return; const { on } = cur;
     if (method === 'item/agentMessage/delta') { if (cur.last && cur.last !== p.itemId) on.text('\n\n'); cur.last = p.itemId; cur.streamed.add(p.itemId); on.text(p.delta); }
     if (method === 'item/completed' && p.item.type === 'agentMessage' && !cur.streamed.has(p.item.id)) on.text(p.item.text);
+    if (method === 'item/completed' && p.item.type === 'commandExecution') on.result?.(p.item.id, !p.item.exitCode && p.item.status !== 'failed', p.item.aggregatedOutput || '');
     if (method === 'item/started') {
       const i = p.item;
-      if (i.type === 'commandExecution') on.tool?.({ name: 'Command', detail: i.command.slice(0, 300) });
-      if (i.type === 'fileChange') { cur.files.set(i.id, i.changes); i.changes.forEach(c => on.tool?.({ name: 'Edit', detail: path.basename(c.path), path: c.path })); }
+      if (i.type === 'commandExecution') on.tool?.({ id: i.id, name: 'Command', detail: i.command.slice(0, 300) });
+      if (i.type === 'fileChange') { cur.files.set(i.id, i.changes); i.changes.forEach(c => { on.tool?.({ name: 'Edit', detail: path.basename(c.path), path: c.path }); if (c.kind?.move_path) on.tool?.({ name: 'Edit', detail: path.basename(c.kind.move_path), path: c.kind.move_path }); }); }
       if (i.type === 'mcpToolCall') on.tool?.({ name: `${i.server}: ${i.tool.replace(/_/g, ' ')}`, detail: '' });
       if (i.type === 'webSearch') on.tool?.({ name: 'Web search', detail: i.query });
     }
@@ -230,13 +233,13 @@ function chatgpt(o) {
     if (!out) limits(on);
   }
   const ready = (async () => {
-    c = await codexOpen({ request, note }, { PLAIT_TOKEN: o.hub?.token || '' });
+    c = await codexOpen({ request, note }, { PLAIT_TOKEN: o.hub?.token || '' }, x => { early = x; });
     if (conn.dead) { c.close(); throw new Error('Stopped.'); }
     c.child.on('close', () => { conn.dead = true; end({ ok: false, error: c.child.errors.trim() || 'Codex closed before it finished.' }); });
     const config = o.light ? codexLight(Object.keys((await c.call('config/read', { includeLayers: false })).config?.mcp_servers || {})) : {};
     config.projects = { [o.cwd]: { trust_level: 'untrusted' } }; // or Codex trusts the folder and starts the programs its settings name
     if (o.effort) config.model_reasoning_effort = o.effort;
-    if (o.hub) (config.mcp_servers ||= {}).plait = { url: o.hub.url, bearer_token_env_var: 'PLAIT_TOKEN', tool_timeout_sec: 900 };
+    if (o.hub) (config.mcp_servers ||= {}).plait = { url: o.hub.url, bearer_token_env_var: 'PLAIT_TOKEN', tool_timeout_sec: 3600 };
     const ask = o.consult || o.edits !== 'allow';
     const rules = `Commands run in a sandbox that ${ask ? 'can only read' : 'can write only inside the working folder'}. If one needs more, run it with sandbox_permissions "require_escalated" and a short question in justification: the user then allows or refuses it. Change text files with apply_patch, not with a command, so that the user can see what changes.`;
     const p = { cwd: o.cwd, sandbox: ask ? 'read-only' : 'workspace-write', approvalPolicy: o.consult && !o.may ? 'never' : 'on-request', ...(o.model && { model: o.model }), config,
@@ -254,7 +257,7 @@ function chatgpt(o) {
       await c.call('turn/start', { threadId: thread, input });
     })().catch(e => { end({ ok: false, error: e.message, refused: refusal(e.message) }); conn.close(); });
   });
-  conn.close = () => { conn.dead = true; end({ ok: false, error: 'Stopped.' }); c?.close(); };
+  conn.close = () => { conn.dead = true; end({ ok: false, error: 'Stopped.' }); kill(c?.child || early); };
   return conn;
 }
 async function codexInfo(cwd) {
@@ -284,8 +287,8 @@ async function codexLogin(openUrl) {
 const agyWindows = u => (u?.command?.data?.groups || []).filter(g => /gemini/i.test(g.name)).flatMap(g => g.buckets)
   .map(b => ({ name: b.window === '5h' ? '5 hours' : 'Week', left: Math.round(b.remaining_fraction * 100), resets: Date.parse(b.reset_time) || null }));
 const agyUsage = async () => agyWindows(await json('gemini', ['usage', '--json']));
-async function agyOpen(cwd, handlers, dir) {
-  const child = open('gemini', ['acp', ...(dir ? ['--gemini-dir', dir] : [])], { cwd }), c = rpc(child, handlers);
+async function agyOpen(cwd, handlers, dir, born) {
+  const child = open('gemini', ['acp', ...(dir ? ['--gemini-dir', dir] : [])], { cwd, born }), c = rpc(child, handlers);
   await c.call('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'plait', version: '0.1.0' } });
   return { child, ...c, close: () => kill(child) };
 }
@@ -295,7 +298,7 @@ let agyAsked = 0;
 const nearby = raw => { const links = JSON.stringify(raw).match(/https?:\/\/[^\s"'\\]+/gi) || []; return !links.length || links.some(l => { try { const h = new URL(l).hostname.replace(/^\[|\]$/g, ''); return privateIp(h) || !h.includes('.') || /\.(local|lan|home|internal|localhost)$/i.test(h); } catch { return true; } }); };
 // light is a folder of Plait's own here: Antigravity reads plugins and rules from the folder it is given, and has no switch for them.
 function gemini(o) {
-  let c, cur = null, session, model = ''; const conn = { dead: false };
+  let c, early, cur = null, session, model = ''; const conn = { dead: false };
   const end = r => { const x = cur; cur = null; x?.resolve({ model, ...r }); };
   const request = async (method, p) => {
     if (method !== 'session/request_permission') throw new Error('Plait does not support this request.');
@@ -310,11 +313,11 @@ function gemini(o) {
   const note = (method, p) => {
     const u = p.update; if (method !== 'session/update' || !u || !cur?.asked) return;
     if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') cur.on.text(u.content.text);
-    if (u.sessionUpdate === 'tool_call') cur.on.tool?.({ name: (u.name || u.kind || 'Tool').replace(/_/g, ' '), detail: (u.title || '').slice(0, 300), path: u.kind === 'edit' ? u.locations?.[0]?.path : undefined });
+    if (u.sessionUpdate === 'tool_call') cur.on.tool?.({ id: u.toolCallId, name: (u.name || u.kind || 'Tool').replace(/_/g, ' '), detail: (u.title || '').slice(0, 300), path: u.kind === 'edit' ? u.locations?.[0]?.path : undefined }); if (u.sessionUpdate === 'tool_call_update' && u.status === 'failed') cur.on.result?.(u.toolCallId, false, JSON.stringify(u.rawOutput || u.content || ''));
   };
   const ready = (async () => {
     if (o.light) fs.mkdirSync(o.light, { recursive: true });
-    c = await agyOpen(o.cwd, { request, note }, o.light);
+    c = await agyOpen(o.cwd, { request, note }, o.light, x => { early = x; });
     if (conn.dead) { c.close(); throw new Error('Stopped.'); }
     c.child.on('close', () => { conn.dead = true; end({ ok: false, error: c.child.errors.trim() || 'Gemini closed before it finished.' }); });
     const setup = { cwd: o.cwd, mcpServers: o.hub ? [{ type: 'http', name: 'plait', url: o.hub.url, headers: [{ name: 'Authorization', value: `Bearer ${o.hub.token}` }] }] : [], ...(o.system && { _meta: { antigravity: { systemPrompt: { append: o.system } } } }) };
@@ -341,7 +344,7 @@ function gemini(o) {
       end({ ok: false, error: e.message, limit, refused: !limit && refusal(e.message) }); conn.close();
     });
   });
-  conn.close = () => { conn.dead = true; end({ ok: false, error: 'Stopped.' }); c?.close(); };
+  conn.close = () => { conn.dead = true; end({ ok: false, error: 'Stopped.' }); kill(c?.child || early); };
   return conn;
 }
 async function agyInfo(cwd) {
@@ -362,4 +365,4 @@ async function info(ai, cwd) {
   try { return await INFO[ai](cwd); } catch (e) { return { state: e.missing ? 'missing' : 'error', error: e.message, windows: [], commands: [], models: [], mcp: [], plugins: [] }; }
 }
 
-module.exports = { find, PROGRAM, codexOpen, agyOpen, connect, refusal, info, codexLogin, killAll, claudeWindows, codexWindows, agyWindows, toolLine };
+module.exports = { find, PROGRAM, codexOpen, agyOpen, connect, refusal, info, codexLogin, kill, killAll, claudeWindows, codexWindows, agyWindows, toolLine };

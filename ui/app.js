@@ -72,16 +72,16 @@ function paint() {
   const p = plan(), busy = R.v === 'work' && S.busy.includes(R.id); c.className = 'comp ' + p.ai;
   $('aiB').innerHTML = nm(p.ai) + ic('chev', 'chev');
   if ($('spB')) $('spB').innerHTML = spIcon(p.sp) + `<span>${p.sp ? esc(p.sp.name) : 'Unfiled'}</span>` + ic('chev', 'chev');
-  const b = c.querySelector('.send'); b.disabled = !busy && !p.t.trim(); b.dataset.busy = busy ? 1 : ''; b.setAttribute('aria-label', busy ? 'Stop' : 'Send');
-  if (b.dataset.icon !== String(busy)) { b.dataset.icon = busy; b.innerHTML = ic(busy ? 'stop' : 'send'); }
+  const b = c.querySelector('.send'), stop = busy && !p.t.trim(); b.disabled = !busy && !p.t.trim(); b.dataset.busy = stop ? 1 : ''; b.setAttribute('aria-label', stop ? 'Stop' : busy ? 'Send when this answer is done' : 'Send');
+  if (b.dataset.icon !== String(stop)) { b.dataset.icon = stop; b.innerHTML = ic(stop ? 'stop' : 'send'); }
   if (R.v === 'work') price(p.ai);
   const n = Math.ceil(p.t.length / 4) + (R.v === 'work' && p.ai !== last(work()) ? cost.n : 0);
-  $('est').textContent = busy ? elapsed(work()) : p.t.trim() ? `about ${k(n)} token${n === 1 ? '' : 's'}` : '';
+  $('est').textContent = busy ? (p.t.trim() ? 'Sends when this answer is done' : elapsed(work())) : p.t.trim() ? `about ${k(n)} token${n === 1 ? '' : 's'}` : '';
   $('clips').innerHTML = files.map((f, i) => `<button type="button" class="b chip" data-a="unclip" data-v="${i}" title="Remove">${ic('file')}${esc(f.split(/[\\/]/).pop())}${ic('shut')}</button>`).join('');
   $('why').textContent = why(p);
 }
-const elapsed = w => { const t = w.segs.at(-1)?.m.findLast(m => m.r === 'you')?.at, s = t ? Math.max(0, Math.round((Date.now() - t) / 1000)) : 0; return `Working, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-setInterval(() => { if (S && R.v === 'work' && S.busy.includes(R.id) && $('est') && work()?.full) $('est').textContent = elapsed(work()); }, 1000);
+const elapsed = w => { const t = w.segs.at(-1)?.m.findLast(m => m.r === 'you')?.at, s = t ? Math.max(0, Math.round((Date.now() - t) / 1000)) : 0; const q = S.quiet?.[w.id]; return q ? `No sign from ${AI[last(w)]} for ${Math.floor((Date.now() - q) / 60000)} min. You can wait or stop it.` : `Working, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+setInterval(() => { if (S && R.v === 'work' && S.busy.includes(R.id) && $('est') && work()?.full && !$('ask')?.value.trim()) $('est').textContent = elapsed(work()); }, 1000);
 const comp = ph => `<form class="comp"><div id="clips"></div><textarea id="ask" rows="1" placeholder="${esc(ph)}" aria-label="Message" aria-controls="slash"></textarea><div class="tools"><button type="button" class="b ico" data-a="attach" aria-label="Attach files" title="Attach files">${ic('clip')}</button><button type="button" class="b" id="aiB" data-a="ai" aria-haspopup="true" aria-label="Choose AI"></button>${R.v === 'home' ? '<button type="button" class="b" id="spB" data-a="sp" aria-haspopup="true" aria-label="Choose space"></button>' : ''}<button type="button" class="b ico" data-a="cmds" aria-label="Commands and skills" title="Commands and skills">${ic('slash')}</button><span id="est" class="soft" title="Your message and the messages this AI has not seen. Its own instructions and plugins add more."></span><button class="b go send"></button></div></form><p class="why" id="why" aria-live="polite"></p>`;
 
 /* ---------- sidebar ---------- */
@@ -126,6 +126,8 @@ function groups(L) {
 const usageLine = m => m.tokens ? `<span title="Tokens. In includes the AI's own instructions and plugins. Cached text was already read earlier and costs less.">${k(m.tokens.in - m.tokens.cached)} in, ${k(m.tokens.out)} out${m.tokens.cached ? `, ${k(m.tokens.cached)} cached` : ''}${m.model ? ` · ${esc(m.model)}` : ''}</span>` : '';
 function message(m, ai, id) {
   if (m.r === 'files') return filesCard(m);
+  if (m.r === 'note') return `<p class="did soft">${ic('back')} ${esc(m.t.split('.')[0])}.</p>`;
+  if (m.r === 'check') return `<details class="did chk"><summary class="soft">${ic(m.ok ? 'ok' : 'shut')}${m.ok ? 'Check passed' : 'Check failed'}: ${esc(clip(m.t, 60))}${ic('chev', 'chev')}</summary><pre class="diff out">${esc(m.out || 'It printed nothing.')}</pre></details>`;
   if (m.r === 'you') { const long = m.t.length > 1400 || m.t.split('\n').length > 16; return `<div class="msg you ${long ? 'long' : ''}" id="${id}">${esc(m.t)}${m.files?.length ? `<small>${ic('file')}${m.files.map(esc).join(', ')}</small>` : ''}</div>${long ? '<button class="b more" data-a="unfold">Show all</button>' : ''}`; }
   if (m.r === 'aside') return `<details class="aside ${m.ai}" ${m.live || m.by === 'you' ? 'open' : ''}><summary>${nm(m.ai)} <span class="soft">${m.part ? esc(m.part) : m.by === 'you' ? 'answered on the side' : `was asked by ${esc(AI[m.by])}`}</span>${ic('chev', 'chev')}</summary>${m.by === 'you' ? '' : `<p class="soft q">${esc(m.q)}</p>`}<div class="msg md ${m.live ? 'wait' : ''}" id="${id}">${md(m.t)}</div>${m.error ? `<p class="soft">${esc(m.error)}</p>` : ''}${m.wrote?.length ? `<small class="soft">${ic('file')}Changed ${m.wrote.map(p => esc(p.split(/[\\/]/).pop())).join(', ')}</small>` : ''}<p class="tok">${usageLine(m)}</p></details>`;
   return `<div class="msg md ${ai} ${m.live ? 'wait' : ''}" id="${id}">${md(m.t)}</div>${m.live ? '' : `<p class="tok">${usageLine(m)}${notes(m)}${m.cut ? '<span>Stopped early</span>' : ''}<button class="b ico" data-a="copyMsg" data-v="${id}" aria-label="Copy" title="Copy">${ic('copy')}</button></p>`}`;
@@ -160,8 +162,9 @@ function askCard(a) {
 }
 function limitCard(w) {
   const next = order().filter(a => a !== w.limit.ai && usable(a)), n = pick.next || next[0];
-  if (!n) return `<section class="hand"><h2>${AI[w.limit.ai]} has reached its limit ${until(w.limit)}</h2><p class="soft">No other AI is ready. Connect one in the sidebar, or wait.</p><div class="acts"><button class="b up" data-a="wait">${ic('clock')}Wait</button></div></section>`;
-  return `<section class="hand ${n}" aria-label="Continue with another AI"><h2>${AI[w.limit.ai]} is out ${until(w.limit)}. Continue with ${AI[n]}?</h2><p class="soft">Next in your order${tight(n) ? `, ${tight(n).left}% of its plan left` : ''}. It can open the same files.</p><textarea id="brief" aria-label="Brief for the next AI"></textarea><p class="soft" id="briefN"></p><div class="acts"><button class="b go" data-a="cont" data-v="${n}">${ic(n)}Continue with ${AI[n]}</button><button class="b up" data-a="wait">${ic('clock')}Wait for ${AI[w.limit.ai]}</button>${next.filter(a => a !== n).map(a => `<button class="b" data-a="nextai" data-v="${a}">Use ${AI[a]} instead</button>`).join('')}</div></section>`;
+  const selfB = w => w.limit.resets ? `<button class="b ${w.resume ? '' : 'up'}" data-a="later" aria-pressed="${!!w.resume}">${ic('sync')}${w.resume ? 'Will continue by itself. Cancel' : 'Continue by itself then'}</button>` : '';
+  if (!n) return `<section class="hand"><h2>${AI[w.limit.ai]} has reached its limit ${until(w.limit)}</h2><p class="soft">No other AI is ready. Connect one in the sidebar, or wait.</p><div class="acts">${selfB(w)}<button class="b up" data-a="wait">${ic('clock')}Wait</button></div></section>`;
+  return `<section class="hand ${n}" aria-label="Continue with another AI"><h2>${AI[w.limit.ai]} is out ${until(w.limit)}. Continue with ${AI[n]}?</h2><p class="soft">Next in your order${tight(n) ? `, ${tight(n).left}% of its plan left` : ''}. It can open the same files.</p><textarea id="brief" aria-label="Brief for the next AI"></textarea><p class="soft" id="briefN"></p><div class="acts"><button class="b go" data-a="cont" data-v="${n}">${ic(n)}Continue with ${AI[n]}</button>${selfB(w)}<button class="b up" data-a="wait">${ic('clock')}Wait for ${AI[w.limit.ai]}</button>${next.filter(a => a !== n).map(a => `<button class="b" data-a="nextai" data-v="${a}">Use ${AI[a]} instead</button>`).join('')}</div></section>`;
 }
 async function fillBrief(w, ai) { const c = await plait.preview(w.id, ai); if (!$('brief')) return; $('brief').value = c.brief; $('briefN').textContent = `Sent with the last ${c.count} messages, about ${k(c.tokens)} tokens.`; }
 
@@ -190,7 +193,7 @@ function draw(enter) {
     const top = `<button class="b ico back" data-a="space" data-v="${s ? s.id : ''}" aria-label="Back to ${s ? esc(s.name) : 'Unfiled'}">${ic('back')}</button><h1>${esc(w.t)}</h1>${total ? `<span class="soft t" title="Tokens used by this work, in and out, without cached text">${k(total)} tokens</span>` : ''}<div class="r"><button class="b t" data-a="move" aria-haspopup="true">${spIcon(s)}${s ? esc(s.name) : 'Unfiled'}</button><button class="b t" data-a="label" aria-haspopup="true">${ic('tag')}${esc(w.label || 'Add label')}</button><button class="b up" data-a="who" aria-pressed="${st.classList.contains('who')}">${ic('who')}Who did what</button><button class="b ico" data-a="more" aria-label="More" title="More" aria-haspopup="true">${ic('more')}</button></div>`, out = w.limit && !busy && !usable(w.limit.ai), dock = !out, key = w.id + dock;
     if (enter || shell !== key) { shell = key; m.innerHTML = `<div class="col"><div class="top"></div><div class="talk"></div>${dock ? `<div class="dock">${comp('Reply, or switch AI and keep going')}</div>` : ''}</div>`; }
     const talk = m.querySelector('.talk'); sync(m.querySelector('.top'), [top]);
-    sync(talk, [...thread(w), `${busy && !live && !asks.length ? `<p class="busy ${last(w)}"><span class="wait"></span>${AI[last(w)]} is working</p>` : ''}`, ...asks.map(askCard), `${w.error ? `<section class="hand"><h2>That did not work</h2><p class="soft">${esc(w.error)}</p><div class="acts"><button class="b up" data-a="retry">Try again</button><button class="b" data-a="clearErr">Dismiss</button></div></section>` : ''}`, out ? limitCard(w) : '']);
+    sync(talk, [...thread(w), `${busy && !live && !asks.length ? `<p class="busy ${last(w)}"><span class="wait"></span>${AI[last(w)]} is working</p>` : ''}`, ...asks.map(askCard), `${w.error ? `<section class="hand"><h2>${cutOff(w) ? 'The answer is not finished' : 'That did not work'}</h2><p class="soft">${esc(w.error)}</p><div class="acts"><button class="b up" data-a="retry">${cutOff(w) ? 'Continue' : 'Try again'}</button><button class="b" data-a="clearErr">Dismiss</button></div></section>` : ''}`, out ? limitCard(w) : '', w.queue?.length ? `<section class="queue" aria-label="Waiting to be sent"><p class="soft">${busy ? 'Next, when this answer is done' : 'Waiting'}</p>${w.queue.map((q, i) => `<div><span>${esc(clip(q.text, 160))}</span>${busy ? '' : `<button class="b up" data-a="unwait" data-v="${i}">Send now</button>`}<button class="b ico" data-a="unqueue" data-v="${i}" aria-label="Remove" title="Remove">${ic('shut')}</button></div>`).join('')}</section>` : '']);
     const says = talk.querySelectorAll('.says'); let skip = enter && !jump ? w.segs.reduce((n, s) => n + s.m.length, 0) - 30 : 0; const early = skip > 0; // the last screens first, the rest once they are on screen
     w.segs.forEach((s, i) => { sync(says[i], body(s, i, skip)); skip -= s.m.length; });
     if (early) requestIdleCallback(() => { if (R.v !== 'work' || R.id !== w.id) return; const up = m.scrollHeight - m.scrollTop, end = up - m.clientHeight < 90; draw(); m.scrollTop = end ? 1e7 : m.scrollHeight - up; if (end) requestAnimationFrame(() => { m.scrollTop = 1e7; }); }, { timeout: 500 });
@@ -233,8 +236,13 @@ function slash() {
 function choose(v) { const t = $('ask'); t.value = v + ' '; t.focus(); $('slash').classList.remove('open'); paint(); }
 
 /* ---------- actions ---------- */
+// An answer that broke off can go on from where it stopped.
+const cutOff = w => { const m = w.segs.at(-1)?.m.findLast(m => m.r === 'ai' || m.r === 'you'); return m?.r === 'ai' && !!m.cut; };
 async function send() {
-  const p = plan(); if (R.v === 'work' && S.busy.includes(R.id)) return plait.stop(R.id);
+  const p = plan(); if (R.v === 'work' && S.busy.includes(R.id)) {
+    if (!p.t.trim()) return plait.stop(R.id); const key = page();
+    try { await plait.send({ id: R.id, ai: p.ai, text: p.t, files: draft().f }); drafts[key] = { t: '', f: [] }; storeDrafts(); if ($('ask') && page() === key) $('ask').value = ''; draw(); $('main').scrollTop = 1e7; } catch (e) { oops(e); } return;
+  }
   if (!p.t.trim()) return;
   document.querySelector('.send').classList.add('fly'); $('slash').classList.remove('open');
   const from = R.v === 'work' ? last(work()) : null, key = page(), sent = draft().f;
@@ -306,9 +314,12 @@ const act = {
   who(v, el) { el.setAttribute('aria-pressed', $('stage').classList.toggle('who')); }, stmt() { const w = work(); change(w.id, { statement: statement(w) }); }, file(v) { plait.showFile(R.id, work().files[v].path); },
   copy() { copy($('stm').value); }, copyMsg(v) { const [, s, i] = v.split('-'); rich($(v), work().segs[s].m[i].t); },
   yes: v => plait.answer(v, { ok: true }), always: v => plait.answer(v, { ok: true, always: true }), no: v => plait.answer(v, { ok: false }),
+  later() { plait.edit(R.id, { resume: !work().resume }); if (!work().resume) toast('It continues when the limit resets, as long as Plait is open.'); },
+  unqueue(v) { plait.edit(R.id, { queue: work().queue.map((_, i) => i).filter(i => i !== +v) }); },
+  async unwait(v) { const w = work(), q = w.queue[+v]; try { await plait.edit(w.id, { queue: w.queue.map((_, i) => i).filter(i => i !== +v), error: null }); await plait.send({ id: w.id, ai: q.ai, text: q.text, files: q.files }); } catch (e) { oops(e); } },
   nextai(v) { pick.next = v; draw(); }, wait() { plait.edit(R.id, { limit: null }); }, clearErr() { plait.edit(R.id, { error: null }); },
   async cont(v) { const id = R.id, text = $('brief').value; pick = {}; fresh = true; try { await plait.send({ id, ai: v, text: 'Continue this work.\n\n' + text }); } catch (e) { oops(e); } },
-  async retry() { const w = work(), m = w.segs.at(-1).m.findLast(m => m.r === 'you'); try { await plait.send({ id: w.id, ai: plan().ai, text: m.t }); } catch (e) { oops(e); } },
+  async retry() { const w = work(), m = w.segs.at(-1).m.findLast(m => m.r === 'you'); try { await plait.send({ id: w.id, ai: plan().ai, text: cutOff(w) ? 'Your answer broke off. Continue exactly where you stopped. Check the files first if you were changing any.' : m.t }); } catch (e) { oops(e); } },
   undo() { $('toast').classList.remove('on'); toast.undo?.(); toast.undo = null; },
 };
 const copy = t => navigator.clipboard.writeText(t).then(() => toast('Copied'), () => toast('Could not copy. Select the text instead.'));
@@ -330,7 +341,7 @@ document.addEventListener('submit', e => {
   plait.answer(id, { ok: true, answers });
 });
 document.addEventListener('input', e => { const i = e.target.id; if (i === 'ask') { hot = 0; paint(); slash(); } if (i === 'q') hits(); if (i === 'fq') lookFor(e.target.value.trim()); if (i === 'tf') { filter = e.target.value; const q = filter.toLowerCase(); $('cm').innerHTML = cmdList(info(tab).commands.filter(c => (c.name + ' ' + c.about).toLowerCase().includes(q))); } });
-document.addEventListener('change', e => { if (e.target.id === 'stm') plait.edit(R.id, { statement: e.target.value }); if (e.target.id === 'sab') { const s = space(R.id); s.about = e.target.value.trim(); about.open = s.id; saveSettings(); } });
+document.addEventListener('change', e => { if (e.target.id === 'stm') plait.edit(R.id, { statement: e.target.value }); if (e.target.id === 'sab') { const s = space(R.id); s.about = e.target.value.trim(); about.open = s.id; saveSettings(); } if (e.target.id === 'sck') { const s = space(R.id); s.check = e.target.value.trim(); if (!s.check) delete s.auto; about.open = s.id; saveSettings(); draw(); } });
 document.addEventListener('contextmenu', e => { const r = e.target.closest('.row'), s = e.target.closest('#spaces li'); if (r) { e.preventDefault(); const b = r.getBoundingClientRect(); if ($('find').open) $('find').close(); rowMenu(r.dataset.v, e.clientX || b.left + 20, e.clientY || b.bottom); } else if (s) { e.preventDefault(); act.editsp(s.dataset.id); } });
 document.addEventListener('keydown', e => {
   const menu = $('slash').classList.contains('open');
@@ -341,7 +352,7 @@ document.addEventListener('keydown', e => {
     if (menu && ['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); const n = document.querySelectorAll('[data-s]').length; hot = (hot + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; return slash(); }
     if (menu && (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey))) { e.preventDefault(); return choose($('s' + hot).dataset.s); }
     if (e.key === 'ArrowUp' && !e.target.value && R.v === 'work') { const m = work().segs.flatMap(s => s.m).findLast(m => m.r === 'you'); if (m) { e.preventDefault(); e.target.value = m.t; paint(); } return; }
-    if (e.key === 'Enter' && !e.shiftKey && (S.settings.enter !== 'ctrl' || e.ctrlKey)) { e.preventDefault(); if (!(R.v === 'work' && S.busy.includes(R.id))) send(); }
+    if (e.key === 'Enter' && !e.shiftKey && (S.settings.enter !== 'ctrl' || e.ctrlKey)) { e.preventDefault(); if (e.target.value.trim()) send(); }
   }
   if (e.target.id === 'q' && e.key === 'Enter') $('hits').querySelector('button')?.click();
   if (e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!$('find').open) act.find(); }
@@ -381,6 +392,7 @@ plait.on((type, d) => {
   if (type === 'go') return act.work(d);
   if (type === 'gone') { works.delete(d); stale(); return; }
   if (type === 'info') { S.info[d.ai] = d.info; nav(); if (R.v === 'settings') part('ais'); else if (R.v === 'tools' && document.activeElement?.id !== 'tf') draw(); else paint(); return; }
+  if (type === 'quiet') { (S.quiet ||= {})[d.id] = d.at; return; }
   if (type === 'servers') { S.servers = d; if (R.v === 'tools') draw(); return; }
   if (type === 'asks' || type === 'busy') { S[type] = d; if (fixed()) nav(); else draw(); return; }
   S[type] = d; stale(); nav();

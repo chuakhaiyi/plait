@@ -35,11 +35,22 @@ Every AI can open web pages. Seeing your screen is off until you turn it on in S
 ## Reading and keeping answers
 
 - Formulas in LaTeX are drawn, and every code block has a copy button. Copying an answer keeps its formatting in Word and similar programs.
-- Before an AI changes a file, you see the lines it changes. After each answer you see which files changed and can undo it.
+- Before an AI changes a file, you see the lines it changes. After each answer you see which files changed and can undo it. Undo only touches files that Plait saw the AI write. Files that may be yours or another conversation's are listed, but left alone.
 - `Ctrl+K` finds a word in any conversation and opens it at that place. `Ctrl+F` searches the open one.
 - Conversations and whole spaces can be saved as Word, PDF or Markdown.
 - A space can hold instructions and files that every AI there gets, and passages you saved. Its menu writes one AI-use statement for all its work and lists the web pages named in it as BibTeX.
 - Other keys: `Ctrl+N` new, `Ctrl+,` settings, `Alt+Y` and `Alt+N` to answer a permission question, up arrow in an empty message box for your last message, `Esc` to stop an answer.
+
+## Long and unattended work
+
+- **Send while it works:** a message you send during an answer waits and goes next. An empty message box stops the answer.
+- **Check after changes:** in a space, open "What every AI should know here" and enter a command such as `npm test`. The AIs can run it, after asking you, and see the real result. If you let it run without asking, Plait runs it after every change and gives a failure back to the AI once. The command runs code the AI has just written, with your rights, so allow this only for projects you trust.
+- **When a limit resets:** the "is out" card can continue the work by itself, as long as Plait is open.
+- **When something breaks:** a short fault is tried again in the same session. A cut answer is marked and can be continued, also after Plait was closed.
+- **Handing over:** the next AI gets what you asked for from the start, the last failures, the state of the check and the newest messages.
+- **Small models:** long conversations with an AI you added are shortened to fit the room its model has.
+
+The reasons and the sources are in [AI agent harness design](reports/AI%20agent%20harness%20design.md).
 
 ## Where things are
 
@@ -58,6 +69,6 @@ Settings files inside a folder are not loaded, for the same reason. Your own Cla
 ## Develop
 
 - `npm install`, then `npm start`
-- `npm test` runs the logic tests. They use no AI plan.
+- `npm test` runs the logic tests. They use no AI plan. `test/harness.test.js` covers undo, handoff, retries, checks and teams.
 - `npm run build` makes `dist/Plait-Setup-<version>.exe`.
 - To release: raise the version in `package.json`, build, then `gh release create v<version> dist/Plait-Setup-<version>.exe`.

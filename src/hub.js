@@ -9,14 +9,15 @@ const tools = (ais, x = {}) => [
   ...(!ais.length ? [] : [
   { name: 'ask_ai', description: `Ask one of the user's other AIs and get its full answer. Good for a second opinion, a review, or a different approach. It sees only what you write, so include everything it needs. Connected now:\n${ais.map(a => `- ${a.id}: ${a.about}`).join('\n')}`,
     inputSchema: obj({ ai: { type: 'string', enum: ais.map(a => a.id) }, question: str() }) },
-  { name: 'run_agents', description: `Give separate parts of a larger task to several AIs at the same time, and get every report back. Use it for 2 to 8 parts that do not depend on each other. Send a single part only to redo one that failed. For a small task do the work yourself. An agent sees only its brief. It can read files in the working folder and search the web. It can create and change only the files you list for it, and it cannot run commands, so run tests yourself afterwards. Agents:\n${ais.map(a => `- ${a.id}: ${a.about}`).join('\n')}\n- self: another copy of you`,
+  { name: 'run_agents', description: `Give separate parts of a larger task to several AIs at the same time, and get every report back. Use it for 2 to 8 parts that do not depend on each other. Send a single part only to redo one that failed. Long reports are shortened, and read_work gives you the rest. For a small task do the work yourself. An agent sees only its brief. It can read files in the working folder and search the web. It can create and change only the files you list for it, and it cannot run commands, so run tests yourself afterwards. Agents:\n${ais.map(a => `- ${a.id}: ${a.about}`).join('\n')}\n- self: another copy of you`,
     inputSchema: obj({ tasks: { type: 'array', minItems: 1, maxItems: 8, items: obj({ ai: { type: 'string', enum: ['self', ...ais.map(a => a.id)] }, title: str('A few words'), brief: str('Everything the agent needs'),
       level: { type: 'string', enum: ['light', 'standard', 'heavy'], description: 'light: a small, cheap model for simple work. standard: the usual model. heavy: the strongest model, for hard reasoning.' },
       files: { type: 'array', items: str(), description: 'Files or folders this agent may write, relative to the working folder. No two agents may share one. Leave out if it only reads.' } }, ['ai', 'title', 'brief', 'level']) } }) }]),
   ...(x.ask ? [{ name: 'ask_user', description: 'Ask the user a question with choices and wait for the answer. Use it only when you cannot decide without them. They can also type an answer of their own.',
     inputSchema: obj({ questions: { type: 'array', minItems: 1, maxItems: 4, items: obj({ question: str(), options: { type: 'array', minItems: 2, maxItems: 5, items: obj({ label: str('1 to 5 words'), note: str() }, ['label']) }, many: { type: 'boolean' } }, ['question', 'options']) } }) }] : []),
   { name: 'search_work', description: 'Search the user\'s earlier conversations saved in Plait, across all their AIs. Returns ids and titles.', inputSchema: obj({ query: str() }) },
-  { name: 'read_work', description: 'Read one earlier conversation from Plait by the id that search_work returned.', inputSchema: obj({ id: str() }) },
+  { name: 'read_work', description: 'Read one earlier conversation from Plait by the id that search_work returned, or a long report by the id given with it. It comes in parts.', inputSchema: obj({ id: str(), find: str('Start near this text'), start: { type: 'integer', description: 'Where to continue' } }, ['id']) },
+  ...(x.check ? [{ name: 'run_check', description: `Run the user's own check for this folder (${x.check}) and get its result. Use it after you change files and before you say the work is done.`, inputSchema: obj({}) }] : []),
   ...(x.web ? [PAGE] : []),
   ...(x.screen ? [{ name: 'see_screen', description: 'Get a picture of the user\'s screen as it is now. The user is asked each time. Use it only when they want help with something on their screen.', inputSchema: obj({ why: str('What you want to see, for the user') }) }] : []),
   ...(x.skill ? [{ name: 'read_skill_file', description: 'Read a supporting file of the skill in use, by the path its instructions mention.', inputSchema: obj({ file: str() }) }] : []),
@@ -44,8 +45,9 @@ function createHub(callTool, offer) {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
       res.write(': working\n\n');
       const beat = setInterval(() => res.write(': working\n\n'), 10000);
+      const gone = new AbortController(); res.on('close', () => gone.abort());
       let result;
-      try { const r = await callTool(turn, j.params.name, j.params.arguments || {}); result = typeof r === 'string' ? { content: [{ type: 'text', text: r }] } : r; }
+      try { const r = await callTool(turn, j.params.name, j.params.arguments || {}, gone.signal); result = typeof r === 'string' ? { content: [{ type: 'text', text: r }] } : r; }
       catch (e) { result = { isError: true, content: [{ type: 'text', text: e.message }] }; }
       clearInterval(beat);
       res.end(`event: message\ndata: ${reply({ result })}\n\n`);
