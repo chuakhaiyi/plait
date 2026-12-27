@@ -2,9 +2,11 @@
 
 One Windows app for your own AIs: Claude, ChatGPT, Gemini, local models and any service that uses the OpenAI chat format. It keeps your work in spaces, shows which AI did what, and lets another AI carry on when one runs out. Design notes and sources are in [PROPOSAL.md](PROPOSAL.md).
 
+Plait is free and open source under the [MIT licence](LICENSE). It is an independent project and is not made or endorsed by Anthropic, OpenAI or Google.
+
 ## Install
 
-Download `Plait-Setup-<version>.exe` from this repository's Releases page and open it. It installs for your Windows account only and needs no administrator rights.
+Download it from [the website](https://plait.convistudio.workers.dev/download) or [the releases page](https://github.com/chuakhaiyi/plait-site/releases/latest) and open it. It installs for your Windows account only and needs no administrator rights.
 
 The file is not signed, so Windows SmartScreen may warn about it. Smart App Control, if it is on, blocks it.
 
@@ -74,7 +76,7 @@ It is online at https://plait.convistudio.workers.dev. To publish your changes, 
 
 The public repository `chuakhaiyi/plait-site` holds the installers and a copy of `site/`.
 
-The download buttons lead to `site/download.html`, which starts the download and explains the Windows warning. With each release, change `VERSION` and `HASH` at the top of `site/common.js`; `npm test` fails if they do not match `package.json` and the built installer. The installer itself goes in the releases of `chuakhaiyi/plait-site`. This repository, with the app's code, stays private.
+The download buttons lead to `site/download.html`, which starts the download and explains the Windows warning. With each release, change `VERSION` and `HASH` at the top of `site/common.js`; `npm test` fails if they do not match `package.json` and the built installer. The installer itself goes in the releases of `chuakhaiyi/plait-site`.
 
 The site copies its icons and colours from the app. `npm test` fails when the two stop matching. The screenshots in `site/img/` show made-up work. The design rules are in [DESIGN.md](DESIGN.md).
 
@@ -83,4 +85,12 @@ The site copies its icons and colours from the app. `npm test` fails when the tw
 - `npm install`, then `npm start`
 - `npm test` runs the logic tests. They use no AI plan. `test/harness.test.js` covers undo, handoff, retries, checks and teams.
 - `npm run build` makes `dist/Plait-Setup-<version>.exe`.
-- To release: raise the version in `package.json`, build, then `gh release create v<version> dist/Plait-Setup-<version>.exe`.
+- To release: raise the version in `package.json` and run `npm run build`. Then set `VERSION` and `HASH` in `site/common.js`, run `gh release create v<version> dist/Plait-Setup-<version>.exe -R chuakhaiyi/plait-site`, and publish the website.
+
+## Contribute
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as [SECURITY.md](SECURITY.md) explains.
+
+## Licence
+
+[MIT](LICENSE). Plait also includes [Electron](https://github.com/electron/electron), [marked](https://github.com/markedjs/marked), [DOMPurify](https://github.com/cure53/DOMPurify) and [Temml](https://github.com/ronkok/Temml), each under its own licence. The AI programs that Plait runs are not included and have their own terms.

@@ -67,7 +67,7 @@ The app opens like the AI apps you already use, with a message box. It gets orga
 
 **Not possible:** reading your existing chats live from the Claude or ChatGPT websites. Their terms prohibit automated extraction. Old chats come in through each vendor's official export file instead. New work should start inside the app, because that is what the app can record.
 
-**If you publish it:** a free, open-source app keeps the ChatGPT route open. A paid one needs OpenAI's approval and a fresh check of the Claude and Google terms.
+**Plait is free and open source.** OpenAI opens this route to open-source tools. A paid version would need OpenAI's approval and a fresh check of the Claude and Google terms.
 
 ## Architecture
 
