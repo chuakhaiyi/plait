@@ -18,7 +18,7 @@ Plait looks for a new release when it opens and installs it when you close it. Y
 
 Type `/` in a message.
 
-- `/swarm`: one AI splits a big task and leads the others. Each agent can write only the files it was given and cannot run commands. Simple parts go to a small model and hard parts to a strong one. You approve the team first.
+- `/swarm`: one AI splits a big task and leads the others. Each agent can write only the files it was given and cannot run commands. Simple parts go to a small model and hard parts to a strong one. It can also let several AIs make the same thing and merge the best parts, and it retries a part that failed. You approve the team first. The race, retry and proof rules were inspired by [pstack](https://github.com/cursor/plugins/tree/main/pstack).
 - `/compare` and `/review`: other AIs answer the same question, or check the last answer.
 - `@name question`: asks one other AI on the side.
 - `/council`, `/explain`, `/quiz`, and your own.

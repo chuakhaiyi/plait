@@ -19,7 +19,10 @@ Use `standard` level, or `heavy` when the question needs hard reasoning. Do not 
 
 ## 3. Check
 - Open the sources behind the claims that decide the answer. Drop any claim its source does not support.
+- If an AI gave no answer or no links, ask it once more. If that fails too, go on without it and say so.
 - Two AIs citing the same page is one source, not two.
+- Find the one fact the answer rests on most, and check that one hardest.
+- If they answered different questions, yours was unclear: make it precise and ask again instead of averaging.
 - If they disagree, find out why: different dates, definitions or data. Send one follow-up only if it could settle the matter.
 
 ## 4. Answer

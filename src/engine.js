@@ -209,7 +209,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
         for (let who = t.ai; who && !h?.stopped; who = chosen.find(x => !tried.has(x) && ready(x))) {
           while ((busy[who] || 0) >= 2) await new Promise(r => setTimeout(r, 200));
           busy[who] = (busy[who] || 0) + 1; tried.add(who);
-          try { out[i] = `## ${t.title} (${NAME[who]})\n${await consult(w, seg, who, `${t.brief}\n\n${t.files.length ? `You may create and change only: ${t.files.join(', ')}. Other agents own the rest. If you need a change elsewhere, describe it in your report.` : 'You cannot change files. Put your result in your report.'} You cannot run commands. Do not start other agents.`, ai, { part: t.title, level: t.level, writes: t.writes })}`; break; }
+          try { out[i] = `## ${t.title} (${NAME[who]})\n${await consult(w, seg, who, `${t.brief}\n\n${t.files.length ? `You may create and change only: ${t.files.join(', ')}. Other agents own the rest. If you need a change elsewhere, describe it in your report.` : 'You cannot change files. Put your result in your report.'} You cannot run commands. Do not start other agents. End with one line: "DONE", "ISSUES" with every problem you can prove, or "BLOCKED" with what is missing.`, ai, { part: t.title, level: t.level, writes: t.writes })}`; break; }
           catch (e) { out[i] = `## ${t.title}\nNot done: ${e.message}`; } finally { busy[who]--; }
         }
       }
@@ -222,7 +222,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
     if (name === 'run_agents') {
       const can = [ai, ...AIS.filter(x => x !== ai && ready(x))];
       const tasks = (Array.isArray(a.tasks) ? a.tasks : []).slice(0, 8).map((t, i) => ({ level: LEVELS.includes(t?.level) ? t.level : 'standard', files: Array.isArray(t?.files) ? t.files.map(String).filter(Boolean) : [], title: clip(String(t?.title || `Part ${i + 1}`), 80), brief: String(t?.brief || ''), ai: t?.ai === 'self' ? ai : can.find(x => x === t?.ai || slug(NAME[x]) === t?.ai) || can[i % can.length] }));
-      if (tasks.length < 2 || tasks.some(t => !t.brief)) throw new Error('Give 2 to 8 parts, each with a brief.');
+      if (!tasks.length || tasks.some(t => !t.brief)) throw new Error('Give 1 to 8 parts, each with a brief.');
       if (settings.relay === 'off') throw new Error('The user turned this off.');
       share(folderFor(w), tasks); for (const t of tasks) t.model = info[t.ai].models.find(m => m.id === modelFor(t.ai, t.level))?.name || modelFor(t.ai, t.level) || '';
       const quiet = settings.relay === 'allow' && (settings.edits === 'allow' || !tasks.some(t => t.files.length));

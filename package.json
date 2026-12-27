@@ -1,7 +1,7 @@
 {
   "name": "plait",
   "productName": "Plait",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "One desktop app for your own AIs.",
   "private": true,
   "main": "src/main.js",

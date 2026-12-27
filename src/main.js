@@ -5,7 +5,7 @@ const path = require('node:path'), fs = require('node:fs'), os = require('node:o
 const { createStore } = require('./store'), { createHub } = require('./hub'), { createEngine } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom'), browser = require('./browser'), plugins = require('./plugins'), skills = require('./skills');
 
 if (process.env.PLAIT_DATA) app.setPath('userData', process.env.PLAIT_DATA);
-app.setAppUserModelId('app.plait.desktop');
+app.setAppUserModelId(app.isPackaged ? 'app.plait.desktop' : 'app.plait.dev'); // Windows lists one shortcut per ID, so a test run must not take the installed app's place in search
 if (setup.active) return;
 if (!app.requestSingleInstanceLock()) return app.quit();
 // Drawing without the graphics card saves about 50 MB. The choice is a file, because it is needed before the settings can be read.

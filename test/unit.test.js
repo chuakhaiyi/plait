@@ -230,4 +230,9 @@ test('an agent that says nothing has not done its part', async () => {
   let out; const s = setup(async (r, on) => { if (r.consult) { if (r.ai !== 'gemini') on.text('done'); return ok; } out = await callHub(r, 'run_agents', { tasks: [{ ai: 'gemini', title: 'A', brief: 'a' }, { ai: 'chatgpt', title: 'B', brief: 'b' }] }); on.text('x'); return ok; });
   await s.engine.refresh(); s.engine.settings({ relay: 'allow' }); await s.engine.send({ ai: 'claude', text: '/swarm x' }); await s.idle(); assert.match(out.content[0].text, /## A \(ChatGPT\)\ndone/); assert.ok(s.one().segs[0].m.some(m => /without a report/.test(m.error))); s.end();
 });
+test('the lead can redo one failed part, and every agent is asked for a status', async () => {
+  let out; const s = setup(async (r, on) => { on.text('done'); if (!r.consult) out = await callHub(r, 'run_agents', { tasks: [{ ai: 'gemini', title: 'A', brief: 'a', level: 'light' }] }); return ok; });
+  await s.engine.refresh(); s.engine.settings({ relay: 'allow' }); await s.engine.send({ ai: 'claude', text: '/swarm x' }); await s.idle();
+  assert.match(out.content[0].text, /## A \(Gemini\)\ndone/); assert.match(s.runs.find(r => r.consult).text, /DONE[\s\S]*ISSUES[\s\S]*BLOCKED/); s.end();
+});
 test('private addresses are known', () => { const { privateIp } = require('../src/address'); for (const x of ['127.0.0.1', '10.1.1.1', '192.168.1.1', '172.20.0.1', '169.254.169.254', '::1', 'fd00::1', '::ffff:7f00:1', '::ffff:10.0.0.1']) assert.equal(privateIp(x), true, x); for (const x of ['8.8.8.8', '172.32.0.1', '2606:4700::1']) assert.equal(privateIp(x), false, x); });

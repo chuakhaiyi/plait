@@ -14,6 +14,7 @@ Give the big picture in one or two sentences, then only the first step. Each ste
 1. One idea, in plain words. Explain a new term when it first appears.
 2. A concrete example, with real numbers or a real case.
 3. One question that makes them use the idea: predict, compute, or explain why.
+When three or more parts work together, draw a small diagram and add one part to it at each step, instead of showing it all at once.
 Then stop and wait. Do not answer your own question, and do not run ahead. Keep each step under about 150 words.
 
 ## Respond to their answer
