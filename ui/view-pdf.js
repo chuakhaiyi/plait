@@ -39,7 +39,7 @@ const mid = () => box.scrollTop + box.clientHeight / 3;
 box.addEventListener('scroll', () => { const y = mid(); let i = pages.findIndex(p => p.el.offsetTop + p.el.offsetHeight + 14 > y); if (i < 0) i = pages.length - 1; if (i !== here) { here = i; say(); } }, { passive: true });
 let later; function redraw() { clearTimeout(later); later = setTimeout(() => pages.forEach(p => p.near && paint(p)), 120); }
 // The place you were reading stays where it is.
-function resize(fn) { const p = pages[here], part = p ? (mid() - p.el.offsetTop) / p.el.offsetHeight : 0; fn(); size(); if (p) box.scrollTop = p.el.offsetTop + part * p.el.offsetHeight - box.clientHeight / 3; say(); redraw(); }
+function resize(fn) { const p = box.scrollTop > 0 && pages[here], part = p ? (mid() - p.el.offsetTop) / p.el.offsetHeight : 0; fn(); size(); if (p) box.scrollTop = p.el.offsetTop + part * p.el.offsetHeight - box.clientHeight / 3; say(); redraw(); }
 new ResizeObserver(() => { if (pages.length) resize(() => {}); }).observe(box);
 addEventListener('wheel', e => { if (!e.ctrlKey) return; e.preventDefault(); window.pdf.zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1); }, { passive: false });
 
