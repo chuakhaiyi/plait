@@ -24,8 +24,16 @@ function sayWhen(w) {
   if (!w.at) return 'When you press Run';
   const [h, m] = w.at.split(':'), at = ' at ' + new Date(2024, 0, 7, h, m).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   if (w.date) return new Date(w.date + 'T00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) + at;
-  const d = w.days.join(); if (!d) return 'Every day' + at; if (d === 'mon,tue,wed,thu,fri') return 'Every weekday' + at; if (d === 'sun,sat') return 'Every weekend day' + at;
+  const d = w.days.join(); if (!d) return 'Every day' + at; if (d === 'mon,tue,wed,thu,fri') return 'Every weekday' + at; if (d === 'sun,sat') return 'Every weekend' + at;
+  if (w.days.length === 6) return `Every day but ${new Date(2024, 0, 7 + DAYS.findIndex(x => !w.days.includes(x))).toLocaleDateString('en', { weekday: 'long' })}` + at;
   const names = [...w.days].sort((a, b) => (DAYS.indexOf(a) + 6) % 7 - (DAYS.indexOf(b) + 6) % 7).map(x => new Date(2024, 0, 7 + DAYS.indexOf(x)).toLocaleDateString('en', { weekday: w.days.length > 2 ? 'short' : 'long' }));
   return `Every ${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' : ''}${names.at(-1)}` + at;
 }
-if (typeof module !== 'undefined') module.exports = { cleanWhen, nextRun, sayWhen };
+// What someone typed as a time, as minutes since midnight. pm says which half of the day a plain "8" means; leave it out on a 24-hour clock.
+function readTime(text, pm) {
+  const t = String(text).trim().match(/^(\d{1,2})(?:[:.]?(\d\d))?\s*(?:([ap])\.?m\.?)?$/i); if (!t) return null;
+  let h = +t[1]; const m = +(t[2] || 0), half = t[3] ? t[3].toLowerCase() === 'p' : pm; if (h > 23 || m > 59 || (t[3] && (h < 1 || h > 12))) return null;
+  if (h > 0 && h < 13 && half !== undefined) h = h % 12 + (half ? 12 : 0);
+  return h * 60 + m;
+}
+if (typeof module !== 'undefined') module.exports = { cleanWhen, nextRun, sayWhen, readTime };

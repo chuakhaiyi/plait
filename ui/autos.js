@@ -1,9 +1,10 @@
-/* global $, esc, ic, op, pop, shut, toast, oops, plait, act, S, R:writable, I, AI, LOGO, works, work, space, draw, clip, nm, spIcon, sync, askCard, cord, order, usable, outUntil, info, clock, all, last, calendar, saveSettings, sayWhen, DAYS, dateOf, keepDraft */
+/* global $, esc, ic, op, pop, shut, toast, oops, plait, act, S, R:writable, I, AI, LOGO, works, work, space, draw, clip, nm, spIcon, sync, askCard, cord, order, usable, outUntil, info, clock, all, last, calendar, saveSettings, sayWhen, DAYS, dateOf, keepDraft, cleanWhen, calHtml, calMonth, calKeys, dial, dialHtml */
 // Automations. Each one is a line you read from left to right: when, who does what, and where the answer lands. Every stop on it can be pressed.
 I.auto = 'M4 17.500c4.500 0 4.500-9 9-9a4.500 4.500 0 1 1-3.200 7.700M4 8.500c1.700 0 2.800 1.200 3.700 2.700M13 6v2.500l2.500-1';
 I.hand = 'M8 14.500V6.200c0-1 1.500-1.400 2.200-.7L18 11c.9.600.9 1.600 0 2.200l-7.800 5.300c-.8.500-2.200.2-2.200-.8';
-let plan0 = null, making = '', typedA = ''; // plan0: one being made by hand, not saved yet
-const AUTO = id => id === 'new' ? plan0 : S.autos.find(a => a.id === id);
+let plan0 = null, making = '', typedA = ''; // plan0: one being made by hand, from its first change until it is saved
+const byHand = () => plan0 || { name: '', sp: '', when: { days: [], at: '08:00' }, steps: [{ ai: order().find(usable) || order()[0], text: '' }] };
+const AUTO = id => id === 'new' ? byHand() : S.autos.find(a => a.id === id);
 // Every run is a conversation of its own. Lists show only the newest of each automation, and search finds them all.
 const tidy = w => !w.made && (!w.auto || !S.autos.some(a => a.id === w.auto) || S.autos.some(a => a.last?.work === w.id));
 const soon = t => { const d = Math.round((new Date(t).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5), h = new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); return `${d === 0 ? 'today' : d === 1 ? 'tomorrow' : new Date(t).toLocaleDateString([], d > 1 && d < 7 ? { weekday: 'long' } : { day: 'numeric', month: 'short' })} at ${h}`; };
@@ -51,36 +52,48 @@ function ideas() {
 }
 function autosPage(m, enter) {
   if (enter || !$('au')) { m.innerHTML = '<div class="page autos"><div id="au"></div></div>'; }
-  const box = $('au'), who = order().find(usable) || order()[0], w = works.get(making), q = S.asks.filter(x => x.work === making), L = S.autos, I3 = L.length < 3 && !plan0 ? ideas() : [];
+  const box = $('au'), d = byHand(), who = order().find(usable) || order()[0], w = works.get(making), q = S.asks.filter(x => x.work === making), L = S.autos, I3 = L.length < 3 ? ideas() : [];
   if (w?.made) making = '';
-  sync(box, [`<div class="ph"><h1>Automations</h1></div><form class="ask1 ${who || ''}" data-make="1"><textarea id="aq" rows="1" maxlength="4000" aria-label="What should happen by itself?" placeholder="Every weekday at 8, let ${esc(AI[order().filter(usable)[1]] || AI[who] || 'an AI')} find the news and ${esc(AI[who] || 'an AI')} sum it up">${esc(typedA)}</textarea><button class="b go send" aria-label="Set it up">${ic('send')}</button></form><p class="why">Say it in your own words. You see it before anything runs. <button class="lk" data-a="aNew">Or set it up by hand</button></p>`,
+  sync(box, [`<div class="ph"><h1>Automations</h1></div><form class="ask1 ${who || ''}" data-make="1"><textarea id="aq" rows="1" maxlength="4000" aria-label="What should happen by itself?" placeholder="Every weekday at 8, let ${esc(AI[order().filter(usable)[1]] || AI[who] || 'an AI')} find the news and ${esc(AI[who] || 'an AI')} sum it up">${esc(typedA)}</textarea><button class="b go send" aria-label="Set it up">${ic('send')}</button></form><p class="why">Say it in your own words. You see it before anything runs.</p>`,
     w && !w.made ? (q.length ? q.map(askCard).join('') : S.busy.includes(w.id) ? `<p class="busy ${last(w)}"><span class="wait"></span>${AI[last(w)]} is setting it up</p>` : `<p class="note">${esc(w.error || (w.limit ? `${AI[w.limit.ai]} reached its limit.` : `${AI[last(w)]} answered in the chat.`))} <button class="lk" data-a="work" data-v="${esc(w.id)}">Open the chat</button></p>`) : '',
-    plan0 ? `<section class="hand auto acc" aria-label="New automation"><div class="ah"><button class="an" data-a="aMenu" data-v="new" aria-haspopup="true">${esc(plan0.name || 'New automation')}${ic('chev', 'chev')}</button></div>${flow(plan0, 'new')}<p class="soft">Press any part of the line to change it.</p><div class="acts"><button class="b go" data-a="aKeep">Turn it on</button><button class="b" data-a="aDrop0">Cancel</button></div></section>` : '',
+    who ? `<div class="sec">Or set it up by hand</div><section class="hand auto acc" aria-label="New automation"><div class="ah"><button class="an" data-a="aMenu" data-v="new" aria-haspopup="true">${esc(d.name || 'New automation')}${ic('chev', 'chev')}</button></div>${flow(d, 'new')}<p class="soft">Press any part of the line to change it.</p><div class="acts"><button class="b go" data-a="aKeep">Turn it on</button>${plan0 ? '<button class="b" data-a="aDrop0">Start over</button>' : ''}</div></section>` : '',
     ...L.map(block),
     I3.length ? `<div class="sec">${L.length ? 'Another idea' : 'Ideas to start from'}</div>${I3.slice(0, L.length ? 1 : 3).map((x, i) => `<button class="row" data-a="aIdea" data-v="${i}"><span><strong>${esc(x.name)}</strong><small>${esc(sayWhen(x.when))}, with ${[...new Set(x.steps.map(s => AI[s.ai]))].join(' and ')}</small></span>${cord({ segs: x.steps.map(s => ({ ai: s.ai, m: [] })) })}<span></span></button>`).join('')}` : '',
-    L.length ? `<p class="soft foot">They run while Plait is open. One that was missed runs once when you open it. If an AI is out, the next in your order does its part.${S.settings.startup ? '' : ' <button class="lk" data-a="aStart">Open Plait when Windows starts</button>'}</p>` : '']);
+    L.length ? `<p class="soft foot">${S.settings.tray ? 'They also run when the window is closed, while Plait waits by the clock.' : 'They run while Plait is open.'} One that was missed runs once when Plait starts. If an AI is out, the next in your order does its part.${S.settings.startup ? '' : ' <button class="lk" data-a="aStart">Open Plait when Windows starts</button>'}</p>` : '']);
 }
 
 /* ---------- changing one ---------- */
 async function keepAuto(id, x) {
-  if (id === 'new') { Object.assign(plan0, x); return draw(); }
-  try { await plait.saveAuto({ id, ...x }); } catch (e) { oops(e); }
+  try { if (id === 'new') { plan0 = { ...byHand(), ...x, ...(x.when && { when: cleanWhen(x.when) }) }; draw(); } else await plait.saveAuto({ id, ...x }); return true; } catch (e) { oops(e); }
 }
 const anchor = (go, v) => document.querySelector(`[data-a="${go}"][data-v="${v}"]`);
-function whenPop(id, el, mode) {
-  const w = AUTO(id).when; mode ||= w.date ? 'once' : w.every_hours ? 'hours' : w.at ? 'days' : 'hand'; const at = w.at || '08:00', on = d => !w.days?.length || w.days.includes(d);
-  const html = `<div class="seg3" role="group" aria-label="How often">${[['days', 'Days'], ['hours', 'Hours'], ['once', 'Once'], ['hand', 'By hand']].map(([k, t]) => `<button class="b" data-p="m:${k}" aria-pressed="${k === mode}">${t}</button>`).join('')}</div>${mode === 'days' ? `<div class="days acc" role="group" aria-label="Days">${[1, 2, 3, 4, 5, 6, 0].map(i => `<button data-p="d:${DAYS[i]}" aria-pressed="${w.days ? on(DAYS[i]) : i % 6 > 0}" aria-label="${new Date(2024, 0, 7 + i).toLocaleDateString([], { weekday: 'long' })}">${new Date(2024, 0, 7 + i).toLocaleDateString([], { weekday: 'narrow' })}</button>`).join('')}</div>` : ''}${mode === 'once' ? op('date', ic('clock'), w.date ? esc(new Date(w.date + 'T00:00').toLocaleDateString([], { dateStyle: 'full' })) : 'Choose a day') : ''}${mode === 'days' || mode === 'once' ? `<label class="lbl" for="aat">At</label><input class="fld" id="aat" maxlength="5" value="${esc(at)}" autocomplete="off" spellcheck="false">` : mode === 'hours' ? `<label class="lbl" for="aev">Hours between runs</label><input class="fld" id="aev" maxlength="4" inputmode="decimal" value="${esc(w.every_hours || 2)}">` : '<p class="lbl">It runs only when you press Run.</p>'}`;
-  const go = async x => { await keepAuto(id, { when: x }); const e = anchor('aWhen', id); if ($('pop').classList.contains('open') && e) { shut(); whenPop(id, e); } }, days = w.days?.length ? w.days : w.days ? DAYS : ['mon', 'tue', 'wed', 'thu', 'fri'];
-  pop(el, html, v => {
-    if (v === 'date') return calendar(el, w.date, d => { if (d) keepAuto(id, { when: { date: d, at } }); });
-    const [k, x] = v.split(':');
-    if (k === 'd') { const L = days.includes(x) ? days.filter(d => d !== x) : [...days, x]; if (!L.length) return; return go({ days: L, at }); }
-    if (x === 'once') { shut(); return whenPop(id, el, 'once'); }
-    go(x === 'days' ? { days: ['mon', 'tue', 'wed', 'thu', 'fri'], at } : x === 'hours' ? { every_hours: 2 } : {});
-  });
-  if ($('aat')) $('aat').onchange = e => { const t = e.target.value.trim(); if (mode === 'once' && !w.date) return; if (!/^([01]?\d|2[0-3])[:.][0-5]\d$/.test(t)) return toast('Write the time like 08:00 or 17:30.'); keepAuto(id, { when: mode === 'once' ? { date: w.date, at: t.replace('.', ':').padStart(5, '0') } : { days: w.days || days, at: t.replace('.', ':').padStart(5, '0') } }); };
-  if ($('aev')) $('aev').onchange = e => { const n = Number(e.target.value.replace(',', '.')); if (!(n >= .5 && n <= 168)) return toast('Choose between half an hour and 168 hours.'); keepAuto(id, { when: { every_hours: n } }); };
-  for (const x of ['aat', 'aev']) if ($(x)) $(x).onkeydown = e => { if (e.key === 'Enter') { e.target.blur(); shut(true); } };
+function whenPop(id, el, time = '08:00') {
+  const w = () => AUTO(id).when, mode = w().date ? 'once' : w().every_hours ? 'hours' : w().at ? 'days' : 'hand', all7 = () => w().days.length ? w().days : DAYS, tomorrow = () => { const d = new Date(); d.setDate(d.getDate() + 1); return dateOf(d); };
+  let month = w().date ? new Date(w().date + 'T00:00') : new Date(), timer; time = w().at || time;
+  const html = () => `<div class="seg3" role="group" aria-label="How often">${[['days', 'Days'], ['hours', 'Hours'], ['once', 'Once'], ['hand', 'By hand']].map(([k, t]) => `<button class="b" data-p="m:${k}" aria-pressed="${k === mode}">${t}</button>`).join('')}</div>${mode === 'days' ? `<div class="days acc" role="group" aria-label="Days">${[1, 2, 3, 4, 5, 6, 0].map(i => `<button data-p="d:${DAYS[i]}" aria-pressed="${all7().includes(DAYS[i])}" aria-label="${new Date(2024, 0, 7 + i).toLocaleDateString([], { weekday: 'long' })}">${new Date(2024, 0, 7 + i).toLocaleDateString([], { weekday: 'narrow' })}</button>`).join('')}</div>` : mode === 'once' ? calHtml(month, w().date, dateOf(new Date())) : ''}${mode === 'days' || mode === 'once' ? dialHtml() : mode === 'hours' ? `<label class="lbl" for="aev">Hours between runs</label><input class="fld" id="aev" maxlength="4" inputmode="decimal" value="${esc(w().every_hours || 2)}">` : '<p class="lbl">It runs only when you press Run.</p>'}`;
+  const mine = () => pop.fn === picked && $('pop').classList.contains('open');
+  // Redrawn in place, so that the popover stays where it is and the keyboard keeps its button.
+  function show() { const k = document.activeElement?.dataset?.p; $('pop').innerHTML = html(); wire(); if (k) $('pop').querySelector(`[data-p="${CSS.escape(k)}"]`)?.focus({ preventScroll: true }); }
+  async function save(x) {
+    clearTimeout(timer); const ok = await keepAuto(id, { when: x }), e = anchor('aWhen', id); if (!mine() || !e) return; pop.anchor = e;
+    if (ok && (x.date ? 'once' : x.every_hours ? 'hours' : x.at ? 'days' : 'hand') !== mode) { shut(); return whenPop(id, e, time); }
+    if (!ok) time = w().at || time; show();
+  }
+  function wire() {
+    if ($('aat')) dial($('pop').querySelector('.dial'), time, t => {
+      time = t; clearTimeout(timer); const go = async () => { const ok = await keepAuto(id, { when: { ...w(), at: t } }); if (!mine()) return; pop.anchor = anchor('aWhen', id) || pop.anchor; if (!ok) { time = w().at; show(); } };
+      if (id === 'new') go(); else timer = setTimeout(go, 300); // turning the dial would otherwise save at every tick
+    });
+    if ($('aev')) $('aev').onchange = e => { const n = Number(e.target.value.replace(',', '.')); if (!(n >= .5 && n <= 168)) return toast('Choose between half an hour and 168 hours.'); keepAuto(id, { when: { every_hours: n } }); };
+    for (const x of ['aat', 'aev']) if ($(x)) $(x).onkeydown = e => { if (e.key === 'Enter') { e.target.blur(); shut(true); } };
+  }
+  function picked(v) {
+    if (v[1] !== ':') { if (v[0] === 'd') { month = new Date(v.slice(1) + 'T00:00'); return save({ date: v.slice(1), at: time }); } month = calMonth(month, Number(v.slice(1))); return show(); }
+    const x = v.slice(2); if (v[0] === 'd') { const L = all7().includes(x) ? all7().filter(d => d !== x) : [...all7(), x]; if (L.length) save({ days: L, at: time }); return; }
+    if (x !== mode) save(x === 'days' ? { days: ['mon', 'tue', 'wed', 'thu', 'fri'], at: time } : x === 'hours' ? { every_hours: 2 } : x === 'once' ? { date: tomorrow(), at: time } : {});
+  }
+  pop(el, html(), picked); if (!mine()) return; wire(); $('pop').querySelector('[aria-pressed=true]')?.focus({ preventScroll: true, focusVisible: pop.keys });
+  $('pop').onkeydown = e => { if (mode === 'once' && mine()) calKeys(e, month, d => { month = d; show(); }); };
 }
 function stepPop(id, i, el) {
   const a = AUTO(id), s = a.steps[i], set = L => keepAuto(id, { steps: L }), typed = () => a.steps.map((x, j) => j === i ? { ...x, text: $('ast').value.trim() || x.text } : x);
@@ -99,6 +112,8 @@ function addStep(id, i, L) {
   }); $('ast').focus({ preventScroll: true }); }; show();
 }
 function landPop(id, el) { const a = AUTO(id); pop(el, `<p class="lbl">Keep the answers in</p>${S.settings.spaces.map(s => op(s.id, spIcon(s), esc(s.name), '', s.id === a.sp)).join('')}${op('', spIcon(), 'Unfiled', '', !space(a.sp))}`, x => { shut(); keepAuto(id, { sp: x }); }); }
+// Puts a ready-made one in the by-hand line, without losing what was there.
+function fill0(x) { const was = plan0; plan0 = x; if (was) toast('What you had by hand was replaced.', () => { plan0 = was; draw(); }); }
 const autoAct = {
   autos() { R = { v: 'autos' }; draw(1); }, aWhen: (v, el) => whenPop(v, el), aStep(v, el) { const [id, i] = v.split('|'); stepPop(id, +i, el); },
   aLand(v, el) { const w = works.get(AUTO(v).last?.work); w ? act.work(w.id) : landPop(v, el); },
@@ -113,13 +128,12 @@ const autoAct = {
     });
     $('ant').onchange = e => { const t = e.target.value.trim(); if (t) keepAuto(v, { name: t }); }; $('ant').onkeydown = e => { if (e.key === 'Enter') { e.target.blur(); shut(true); } };
   },
-  aNew() { const ai = order().find(usable) || order()[0]; plan0 = { name: '', sp: '', when: { days: [], at: '08:00' }, steps: [{ ai, text: '' }] }; draw(); anchor('aStep', 'new|0')?.click(); },
-  aIdea(v) { plan0 = structuredClone(ideas()[v]); draw(); $('main').scrollTo({ top: 0, behavior: 'smooth' }); }, aDrop0() { plan0 = null; draw(); },
-  async aKeep() { const i = plan0.steps.findIndex(s => !s.text); if (i >= 0) { toast('Say what this step should do.'); return anchor('aStep', `new|${i}`)?.click(); } try { await plait.saveAuto({ ...plan0, on: true }); plan0 = null; draw(); toast('It is on.'); } catch (e) { oops(e); } },
+  aIdea(v) { fill0(structuredClone(ideas()[v])); draw(); $('main').scrollTo({ top: 0, behavior: 'smooth' }); }, aDrop0() { plan0 = null; draw(); },
+  async aKeep() { const d = byHand(), i = d.steps.findIndex(s => !s.text); if (i >= 0) { toast('Say what this step should do.'); return anchor('aStep', `new|${i}`)?.click(); } try { await plait.saveAuto({ ...d, on: true }); plan0 = null; draw(); toast('It is on.'); } catch (e) { oops(e); } },
   aStart() { S.settings.startup = true; saveSettings(); draw(); toast('Plait opens with Windows from now on.'); },
   async aMake() { const t = $('aq').value.trim(), ai = order().find(usable); if (!t) return $('aq').focus(); if (!ai) return toast('Connect an AI in the sidebar first.'); try { making = await plait.send({ ai, text: '/automation ' + t }); typedA = ''; $('aq').value = ''; draw(); } catch (e) { oops(e); } },
   // The messages of a conversation become the steps, each with the AI that answered it.
-  async repeat(v) { try { const [w] = await plait.whole({ id: v }), L = w.segs.flatMap(s => s.m.filter(m => m.r === 'you' && m.t.trim()).map(m => ({ ai: s.ai, text: m.t.trim().slice(0, 6000) }))).slice(0, 6); if (!L.length) return; plan0 = { name: clip(w.t, 78), sp: works.get(v)?.sp || '', when: { days: ['mon', 'tue', 'wed', 'thu', 'fri'], at: '08:00' }, steps: L }; act.autos(); } catch (e) { oops(e); } },
+  async repeat(v) { try { const [w] = await plait.whole({ id: v }), L = w.segs.flatMap(s => s.m.filter(m => m.r === 'you' && m.t.trim()).map(m => ({ ai: s.ai, text: m.t.trim().slice(0, 6000) }))).slice(0, 6); if (!L.length) return; fill0({ name: clip(w.t, 78), sp: works.get(v)?.sp || '', when: { days: ['mon', 'tue', 'wed', 'thu', 'fri'], at: '08:00' }, steps: L }); act.autos(); } catch (e) { oops(e); } },
 };
 document.addEventListener('input', e => { if (e.target.id === 'aq') typedA = e.target.value; });
 document.addEventListener('keydown', e => { if (e.target.id === 'aq' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); act.aMake(); } });

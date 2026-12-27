@@ -1,4 +1,4 @@
-/* global $, esc, ic, op, pop, shut, plait */
+/* global $, esc, ic, op, pop, shut, plait, reduced, S, toast, two, readTime */
 // Our own versions of the parts a browser or Windows would otherwise draw.
 
 // The focus ring is for people using the keyboard.
@@ -24,26 +24,55 @@ function sure(title, text, action, danger) {
 
 /* ---------- calendar ---------- */
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+// One month as buttons. Days before "min" cannot be chosen.
+function calHtml(at, value, min = '') {
+  const first = (new Intl.Locale(navigator.language).getWeekInfo?.().firstDay ?? 1) % 7, m = new Date(at.getFullYear(), at.getMonth(), 1), lead = (m.getDay() - first + 7) % 7, days = new Date(at.getFullYear(), at.getMonth() + 1, 0).getDate(), now = iso(new Date());
+  const week = [...Array(7)].map((_, i) => new Date(2024, 0, 7 + first + i)); // 7 January 2024 is a Sunday
+  return `<div class="cal"><div class="calh"><button class="b ico" data-p="m-1" aria-label="Previous month" ${min && iso(m) <= min ? 'disabled' : ''}>${ic('back')}</button><b aria-live="polite">${m.toLocaleDateString([], { month: 'long', year: 'numeric' })}</b><button class="b ico turn" data-p="m1" aria-label="Next month">${ic('back')}</button></div>
+    <div class="cald">${week.map(d => `<span aria-hidden="true">${d.toLocaleDateString([], { weekday: 'narrow' })}</span>`).join('')}${'<i></i>'.repeat(lead)}${[...Array(days)].map((_, i) => { const d = new Date(at.getFullYear(), at.getMonth(), i + 1), v = iso(d); return `<button data-p="d${v}" class="${v === now ? 'now' : ''}" tabindex="${v === iso(at) ? 0 : -1}" aria-pressed="${v === value}" aria-label="${d.toLocaleDateString([], { dateStyle: 'full' })}" ${v < min ? 'disabled' : ''}>${i + 1}</button>`; }).join('')}</div></div>`;
+}
+const calMonth = (at, by) => new Date(at.getFullYear(), at.getMonth() + by, 1);
+// Arrow keys walk through the days.
+function calKeys(e, at, show) {
+  const n = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key]; if (!n || !e.target.closest('.cald')) return;
+  e.preventDefault(); show(new Date(at.getFullYear(), at.getMonth(), at.getDate() + n)); $('pop').querySelector('.cald [tabindex="0"]')?.focus({ preventScroll: true });
+}
 function calendar(el, value, picked) {
-  const first = (new Intl.Locale(navigator.language).getWeekInfo?.().firstDay ?? 1) % 7;
   let at = value ? new Date(value + 'T00:00') : new Date();
-  const html = () => {
-    const m = new Date(at.getFullYear(), at.getMonth(), 1), lead = (m.getDay() - first + 7) % 7, days = new Date(at.getFullYear(), at.getMonth() + 1, 0).getDate(), now = iso(new Date());
-    const week = [...Array(7)].map((_, i) => new Date(2024, 0, 7 + first + i)); // 7 January 2024 is a Sunday
-    return `<div class="cal"><div class="calh"><button class="b ico" data-p="m-1" aria-label="Previous month">${ic('back')}</button><b aria-live="polite">${m.toLocaleDateString([], { month: 'long', year: 'numeric' })}</b><button class="b ico turn" data-p="m1" aria-label="Next month">${ic('back')}</button></div>
-    <div class="cald">${week.map(d => `<span aria-hidden="true">${d.toLocaleDateString([], { weekday: 'narrow' })}</span>`).join('')}${'<i></i>'.repeat(lead)}${[...Array(days)].map((_, i) => { const d = new Date(at.getFullYear(), at.getMonth(), i + 1), v = iso(d); return `<button data-p="d${v}" class="${v === now ? 'now' : ''}" tabindex="${v === iso(at) ? 0 : -1}" aria-pressed="${v === value}" aria-label="${d.toLocaleDateString([], { dateStyle: 'full' })}">${i + 1}</button>`; }).join('')}</div>
-    ${value ? op('d', ic('shut'), 'No due date') : ''}</div>`;
+  const html = () => calHtml(at, value) + (value ? op('d', ic('shut'), 'No due date') : ''), show = d => { at = d; $('pop').innerHTML = html(); };
+  shut(); // it opens from a menu on the same button, which would otherwise count as closing that menu
+  pop(el, html(), v => { if (v[0] === 'd') { shut(true); return picked(v.slice(1)); } show(calMonth(at, Number(v.slice(1)))); $('pop').querySelector(`[data-p="${v}"]`)?.focus({ preventScroll: true }); });
+  $('pop').querySelector('.cald [tabindex="0"]')?.focus({ preventScroll: true, focusVisible: pop.keys });
+  $('pop').onkeydown = e => calKeys(e, at, show);
+}
+
+/* ---------- time dial ---------- */
+// One minute is one pixel. The dial has no end: past noon or midnight it moves the AM/PM switch by itself.
+const h12 = !!new Intl.DateTimeFormat([], { hour: 'numeric' }).resolvedOptions().hour12;
+const dialHtml = () => `<div class="dial acc"><div class="dh"><label for="aat">At</label><input class="fld" id="aat" maxlength="8" autocomplete="off" spellcheck="false">${h12 ? '<div class="ap" role="group" aria-label="Half of the day"><button data-h="0">AM</button><button data-h="1">PM</button></div>' : ''}</div><div class="dt" tabindex="0" role="slider" aria-label="Time" aria-valuemin="0" aria-valuemax="1439">${'<span aria-hidden="true"></span>'.repeat(9)}</div></div>`;
+function dial(box, value, changed) {
+  const D = box.querySelector('.dt'), F = box.querySelector('input'), L = [...D.querySelectorAll('span')], wrap = x => ((x % 1440) + 1440) % 1440, snap = x => Math.round(x / 5) * 5;
+  let m = readTime(value), to = m, raf = 0, from = null, wheel = 0;
+  const paint = () => { D.style.setProperty('--x', `${-m}px`); const h = Math.round(m / 60); L.forEach((e, i) => { const n = h + i - 4, H = wrap(n * 60) / 60; e.style.transform = `translateX(${n * 60 - m}px)`; e.style.opacity = Math.min(1, Math.max(0, (138 - Math.abs(n * 60 - m)) / 40)); e.textContent = h12 ? H % 12 || 12 : H; e.className = i === 4 ? 'near' : ''; }); };
+  const say = x => { const t = wrap(x), h = Math.floor(t / 60), mm = two(t % 60); F.value = `${h12 ? h % 12 || 12 : two(h)}:${mm}`; box.dataset.pm = h > 11; box.querySelectorAll('[data-h]').forEach(b => b.setAttribute('aria-pressed', !!+b.dataset.h === h > 11)); D.setAttribute('aria-valuenow', t); D.setAttribute('aria-valuetext', `${F.value}${h12 ? h > 11 ? ' PM' : ' AM' : ''}`); };
+  function turn(x) {
+    cancelAnimationFrame(raf); to = x; say(to); let was = performance.now();
+    const step = now => { if (!D.isConnected) return; m += (to - m) * (1 - Math.exp((was - now) / 80)); was = now; if (Math.abs(to - m) < .3) { m = to = wrap(to); return paint(); } paint(); raf = requestAnimationFrame(step); };
+    if (reduced.matches || S.settings.still) { m = to = wrap(to); paint(); } else raf = requestAnimationFrame(step);
+  }
+  const set = x => { const t = wrap(x); turn(x); changed(`${two(Math.floor(t / 60))}:${two(t % 60)}`); };
+  D.onpointerdown = e => { if (e.button) return; D.setPointerCapture(e.pointerId); cancelAnimationFrame(raf); from = { x: e.clientX, m, far: 0, L: [[e.timeStamp, e.clientX]] }; D.classList.add('held'); };
+  D.onpointermove = e => { if (!from) return; const d = e.clientX - from.x; from.far = Math.max(from.far, Math.abs(d)); m = from.m - d; from.L = [...from.L.filter(p => e.timeStamp - p[0] < 80), [e.timeStamp, e.clientX]]; paint(); say(snap(m)); };
+  D.onpointerup = D.onpointercancel = e => {
+    if (!from) return; const f = from, r = D.getBoundingClientRect(), [t, x] = f.L[0], ms = e.timeStamp - t; from = null; D.classList.remove('held');
+    if (e.type === 'pointerup' && f.far < 4) return set(snap(m + e.clientX - r.left - r.width / 2)); // a tap goes to that place
+    set(snap(m - (ms > 8 && e.type === 'pointerup' ? (e.clientX - x) / ms * 150 : 0))); // a flick carries on
   };
-  const show = () => { $('pop').innerHTML = html(); $('pop').querySelector('[tabindex="0"]')?.focus({ preventScroll: true }); };
-  pop(el, html(), v => {
-    if (v[0] === 'd') { shut(true); return picked(v.slice(1)); }
-    at = new Date(at.getFullYear(), at.getMonth() + Number(v.slice(1)), 1); show();
-  });
-  $('pop').querySelector('[tabindex="0"]')?.focus({ preventScroll: true, focusVisible: pop.keys });
-  $('pop').onkeydown = e => {
-    const n = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key]; if (!n || !e.target.closest('.cald')) return;
-    e.preventDefault(); at = new Date(at.getFullYear(), at.getMonth(), at.getDate() + n); show();
-  };
+  D.onkeydown = e => { const n = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5, PageDown: -60, PageUp: 60 }[e.key]; if (!n) return; e.preventDefault(); set(Math.abs(n) === 5 ? snap(to + n) : to + n); };
+  D.addEventListener('wheel', e => { e.preventDefault(); wheel += e.deltaY || e.deltaX; const n = Math.trunc(wheel / 33); if (n) { wheel -= n * 33; set(snap(to + n * 5)); } }, { passive: false });
+  box.querySelectorAll('[data-h]').forEach(b => { b.onclick = () => { if (b.getAttribute('aria-pressed') !== 'true') set(to + (+b.dataset.h ? 720 : -720)); }; });
+  F.onchange = () => { const t = readTime(F.value, h12 ? wrap(to) >= 720 : undefined); if (t === null) { say(to); return toast('Write the time like 8:30 or 17:30.'); } set(to + wrap(t - to + 720) - 720); };
+  paint(); say(m);
 }
 
 /* ---------- right-click menu ---------- */

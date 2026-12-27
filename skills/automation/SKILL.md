@@ -35,4 +35,4 @@ Do not write steps that delete, send, buy or publish something. Let the automati
 Call `automation` with `save` once. The name is one short sentence without the time, such as "Science news, summed up". The user sees every step and confirms on a card, so do not describe it first and do not ask for permission in text. If they say no, ask what should be different and change only that.
 
 ## 5. Answer
-Two sentences at most: what happens and when it runs next. Mention once that Plait must be open, and that a missed run happens when it opens. If a step may have to ask before it changes files, say that the first run will wait for their yes.
+Two sentences at most: what happens and when it runs next. Mention once that Plait must be running, with its window open or by the clock, and that a missed run happens when it starts. If a step may have to ask before it changes files, say that the first run will wait for their yes.

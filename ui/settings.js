@@ -1,6 +1,6 @@
 /* global BUILT, HUE, sure, $, esc, S, plait, AI, I, ic, nm, info, tight, k, clip, connectText, skillList, saveSettings, todayTokens, outUntil, until, clock, draw, nav, toast, oops, reduced, applyLook, works */
 // The settings page. Every control is named by its place in S.settings, for example "load.claude".
-const SECTIONS = [['ais', 'Your AIs'], ['together', 'Working together'], ['skills', 'Skills'], ['ask', 'Permissions'], ['write', 'Writing'], ['look', 'Look'], ['sync', 'Chat sync'], ['data', 'Your data'], ['about', 'About']];
+const SECTIONS = [['ais', 'Your AIs'], ['together', 'Working together'], ['skills', 'Skills'], ['ask', 'Permissions'], ['write', 'Writing'], ['look', 'Look'], ['sync', 'Chat sync'], ['data', 'Your data'], ['keys', 'Shortcuts'], ['about', 'About']];
 let spot = 'ais', openAi = '', facts = null;
 
 const read = key => key.split('.').reduce((o, p) => o?.[p], S.settings);
@@ -10,6 +10,10 @@ const flip = (key, name) => `<button class="switch" role="switch" data-a="flip" 
 const choice = (key, L, name) => `<select class="fld" data-set="${key}" aria-label="${esc(name)}"><button><selectedcontent></selectedcontent></button><div class="ops">${L.map(([v, t]) => `<option value="${esc(v)}" ${String(read(key) ?? '') === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</div></select>`;
 const range = (key, name, other, ai) => `<input class="rng ${ai || ''}" type="range" min="0" max="359" data-range="${key}" value="${read(key) ?? other ?? 0}" aria-label="${esc(name)}" ${ai ? `style="--bead:var(--${ai})"` : key === 'tint' ? 'style="--bead:oklch(.7 .1 var(--th))"' : ''}>`;
 const line = (name, about, control) => `<div class="set"><div><b>${name}</b>${about ? `<p>${about}</p>` : ''}</div><div class="ctl">${control}</div></div>`;
+
+// Settings that belong together, under a small heading.
+const group = (name, html) => `<div class="grp" role="group" aria-label="${name}"><h3>${name}</h3>${html}</div>`;
+const keys = L => `<dl class="keys">${L.map(([a, b]) => `<div><dt>${b}</dt><dd>${a.split(' ').map(x => `<kbd>${x}</kbd>`).join('')}</dd></div>`).join('')}</dl>`;
 
 function aiState(a) {
   const x = info(a), l = outUntil(a), w = tight(a);
@@ -46,33 +50,34 @@ const PARTS = {
   write: () => line('Send with', '', seg('enter', [['enter', 'Enter'], ['ctrl', 'Ctrl + Enter']]))
     + line('Suggest a space while I type', 'Matches your words with work you already have. Runs on this computer.', flip('suggest', 'Suggest a space'))
     + line('Tell me when an answer is ready', 'Only when Plait is not in front.', flip('notify', 'Notifications')),
-  look: () => line('Theme', '', seg('theme', [['system', 'Windows'], ['light', 'Light'], ['dark', 'Dark']]))
+  look: () => group('Colours', line('Theme', '', seg('theme', [['system', 'Windows'], ['light', 'Light'], ['dark', 'Dark']]))
     + line('Background', 'Tints the whole app.', range('tint', 'Background colour'))
     + line('Tint strength', '', seg('tintc', [['0', 'None'], ['1', 'Soft'], ['3', 'Strong']]))
     + line('Accent', 'Buttons, switches and marks that belong to Plait itself.', range('accent', 'Accent colour'))
     + S.settings.order.filter(a => BUILT.includes(a)).map(a => line(nm(a), '', range('hues.' + a, `${AI[a]} colour`, { claude: 355, chatgpt: 70, gemini: 195 }[a], a))).join('')
-    + line('Depth', 'How far things lift off the page.', seg('depth', [['0', 'Flat'], ['1', 'Normal'], ['1.7', 'Deep']]))
+    + line('Start over', 'Puts Plait’s own colours back.', '<button class="b up" data-a="plainLook">Reset colours</button>'))
+    + group('Size and movement', line('Depth', 'How far things lift off the page.', seg('depth', [['0', 'Flat'], ['1', 'Normal'], ['1.7', 'Deep']]))
     + line('Text size', '', seg('zoom', [['0.9', 'Small'], ['1', 'Normal'], ['1.15', 'Large'], ['1.3', 'Larger']]))
     + line('Less motion', 'Turns off springs and sliding.', flip('still', 'Less motion'))
-    + line('Narrow sidebar', '', flip('slim', 'Narrow sidebar'))
-    + line('Start over', 'Puts Plait’s own colours back.', '<button class="b up" data-a="plainLook">Reset colours</button>'),
+    + line('Narrow sidebar', '', flip('slim', 'Narrow sidebar'))),
   sync: () => `<p class="lead">Chats you have in these programs appear in Plait while it is open, and you can continue them here.</p>`
     + [['claude', 'Claude Code and the Code tab in the Claude app'], ['chatgpt', 'Codex app, terminal and editor'], ['gemini', 'Antigravity CLI, checked when you open Plait or return to it']].map(([a, t]) => line(nm(a), t, flip('sync.' + a, `Sync ${AI[a]}`))).join('')
     + line('Chats from claude.ai and chatgpt.com', 'These websites offer no way for an app to sync live. Ask them for your export file, then add it here. Adding a newer file updates the same chats.', '<button class="b up" data-a="import">Add export file</button>'),
-  data: () => line('Folder for files', `<span class="path">${esc(facts?.root || '')}</span>`, '<button class="b up" data-a="root">Change</button>')
-    + line('Your conversations', `${works.size.toLocaleString()} saved on this computer only${facts ? `, ${facts.mb} MB` : ''}. Plait has no server.`, '<button class="b up" data-a="dataFolder">Show in folder</button>')
-    + line('Backup', 'One file with all conversations and settings.', '<button class="b up" data-a="backup">Save backup</button><button class="b" data-a="restoreBackup">Restore</button>')
-    + line('Delete all conversations', 'Files in your folders are kept, and so are the AI programs’ own copies.', '<button class="b" data-a="wipe">Delete…</button>'),
-  about: () => line('Open Plait when Windows starts', '', flip('startup', 'Open when Windows starts'))
-    + line(`Plait ${esc(facts?.version || '')}`, updateText(), S.update?.state === 'ready' ? '<button class="b go acc" data-a="installUpdate">Restart and update</button>' : `<button class="b up" data-a="checkUpdate" ${['checking', 'loading'].includes(S.update?.state) ? 'disabled' : ''}>Check for updates</button>`)
-    + line('Update by itself', 'Looks when Plait opens, and installs when you close it.', flip('update', 'Update by itself'))
-    + line('Use less memory', 'Draws without the graphics card. Turn this off if scrolling is not smooth. Changes the next time you open Plait.', flip('lean', 'Use less memory'))
-    + line('Help', 'Independent app. Not made or endorsed by Anthropic, OpenAI or Google.', '<button class="b up" data-a="copyInfo">Copy details for support</button>')
-    + line('Thanks to', 'Ideas in Plait’s own skills come from pstack by Lauren Tan, which is open source under the MIT licence.', '<a class="b up" href="https://github.com/cursor/plugins/tree/main/pstack">See pstack</a>')
-    + `<div class="set tall"><div><b>Shortcuts</b></div><dl class="keys">${[['Ctrl N', 'New'], ['Ctrl K', 'Find'], ['Ctrl ,', 'Settings'], ['/', 'Commands and skills'], ['@', 'Ask another AI'], ['/swarm', 'Start a team'], ['Esc', 'Close or stop']].map(([a, b]) => `<div><dt>${a.split(' ').map(x => `<kbd>${x}</kbd>`).join('')}</dt><dd>${b}</dd></div>`).join('')}</dl></div>`,
+  data: () => group('Where it is kept', line('Folder for files', `<span class="path">${esc(facts?.root || '')}</span>`, '<button class="b up" data-a="root">Change</button>')
+    + line('Your conversations', `${works.size.toLocaleString()} saved on this computer only${facts ? `, ${facts.mb} MB` : ''}. Plait has no server.`, '<button class="b up" data-a="dataFolder">Show in folder</button>'))
+    + group('Backup and deleting', line('Backup', 'One file with all conversations and settings.', '<button class="b up" data-a="backup">Save backup</button><button class="b" data-a="restoreBackup">Restore</button>')
+    + line('Delete all conversations', 'Files in your folders are kept, and so are the AI programs’ own copies.', '<button class="b" data-a="wipe">Delete…</button>')),
+  keys: () => `<div class="two">${group('Anywhere', keys([['Ctrl N', 'New'], ['Ctrl K', 'Find'], ['Ctrl ,', 'Settings'], ['Esc', 'Close or stop']]))}${group('In a message', keys([['/', 'Commands and skills'], ['@', 'Ask another AI'], ['/swarm', 'Start a team'], [S.settings.enter === 'ctrl' ? 'Ctrl Enter' : 'Enter', 'Send']]))}</div>`,
+  about: () => group('Version', line(`Plait ${esc(facts?.version || '')}`, updateText(), S.update?.state === 'ready' ? '<button class="b go acc" data-a="installUpdate">Restart and update</button>' : `<button class="b up" data-a="checkUpdate" ${['checking', 'loading'].includes(S.update?.state) ? 'disabled' : ''}>Check for updates</button>`)
+    + line('Update by itself', 'Looks when Plait opens, and once a day. It installs when you quit or restart Plait.', flip('update', 'Update by itself')))
+    + group('On this computer', line('Keep running when I close the window', 'Plait stays by the clock, so answers and automations carry on. Right-click it there to quit.', flip('tray', 'Keep running when I close the window'))
+    + line('Open Plait when Windows starts', S.settings.tray ? 'It waits by the clock, without opening the window.' : '', flip('startup', 'Open when Windows starts'))
+    + line('Use less memory', 'Draws without the graphics card. Turn this off if scrolling is not smooth. Changes the next time you open Plait.', flip('lean', 'Use less memory')))
+    + group('Help and credits', line('Help', 'Independent app. Not made or endorsed by Anthropic, OpenAI or Google.', '<button class="b up" data-a="copyInfo">Copy details for support</button>')
+    + line('Thanks to', 'Ideas in Plait’s own skills come from pstack by Lauren Tan, which is open source under the MIT licence.', '<a class="b up" href="https://github.com/cursor/plugins/tree/main/pstack">See pstack</a>')),
 };
 function settingsPage(m) {
-  m.innerHTML = `<div class="sets"><div class="rail" role="navigation" aria-label="Settings"><h1>Settings</h1><svg aria-hidden="true"><path/><path class="on"/></svg>${SECTIONS.map(([id, t]) => `<button data-a="jump" data-v="${id}" ${id === spot ? 'aria-current="true"' : ''}>${t}</button>`).join('')}</div><div class="setb">${SECTIONS.map(([id, t]) => `<section id="set-${id}"><h2>${t}</h2><div>${PARTS[id]()}</div></section>`).join('')}</div></div>`;
+  m.innerHTML = `<div class="sets"><div class="rail" role="navigation" aria-label="Settings"><h1>Settings</h1><svg aria-hidden="true"><path/><path class="on"/></svg>${SECTIONS.map(([id, t]) => `<button data-a="jump" data-v="${id}" ${id === spot ? 'aria-current="true"' : ''}>${t}</button>`).join('')}</div><div class="setb">${SECTIONS.map(([id, t]) => `<section id="set-${id}"><h2>${t}<svg viewBox="0 0 400 12" preserveAspectRatio="none" aria-hidden="true"><path d="M0 6C90 -2 150 14 230 6S340 6 400 6"/><path d="M0 6C90 14 150 -2 230 6S340 6 400 6"/></svg></h2><div>${PARTS[id]()}</div></section>`).join('')}</div></div>`;
   thread2(); plait.facts().catch(() => null).then(f => { const first = !facts; facts = f || {}; if (first) part('data'), part('about'); });
 }
 // Redraw one section, so a change never moves the page or steals the focus.
@@ -95,8 +100,8 @@ function spy() {
 }
 function mark(id) { spot = id; document.querySelectorAll('.rail button').forEach(b => b.dataset.v === id ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')); thread2(); }
 function changed(key) {
-  saveSettings(); applyLook(); nav();
-  part(({ theme: 'look', zoom: 'look', still: 'look', slim: 'look', tintc: 'look', depth: 'look', relay: 'together', history: 'together', edits: 'ask', web: 'ask', screen: 'ask', startup: 'about', update: 'about', lean: 'about' })[key] || (/^(enter|suggest|notify)/.test(key) ? 'write' : /^sync/.test(key) ? 'sync' : 'ais'));
+  saveSettings(); applyLook(); nav(); if (key === 'enter') part('keys');
+  part(({ theme: 'look', zoom: 'look', still: 'look', slim: 'look', tintc: 'look', depth: 'look', relay: 'together', history: 'together', edits: 'ask', web: 'ask', screen: 'ask', startup: 'about', tray: 'about', update: 'about', lean: 'about' })[key] || (/^(enter|suggest|notify)/.test(key) ? 'write' : /^sync/.test(key) ? 'sync' : 'ais'));
 }
 const setAct = {
   set(v) { const i = v.indexOf('='); put(v.slice(0, i), v.slice(i + 1)); changed(v.slice(0, i)); },

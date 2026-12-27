@@ -312,7 +312,7 @@ test('a removed space leaves its work its files, and a missing drive stops nothi
   s.engine.settings({ root: 'Q:\\nowhere' }); await s.engine.refresh(); assert.equal(s.engine.state().info.claude.state, 'ready'); await assert.rejects(s.engine.send({ ai: 'claude', text: 'x' }), /cannot use the folder/); s.end();
 });
 
-const { cleanWhen, nextRun, sayWhen } = require('../ui/when');
+const { cleanWhen, nextRun, sayWhen, readTime } = require('../ui/when');
 test('when an automation runs', () => {
   const from = new Date(2026, 11, 25, 9, 0).getTime(), at = w => new Date(nextRun(cleanWhen(w, from), from)).toString().slice(0, 21); // a Friday
   assert.equal(at({ days: ['mon', 'fri'], at: '8:00' }), 'Mon Dec 28 2026 08:00'); assert.equal(at({ days: ['fri'], at: '08:00' }), 'Fri Jan 01 2027 08:00'); assert.equal(at({ at: '10:30' }), 'Fri Dec 25 2026 10:30');
@@ -357,4 +357,14 @@ test('what you always allow in an automation holds for its next runs, until its 
 test('automations from a backup come back off and without permissions', () => {
   const { fromBackup } = require('../src/autos'), L = fromBackup([{ id: 'a1', name: 'N', on: true, next: 5, always: ['claude|files'], when: { at: '08:00' }, steps: [{ ai: 'claude', text: 'x' }] }, { id: '"><b>', steps: [] }, null]);
   assert.equal(L.length, 1); assert.equal(L[0].on, false); assert.equal(L[0].next, null); assert.equal(L[0].always, undefined);
+});
+test('chosen days are said the short way, and typed times are understood', () => {
+  const say = days => sayWhen(cleanWhen({ days, at: '08:00' })).split(' at ')[0], all = ['wed', 'sun', 'mon', 'tue', 'sat', 'thu', 'fri'];
+  assert.equal(say(all), 'Every day'); assert.equal(say(['fri', 'mon', 'wed', 'tue', 'thu']), 'Every weekday'); assert.equal(say(['sat', 'sun']), 'Every weekend'); assert.equal(say(all.filter(d => d !== 'sat')), 'Every day but Saturday'); assert.equal(say(['fri']), 'Every Friday');
+  for (const [t, pm, m] of [['8:30', false, 510], ['8:30', true, 1230], ['12', false, 0], ['12', true, 720], ['17.45', false, 1065], ['0:10', true, 10], ['8pm', false, 1200], ['12 a.m.', true, 0], ['830', true, 1230], ['8', undefined, 480], ['12:00', undefined, 720]]) assert.equal(readTime(t, pm), m, t);
+  for (const t of ['', '24', '8:60', 'noon', '13pm', '0am']) assert.equal(readTime(t, true), null, t);
+});
+test('the page scripts share one set of names, so none may be used twice', () => {
+  const ui = path.join(__dirname, '../ui'), L = [...fs.readFileSync(path.join(ui, 'index.html'), 'utf8').matchAll(/src="([\w-]+\.js)"/g)].map(m => m[1]);
+  assert.ok(L.length > 5); assert.doesNotThrow(() => new (require('vm').Script)(L.map(f => fs.readFileSync(path.join(ui, f), 'utf8')).join('\n;')));
 });

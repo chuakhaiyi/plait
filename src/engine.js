@@ -8,7 +8,7 @@ const today = () => new Date().toLocaleDateString('sv'); // local date, YYYY-MM-
 const EMPTY = { state: 'checking', windows: [], commands: [], models: [], mcp: [], plugins: [] };
 const HISTORY = { short: 12000, normal: 24000, long: 60000 }, WARM = 4 * 60000;
 const OLD = ['Research this question. Have at least two different AIs researc', 'Teach me this. Start from what a beginner knows, build up in ', 'Quiz me on this. Ask one question at a time and wait for my a'].map(s => s.slice(0, 60));
-const DEFAULTS = { theme: 'system', slim: false, group: 'label', labels: ['Assignment', 'Research', 'Coding', 'Study'], spaces: [], order: ['claude', 'chatgpt', 'gemini'], models: {}, effort: {}, load: { claude: 'light', chatgpt: 'light', gemini: 'light' }, off: {}, custom: [], skills: [], tiers: {}, mcp: [], web: 'allow', screen: false, keep: [], tint: 240, tintc: '1', accent: 195, depth: '1', hues: {}, about: '', relay: 'ask', history: 'normal', edits: 'ask', enter: 'enter', suggest: true, notify: true, zoom: '1', still: false, startup: false, update: true, lean: true, sync: { claude: true, chatgpt: true, gemini: true }, root: '' };
+const DEFAULTS = { theme: 'system', slim: false, group: 'label', labels: ['Assignment', 'Research', 'Coding', 'Study'], spaces: [], order: ['claude', 'chatgpt', 'gemini'], models: {}, effort: {}, load: { claude: 'light', chatgpt: 'light', gemini: 'light' }, off: {}, custom: [], skills: [], tiers: {}, mcp: [], web: 'allow', screen: false, keep: [], tint: 240, tintc: '1', accent: 195, depth: '1', hues: {}, about: '', relay: 'ask', history: 'normal', edits: 'ask', enter: 'enter', suggest: true, notify: true, zoom: '1', still: false, startup: false, tray: true, trayed: false, update: true, lean: true, sync: { claude: true, chatgpt: true, gemini: true }, root: '' };
 
 // keys: { get(id), set(id, key) }, kept by main.js so that no key is ever in the settings or a backup.
 // web: { page(url, { look, local }), see(), isLocal(url) }, from browser.js.
@@ -115,7 +115,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
   function approve(w, ai, q, key) {
     const ok = always.get(w.id) || always.set(w.id, new Set()).get(w.id), auto = autos.find(a => a.id === running.get(w.id)?.auto);
     if (key && (ok.has(key) || auto?.always?.includes(key))) return Promise.resolve({ ok: true });
-    if (auto) emit('done', { id: w.id, t: w.t, ok: false }); // nobody may be looking
+    emit('done', { id: w.id, t: w.t, ok: false }); // nobody may be looking
     return new Promise(resolve => {
       const id = crypto.randomUUID();
       if (!q.diff) q = { ...q, diff: preview(folderFor(w), q.edit) }; delete q.edit;
@@ -516,7 +516,7 @@ function createEngine({ store, ais, custom, createHub, createSync, keys, emit, r
     if (!(await approve(w, ai, { kind: 'auto', auto: next, how: old ? 'change' : 'new' }, null)).ok) throw new Error('The user said no. Ask what they want to be different.');
     const id = saveAuto({ ...next, id: old?.id }), made = autos.find(x => x.id === id);
     if (/^\/automation\b/.test(flat(w)[0]?.t || '')) { w.made = id; save(w); }
-    return `Saved. ${plan.sayWhen(made.when)}.${made.next ? ` It runs next on ${new Date(made.next).toString()}.` : ''} It runs while Plait is open. A run missed while Plait was closed happens once when it opens.`;
+    return `Saved. ${plan.sayWhen(made.when)}.${made.next ? ` It runs next on ${new Date(made.next).toString()}.` : ''} It runs while Plait is open or by the clock. A run missed while Plait was not running happens once when it opens.`;
   }
 
   /* ---------- chats from other programs ---------- */

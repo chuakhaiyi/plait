@@ -14,7 +14,7 @@ Claude, ChatGPT and Gemini each need their own program, signed in by you: Claude
 
 ## Updates
 
-Plait looks for a new release when it opens and installs it when you close it. You can turn this off or check yourself in Settings, under About. Updates come from the public repository `chuakhaiyi/plait-site`, so no GitHub account is needed. Plait checks each download against the fingerprint GitHub gives for it.
+Plait looks for a new release when it opens and once a day, and installs it when you quit. You can turn this off or check yourself in Settings, under About. Updates come from the public repository `chuakhaiyi/plait-site`, so no GitHub account is needed. Plait checks each download against the fingerprint GitHub gives for it.
 
 ## Skills, plugins and servers
 
@@ -44,7 +44,7 @@ An automation is work that Plait starts by itself. Each one is a line you read f
 - **Steps:** up to six, each with its own AI. Each step sees the answers before it, and a step can start with a skill such as `/council`. From the second run on, it is also given the last answer, so that it can report what is new.
 - **If an AI is out:** the next in your order does its part. An AI on your own computer is never replaced, because you may have chosen it to keep things private.
 - **Permissions stay the same.** A step that needs your yes waits for it and notifies you. "Always allow" holds for later runs of that automation until you change its steps, and its menu can take it back.
-- **Plait must be open.** A run missed while it was closed happens once when you open it.
+- **Plait must be running.** Closing the window keeps it by the clock, where automations carry on. You can turn this off in Settings, under About. A run missed while Plait was not running happens once when it starts.
 
 An automation cannot make or change other automations. After restoring a backup, all of them are off.
 
