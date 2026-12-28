@@ -1,4 +1,4 @@
-/* global BUILT, HUE, sure, $, esc, S, plait, AI, I, ic, nm, info, tight, k, clip, connectText, skillList, saveSettings, todayTokens, outUntil, until, clock, draw, nav, toast, oops, reduced, applyLook, works */
+/* global modelName, kindOf, BUILT, HUE, sure, $, esc, S, plait, AI, I, ic, nm, info, tight, k, clip, connectText, skillList, saveSettings, todayTokens, outUntil, until, clock, draw, nav, toast, oops, reduced, applyLook, works */
 // The settings page. Every control is named by its place in S.settings, for example "load.claude".
 const SECTIONS = [['ais', 'Your AIs'], ['together', 'Working together'], ['skills', 'Skills'], ['ask', 'Permissions'], ['write', 'Writing'], ['alerts', 'Notifications'], ['look', 'Look'], ['sync', 'Chat sync'], ['data', 'Your data'], ['keys', 'Shortcuts'], ['about', 'About']];
 let spot = 'ais', openAi = '', facts = null;
@@ -21,7 +21,7 @@ function aiState(a) {
   return x.state === 'missing' ? 'Not installed' : x.state === 'signin' ? 'Signed out' : x.state === 'error' ? 'Has a problem' : l ? `Out ${until(l)}` : w ? `${w.left}% left, resets ${w.resets ? clock(w.resets) : 'later'}` : x.state === 'checking' ? 'Checking' : x.local ? 'Connected, runs on this computer' : 'Connected';
 }
 const EFFORT = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], chatgpt: ['low', 'medium', 'high', 'xhigh'] };
-const tier = (a, level, models) => choice(`tiers.${a}.${level}`, [['', 'Chosen by Plait'], ...models.filter(m => m.id).map(m => [m.id, m.name])], `${AI[a]} ${level === 'light' ? 'small' : 'strong'} model`);
+const tier = (a, level, models) => choice(`tiers.${a}.${level}`, [['', 'Chosen by Plait'], ...models.filter(m => m.id).map(m => [m.id, modelName(m)])], `${AI[a]} ${level === 'light' ? 'small' : 'strong'} model`);
 function aiCard(a, i) {
   const added = !BUILT.includes(a);
   const x = info(a), open = openAi === a, models = x.models.length ? x.models : [{ id: '', name: 'Default' }], own = read('models.' + a);
@@ -29,7 +29,8 @@ function aiCard(a, i) {
   <button class="ait" data-a="openai" data-v="${a}" aria-expanded="${open}"><span>${nm(a)}<small>${esc(aiState(a))}</small></span>${ic('chev', 'chev')}</button>
   <button class="switch" role="switch" data-a="offai" data-v="${a}" aria-checked="${!S.settings.off[a]}" aria-label="Use ${AI[a]}"><i></i></button></div>
   <div class="aib"><div>${open ? `${connectText(a) ? `<p class="note">${connectText(a)}</p>` : ''}
-  ${line('Model', x.refused?.length ? 'Models marked “not in your plan” were refused by the provider. Plait then uses one your plan includes.' : 'If your plan does not include it, Plait uses one that it does.', `<select class="fld" data-set="models.${a}" aria-label="${AI[a]} model"><button><selectedcontent></selectedcontent></button><div class="ops">${[...models, ...(own && !models.some(m => m.id === own) ? [{ id: own, name: own }] : [])].map(m => `<option value="${esc(m.id)}" ${m.id === (own || '') ? 'selected' : ''}>${esc(m.name)}${(x.refused || []).includes(m.id) ? ' (not in your plan)' : ''}</option>`).join('')}<option value="+">Type a model name…</option></div></select>`)}
+  ${line('Model', x.refused?.length ? 'Models marked “not in your plan” were refused by the provider. Plait then uses one your plan includes.' : models.some(m => m.cost) ? 'A model that costs money is used only if you choose it.' : 'If your plan does not include it, Plait uses one that it does.', `<select class="fld" data-set="models.${a}" aria-label="${AI[a]} model"><button><selectedcontent></selectedcontent></button><div class="ops">${[...models, ...(own && !models.some(m => m.id === own) ? [{ id: own, name: own }] : [])].map(m => `<option value="${esc(m.id)}" ${m.id === (own || '') ? 'selected' : ''}>${esc(modelName(m))}${(x.refused || []).includes(m.id) ? ' (not in your plan)' : ''}</option>`).join('')}<option value="+">Type a model name…</option></div></select>`)}
+  ${models.find(m => m.id === (own || ''))?.learns ? '<p class="note">This free model may keep what you send and learn from it. Do not use it for private files or work you want to keep to yourself.</p>' : ''}
   ${EFFORT[a] ? line('Thinking', 'More thinking costs more tokens and time.', choice('effort.' + a, [['', 'Default'], ...EFFORT[a].map(e => [e, { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Maximum' }[e]])], 'Thinking')) : ''}
   ${line('Small model', 'For simple parts when this AI works in a team.', tier(a, 'light', models))}${line('Strong model', 'For the hardest parts in a team.', tier(a, 'heavy', models))}
   ${added ? '' : line('Plugins and skills', 'Light leaves them out of plain messages, which uses far fewer tokens. Typing a / skill loads them for that work.', seg('load.' + a, [['light', 'Light'], ['full', 'Full']]))}
@@ -134,7 +135,8 @@ const setAct = {
   async copyInfo() { await navigator.clipboard.writeText(await plait.report()); toast('Copied. It has no chat text and no account details.'); },
 };
 /* ---------- adding another AI ---------- */
-const PRESET = [['Ollama', 'http://127.0.0.1:11434/v1', 1], ['LM Studio', 'http://127.0.0.1:1234/v1', 1], ['OpenRouter', 'https://openrouter.ai/api/v1'], ['DeepSeek', 'https://api.deepseek.com/v1'], ['Mistral', 'https://api.mistral.ai/v1'], ['Groq', 'https://api.groq.com/openai/v1'], ['Grok', 'https://api.x.ai/v1'], ['Perplexity', 'https://api.perplexity.ai'], ['Together', 'https://api.together.xyz/v1'], ['Cerebras', 'https://api.cerebras.ai/v1'], ['OpenAI API', 'https://api.openai.com/v1'], ['Claude API', 'https://api.anthropic.com/v1'], ['Gemini API', 'https://generativelanguage.googleapis.com/v1beta/openai'], ['Something else', '']];
+// name, address, and for the free ones what you need for them
+const PRESET = [['OpenCode', '', 'Free models such as DeepSeek and MiMo. Needs the OpenCode program, no key.'], ['OpenRouter', 'https://openrouter.ai/api/v1', 'Free and paid models. Needs a free account and its key.'], ['Ollama', 'http://127.0.0.1:11434/v1', 'Runs on this computer, so nothing leaves it.'], ['LM Studio', 'http://127.0.0.1:1234/v1', 'Runs on this computer, so nothing leaves it.'], ['DeepSeek', 'https://api.deepseek.com/v1'], ['Mistral', 'https://api.mistral.ai/v1'], ['Groq', 'https://api.groq.com/openai/v1'], ['Grok', 'https://api.x.ai/v1'], ['Perplexity', 'https://api.perplexity.ai'], ['Together', 'https://api.together.xyz/v1'], ['Cerebras', 'https://api.cerebras.ai/v1'], ['OpenAI API', 'https://api.openai.com/v1'], ['Claude API', 'https://api.anthropic.com/v1'], ['Gemini API', 'https://generativelanguage.googleapis.com/v1beta/openai'], ['Something else', '']];
 const isLocal = u => /^http:/.test(u);
 function provider(id) {
   const d = $('prov'), p = S.settings.custom.find(c => c.id === id) || { name: '', url: '', hue: HUE[S.settings.custom.length % HUE.length] }; let hue = p.hue;
@@ -142,20 +144,25 @@ function provider(id) {
   const form = () => { d.innerHTML = `<form method="dialog"><h2>${id ? `Edit ${esc(p.name)}` : p.name ? `Add ${esc(p.name)}` : 'Add an AI'}</h2>
     <label class="lbl" for="pn">Name</label><input class="fld" id="pn" maxlength="30" value="${esc(p.name)}" required>
     <label class="lbl" for="pu">Address</label><input class="fld" id="pu" value="${esc(p.url)}" placeholder="https://…/v1" spellcheck="false" required><p class="soft hintx">Any service that uses the OpenAI chat format works.</p>
-    <label class="lbl" for="pk">Key</label><input class="fld" id="pk" type="password" autocomplete="off" placeholder="${id ? 'Leave empty to keep the current key' : isLocal(p.url) ? 'Not needed for most local programs' : 'Paste the key from its website'}"><p class="soft hintx">Encrypted by Windows on this computer. It is sent only to the address above.</p>
+    <label class="lbl" for="pk">Key</label><input class="fld" id="pk" type="password" autocomplete="off" placeholder="${id ? 'Leave empty to keep the current key' : isLocal(p.url) ? 'Not needed for most local programs' : 'Paste the key from its website'}"><p class="soft hintx">Encrypted by Windows on this computer. It is sent only to the address above.</p>${p.name === 'OpenRouter' && !id ? '<p class="soft hintx">Make a free account and a key at <a href="https://openrouter.ai/keys">openrouter.ai</a>. Without credit you get 50 requests a day, and one answer can use several. A free model is used unless you choose another. It may learn from what you send.</p>' : ''}
     <label class="lbl" for="pm">Model</label><input class="fld" id="pm" value="${esc(S.settings.models[id] || '')}" placeholder="Leave empty to choose from its list later" spellcheck="false">
     <div class="lbl">Colour</div><div class="grid" id="ph">${dots()}</div><p class="note" id="pe" role="alert"></p>
     <div class="acts"><button class="b go acc" value="yes">${id ? 'Save' : 'Add'}</button>${id ? '' : '<button type="button" class="b" data-back>Back</button>'}<button type="button" class="b" data-close>Cancel</button></div></form>`; (p.name ? $('pk') : $('pn')).focus(); };
-  const list = () => { const group = (t, L) => `<div class="lbl">${t}</div><div class="pre">${L.map(x => `<button type="button" class="b up" data-pre="${PRESET.indexOf(x)}">${esc(x[0])}</button>`).join('')}</div>`; d.innerHTML = `<h2>Add another AI</h2>${group('On this computer, free and private', PRESET.filter(x => x[2]))}${group('Online, with your own key', PRESET.filter(x => !x[2]))}<p class="soft hintx">Online services charge your account with them, separate from any chat subscription.</p><div class="acts"><button type="button" class="b" data-close>Cancel</button></div>`; };
+  const own = () => { d.innerHTML = `<form method="dialog"><h2>${id ? `Edit ${esc(p.name)}` : 'Add OpenCode'}</h2>${id ? '' : `<p class="soft">Plait runs the OpenCode program on this computer. If you do not have it, <a href="https://opencode.ai/download">get OpenCode</a> first.</p>
+    <p class="soft">It starts with a free model that, by OpenCode’s policy, is not trained on what you send. Other free models may be, and each one says so. A model that costs money is used only if you choose it. Free models can change or end at any time, and OpenCode’s do not answer side questions such as /btw.</p>`}
+    <label class="lbl" for="pn">Name</label><input class="fld" id="pn" maxlength="30" value="${esc(p.name)}" required>
+    <div class="lbl">Colour</div><div class="grid" id="ph">${dots()}</div><p class="note" id="pe" role="alert"></p>
+    <div class="acts"><button class="b go acc" value="yes">${id ? 'Save' : 'Add'}</button>${id ? '' : '<button type="button" class="b" data-back>Back</button>'}<button type="button" class="b" data-close>Cancel</button></div></form>`; d.querySelector('.go').focus(); };
+  const list = () => { const i = x => PRESET.indexOf(x); d.innerHTML = `<h2>Add another AI</h2><div class="lbl">Free</div><div class="frees">${PRESET.filter(x => x[2]).map(x => `<button type="button" class="op" data-pre="${i(x)}"><span>${esc(x[0])}<small>${esc(x[2])}</small></span>${ic('chev', 'chev')}</button>`).join('')}</div><div class="lbl">With your own key</div><div class="pre">${PRESET.filter(x => !x[2]).map(x => `<button type="button" class="b up" data-pre="${i(x)}">${esc(x[0])}</button>`).join('')}</div><p class="soft hintx">These charge your account with them, separate from any chat subscription.</p><div class="acts"><button type="button" class="b" data-close>Cancel</button></div>`; };
   d.onclick = e => {
     const b = e.target.closest('button'); if (e.target === d || b?.hasAttribute('data-close')) return d.close(); if (!b) return;
-    if (b.dataset.pre) { const x = PRESET[b.dataset.pre]; p.name = x[1] ? x[0] : ''; p.url = x[1]; form(); } else if (b.hasAttribute('data-back')) list(); else if (b.dataset.h) { hue = +b.dataset.h; $('ph').innerHTML = dots(); }
+    if (b.dataset.pre) { const x = PRESET[b.dataset.pre]; p.name = x[0] === 'Something else' ? '' : x[0]; p.url = x[1]; p.kind = x[0] === 'OpenCode' ? 'opencode' : undefined; p.kind ? own() : form(); } else if (b.hasAttribute('data-back')) list(); else if (b.dataset.h) { hue = +b.dataset.h; $('ph').innerHTML = dots(); }
   };
   d.onsubmit = async e => {
     e.preventDefault(); e.stopPropagation();
-    try { const n = await plait.addProvider({ id: id || undefined, name: $('pn').value, url: $('pu').value, key: $('pk').value, model: $('pm').value, hue }); d.close(); openAi = n; part('ais'); } catch (x) { $('pe').textContent = String(x.message).replace(/^Error invoking remote method '\w+': (Error: )?/, ''); }
+    try { const n = await plait.addProvider({ id: id || undefined, name: $('pn').value, hue, ...(p.kind ? { kind: p.kind } : { url: $('pu').value, key: $('pk').value, model: $('pm').value }) }); d.close(); openAi = n; part('ais'); } catch (x) { $('pe').textContent = String(x.message).replace(/^Error invoking remote method '\w+': (Error: )?/, ''); }
   };
-  id ? form() : list(); d.showModal();
+  id ? p.kind ? own() : form() : list(); d.showModal();
 }
 document.addEventListener('input', e => { const k = e.target.dataset.range; if (k) { put(k, +e.target.value); applyLook(); } });
 document.addEventListener('change', e => {

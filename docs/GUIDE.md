@@ -81,6 +81,8 @@ An automation cannot make or change other automations. After restoring a backup,
 - **When a limit resets:** the "is out" card can continue the work by itself, as long as Plait is open.
 - **When something breaks:** a short fault is tried again in the same session. A cut answer is marked and can be continued, also after Plait was closed.
 - **Handing over:** the next AI gets what you asked for from the start, the last failures, the state of the check and the newest messages.
+- **Free models:** Settings, Your AIs, Add another AI. **OpenCode** needs [its program](https://opencode.ai/download) on your computer and no key. **OpenRouter** needs a free account and key, and allows 50 requests a day without credit. Ollama and LM Studio run on your own computer. Each model in the list says what it costs and whether it may learn from your messages, as its maker describes it. Plait never picks a paid model for you there. Free models can change or end at any time. OpenCode's free models chat, change files and work as agents of a team, but its service refuses them short questions on the side, such as `/btw`, `@opencode` and `/compare`.
+- **OpenCode asks first,** like the others: Plait gives it rules of its own, and does not load OpenCode's plugins or the settings inside a folder.
 - **Small models:** long conversations with an AI you added are shortened to fit the room its model has.
 
 The reasons and the sources are in [AI agent harness design](../reports/AI%20agent%20harness%20design.md).

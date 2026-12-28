@@ -1,7 +1,7 @@
 // The three AIs. Each one is the vendor's own program, unmodified, signed in by the user.
 // Plait never sees or stores a password or login token.
 const { spawn, execFile } = require('node:child_process');
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { privateIp } = require('./address');
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { privateIp } = require('./address'), opencode = require('./opencode');
 
 const home = os.homedir();
 function find(name) {
@@ -12,10 +12,11 @@ function find(name) {
     if (fs.existsSync(exe)) return [exe];
     const js = path.join(d, 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
     if (name === 'codex' && fs.existsSync(js)) return ['node', js];
+    const oc = path.join(d, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'); if (name === 'opencode' && fs.existsSync(oc)) return [oc];
   }
   return null;
 }
-const PROGRAM = { claude: 'claude', chatgpt: 'codex', gemini: 'agy' };
+const PROGRAM = { claude: 'claude', chatgpt: 'codex', gemini: 'agy', opencode: 'opencode' };
 
 const live = new Set();
 function open(ai, args, opts = {}) {
@@ -79,7 +80,7 @@ const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))])
    o: { cwd, session, fork, model, effort, hub, consult, light, system, edits, web, may }. may(paths): whether an agent may write them, null if it only reads. on: { text, tool, ask, session, usage }.
    steer(text, heard): a message for the turn that is running. Resolves to false when there is none; heard() is called when the AI has it.
    A turn resolves to { ok, error, limit, refused, tokens, model }. light: without the user's plugins, MCP servers and skills. */
-const connect = (ai, o) => ({ claude, chatgpt, gemini })[ai](o);
+const connect = (ai, o) => ({ claude, chatgpt, gemini, opencode: o => opencode.connect(o, { open, rpc, kill, nearby, refusal }) })[ai](o);
 // The plan does not include this model. Another one may work.
 const refusal = e => /model/i.test(e) && /not (supported|available|exist|found|included|allowed)|(no|not have|without) access|does not include/i.test(e);
 
@@ -382,7 +383,7 @@ async function agyInfo(cwd) {
   } finally { kill(c.child); }
 }
 
-const INFO = { claude: claudeInfo, chatgpt: codexInfo, gemini: agyInfo };
+const INFO = { claude: claudeInfo, chatgpt: codexInfo, gemini: agyInfo, opencode: () => { if (!find('opencode')) throw Object.assign(new Error('opencode is not installed on this computer.'), { missing: true }); return opencode.info(text); } };
 async function info(ai, cwd) {
   try { return await INFO[ai](cwd); } catch (e) { return { state: e.missing ? 'missing' : 'error', error: e.message, windows: [], commands: [], models: [], mcp: [], plugins: [] }; }
 }

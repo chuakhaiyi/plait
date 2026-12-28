@@ -38,6 +38,8 @@ const AI={claude:'Claude',chatgpt:'ChatGPT',gemini:'Gemini'},BUILT=Object.keys(A
 // Added AIs get a knot, a colour for each theme and their name. Removed ones keep them, because old work shows them.
 const KNOTS=['M4 12c0-5 8-5 8 0s8 5 8 0-8-5-8 0M4 12c0 3.500 3.500 4.600 6 3','M12 4c5 3 5 6 0 8s-5 5 0 8M12 4c-3.200 2-4.300 3.800-3.400 5.400M12 20c3.200-2 4.300-3.800 3.400-5.400','M6 19V9a6 6 0 0 1 12 0c0 4-9 3-9 7a3 3 0 0 0 6 0','M5 7c5 0 9 10 14 10M5 17c2.200 0 4.100-1.900 5.900-4M13.200 10.800C15 8.700 16.800 7 19 7M12 4v2.500M12 17.500V20'];
 const aiCss=new CSSStyleSheet;document.adoptedStyleSheets=[aiCss];
+// What a model costs, where its maker says so.
+const modelName=m=>m.name+(m.cost==='free'?m.learns?' · free, may train on chats':' · free, no training':m.cost==='go'?' · OpenCode Go plan':m.cost==='paid'?' · costs credit':'');
 function setAIs(custom,hues={}){for(const a in AI)if(!BUILT.includes(a))delete AI[a];let l='',d='',c='';custom.forEach((x,i)=>{const h=Number(x.hue)||0;AI[x.id]=String(x.name).replace(/[<>&"'`]/g,'');I[x.id]=KNOTS[i%KNOTS.length];l+=`--${x.id}:oklch(.5 .12 ${h});`;d+=`--${x.id}:oklch(.78 .11 ${h});`;c+=`.${x.id}{--ai:var(--${x.id})}`});for(const a of BUILT)if(hues[a]!=null){l+=`--${a}:oklch(.5 .13 ${+hues[a]||0});`;d+=`--${a}:oklch(.78 .12 ${+hues[a]||0});`}aiCss.replaceSync(`:root{${l}}:root[data-theme=dark]{${d}}${c}`)}
 // Lanes: the AI at work runs in the centre, the others wait at the sides and swap in.
 function lanes(segs){const used=[...new Set(segs.map(s=>s.ai))],pos={};pos[segs[0].ai]=0;used.filter(a=>a!==segs[0].ai).forEach((a,i)=>pos[a]=i?1:-1);

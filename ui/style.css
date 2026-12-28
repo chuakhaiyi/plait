@@ -525,3 +525,6 @@ button.aim,.aim>.nl{background:var(--lift);box-shadow:var(--edge),var(--s2);tran
 .says>.redo,.says>.redo~*,.seg:has(.redo)~.seg,.seg:has(.redo)~.cross{opacity:.42;transition:opacity .25s var(--out)}.says>.redo~*:hover,.says>.redo~*:focus-within{opacity:1}
 .comp{container-type:inline-size}
 @container(max-width:470px){#permB>span{display:none}}
+
+/* free AIs in the window for adding one */
+.frees .op{width:100%;padding:10px 4px;border-radius:0}.frees .op+.op{border-top:1px solid var(--hover)}.frees .op>span{flex:1}.frees .op .chev{transform:rotate(-90deg);opacity:.5;width:16px;height:16px}.frees .op:hover .chev{opacity:1}#prov p.soft+p.soft{margin-top:10px}#prov p.soft+.lbl{margin-top:8px}#prov a{color:var(--accent);text-decoration:underline;text-underline-offset:3px}

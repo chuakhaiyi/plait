@@ -23,7 +23,8 @@ async function info(p) {
   if (!p.key && !local(new URL(p.url).hostname)) return { ...none, state: 'signin', models: [] };
   try {
     const j = await (await call(p, '/models', { signal: AbortSignal.timeout(8000) })).json();
-    return { ...none, state: 'ready', models: (j.data || j.models || []).filter(m => m.id || m.name).map(m => { const id = m.id || m.name, room = [m.context_length, m.context_window, m.max_context_length, m.max_model_len].map(Number).find(n => n > 0); return { id, name: id.replace(/^models\//, ''), ...(room && { room }) }; }) };
+    const priced = new URL(p.url).hostname === 'openrouter.ai', free = m => /:free$/.test(m.id); // the only one here that says which are free
+    return { ...none, state: 'ready', models: (j.data || j.models || []).filter(m => m.id || m.name).map(m => { const id = m.id || m.name, room = [m.context_length, m.context_window, m.max_context_length, m.max_model_len].map(Number).find(n => n > 0); return { id, name: id.replace(/^models\//, '').replace(/:free$/, ''), ...(room && { room }), ...(priced && { cost: free(m) ? 'free' : 'paid', ...(free(m) && { learns: true, tools: m.supported_parameters?.includes('tools') }) }) }; }).sort((a, b) => (b.cost === 'free') - (a.cost === 'free') || (a.cost === 'free' ? !!b.tools - !!a.tools : 0)).map(({ tools, ...m }) => m) };
   } catch (e) { if (e.status === 404 && p.key) return { ...none, state: 'ready', models: [] }; // some providers do not list models
     return { ...none, state: [401, 403].includes(e.status) ? 'signin' : 'error', error: e.name === 'TimeoutError' ? `${p.name} did not answer.` : e.message, models: [] }; }
 }

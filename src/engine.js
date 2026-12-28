@@ -18,7 +18,8 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
   settings.skills = settings.skills.filter(s => !OLD.includes(s.prompt?.slice(0, 60)));
   register(settings.custom);
   const heads = new Map(store.all('head:').map(w => [w.id, w])), bin = new Map(store.all('binhead:').map(w => [w.id, w])), full = new Map(); // full: works being answered now
-  const provider = id => settings.custom.find(c => c.id === id && !c.gone);
+  // An AI the user added: one at an address, or (with a kind) a program of its own, like OpenCode.
+  const provider = id => settings.custom.find(c => c.id === id && !c.gone), online = id => { const p = provider(id); return p && !p.kind ? p : undefined; };
   const blank = id => { const x = store.get('info:' + id, {}); return { ...EMPTY, ...x, state: x.was === 'ready' ? 'ready' : 'checking', local: !!provider(id) && custom.isLocal(provider(id).url) }; };
   const info = Object.fromEntries(AIS.map(a => [a, blank(a)]));
   const running = new Map(), asks = new Map(), always = new Map(), warm = new Map(), spent = () => store.get('tokens:' + today(), {});
@@ -67,7 +68,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     for (const a of only ? [only] : [...AIS]) {
       if (!info[a] || (!only && settings.off[a]) || (info[a].was === 'ready' && Date.now() - (info[a].seen || 0) < maxAge)) continue;
       if (info[a].state !== 'ready' || only) { info[a].state = 'checking'; emit('info', { ai: a, info: info[a] }); }
-      const p = provider(a), x = p ? await custom.info({ ...p, key: keys.get(p) }) : await ais.info(a, at); if (!x.windows?.length) delete x.windows;
+      const p = provider(a), x = p && !p.kind ? await custom.info({ ...p, key: keys.get(p) }) : await ais.info(p?.kind || a, at); if (!x.windows?.length) delete x.windows;
       setInfo(a, { error: '', ...(only && { refused: [], fits: undefined, ...(!info[a].limit?.resets && { limit: null }) }), ...x, was: x.state, seen: Date.now() });
     }
   }
@@ -171,23 +172,25 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
   const kind = (w, ai) => mode(w, ai) === 'full' ? ai : ai + ':light';
   const about = (ai, light, w, light0) => { const s = settings.spaces.find(x => x.id === w?.sp), shelf = (s?.shelf || []).filter(f => fs.existsSync(path.join(folderFor(w), f))); return [light && `You are ${NAME[ai]} in Plait, a desktop app where one person works with several AIs. Answer in Markdown. Use tools only when they help.`, SHAPE, !light0 && 'When the answer is a document to keep, hand in or send, write it with the page tool of Plait instead of in the chat or as a file. Make a real file of it only when the user names a file type.', settings.about && `About the user, in their words: ${settings.about}`, s?.about && `For everything in "${s.name}", the user says: ${s.about}`, !light0 && mindOf(w) && 'This space has a memory of its files and conversations. Use recall to find things before you list folders or read whole files, and remember to keep a lasting decision.', s?.check && !light0 && `This folder has a check the user trusts: ${s.check}. After you change files, call run_check and fix what fails before you say the work is done.`, 'Before you finish, check the result against the request. Say plainly what you could not check.', shelf.length && `Files the user keeps in the working folder for "${s.name}", to read when they matter: ${shelf.join(', ')}`].filter(Boolean).join('\n\n'); };
   function modelFor(ai, level = 'standard') {
-    const want = settings.models[ai] || '', no = info[ai].refused || [];
-    if (level !== 'standard') { const own = settings.tiers[ai]?.[level], m = own && !no.includes(own) ? own : pickModel(info[ai].models, level, no); if (m) return m; }
+    const want = settings.models[ai] || '', no = info[ai].refused || [], paid = id => ['paid', 'go'].includes(info[ai].models.find(m => m.id === id)?.cost), all = info[ai].models;
+    // Where some models are free, one that costs money, or learns from what you send, is only ever used when you chose it.
+    const may = all.some(m => m.cost) && !paid(want) ? all.filter(m => m.cost === 'free' && !m.learns) : all;
+    if (level !== 'standard') { const own = settings.tiers[ai]?.[level], m = own && !no.includes(own) ? own : pickModel(may, level, no); if (m) return m; }
     if (!no.includes(want)) return want;
-    return info[ai].fits !== undefined && !no.includes(info[ai].fits) ? info[ai].fits : info[ai].models.find(m => !no.includes(m.id))?.id;
+    return info[ai].fits !== undefined && !no.includes(info[ai].fits) ? info[ai].fits : may.find(m => !no.includes(m.id))?.id;
   }
   const given = w => { const cwd = folderFor(w); return [...new Set([...(spaceOf(w)?.shelf || []), ...w.files.filter(f => !f.by).map(f => path.relative(cwd, f.path))])].filter(f => !f.startsWith('..') && fs.existsSync(path.join(cwd, f))).slice(-10); };
   async function connect(w, ai, { consult, session, model, level, may }) {
-    const light = !!consult || mode(w, ai) === 'light', cwd = folderFor(w), o = { cwd, model, light, consult, may, web: settings.web, run: !consult && !!running.get(w.id)?.run, effort: level === 'light' ? 'low' : settings.effort[ai], system: about(ai, light, w, !!consult), edits: settings.edits, session: session?.id, fork: session?.fork, files: provider(ai) ? given(w) : [], room: info[ai].models.find(m => m.id === model)?.room };
+    const light = !!consult || mode(w, ai) === 'light', cwd = folderFor(w), o = { cwd, model, light, consult, may, web: settings.web, run: !consult && !!running.get(w.id)?.run, effort: level === 'light' ? 'low' : settings.effort[ai], system: about(ai, light, w, !!consult), edits: settings.edits, session: session?.id, fork: session?.fork, files: online(ai) ? given(w) : [], room: info[ai].models.find(m => m.id === model)?.room };
     const sig = JSON.stringify([w.id, ai, cwd, model, light, o.effort, o.system, o.edits, o.web, o.run, consult ? 0 : offer({ work: w.id, ai })]), old = warm.get(ai);
     if (old && !consult) { clearTimeout(old.timer); warm.delete(ai); if (old.sig === sig && !old.dead && session?.id) return old; old.close(); }
-    const p = provider(ai);
+    const p = online(ai);
     if (p) {
       const tools = (!consult ? offer({ work: w.id, ai }) : web && settings.web !== 'off' ? [PAGE] : []).map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } })); let job;
       return { sig, dead: true, turn: (text, on) => { job = custom.run({ ...o, provider: { ...p, key: keys.get(p) }, text, tools, tool: (name, a) => callTool({ work: w.id, ai }, name, a) }, on); return job.done; }, close: () => job?.stop() };
     }
     const pass = consult ? null : await hub.open({ work: w.id, ai });
-    const c = ais.connect(ai, { ...o, hub: pass, light: light && ai === 'gemini' ? path.join(data, 'gemini-light') : light }), close = c.close;
+    const c = ais.connect(provider(ai)?.kind || ai, { ...o, hub: pass, light: light && ai === 'gemini' ? path.join(data, 'gemini-light') : light }), close = c.close;
     return Object.assign(c, { sig, close: () => { pass?.close(); close(); } });
   }
   // Kept open for a few minutes, one per AI: the next answer then starts much sooner.
@@ -382,7 +385,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     const own = extra().find(x => x.name === name);
     if (own) {
       if (settings.edits !== 'full' && !(await approve(w, ai, { kind: 'tool', name: `${own.s.name}: ${own.t.name.replace(/_/g, ' ')}`, detail: '', full: JSON.stringify(a, null, 2) }, `${ai}|mcp|${own.s.id}|${own.t.name}`)).ok) throw new Error('The user said no.');
-      const seg = w.segs.at(-1); if (provider(ai)) { seg.m.push({ r: 'tool', name: `${own.s.name}: ${own.t.name}`, t: '', at: Date.now() }); save(w); }
+      const seg = w.segs.at(-1); if (online(ai)) { seg.m.push({ r: 'tool', name: `${own.s.name}: ${own.t.name}`, t: '', at: Date.now() }); save(w); }
       return mcp.call(own.s, own.t.name, a);
     }
     if (name === 'run_check') {
@@ -430,7 +433,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     let url; try { url = new URL(String(a.url)); } catch { throw new Error('That is not a full link.'); } if (!/^https?:$/.test(url.protocol) || url.username) throw new Error('Only web links can be opened.');
     const local = await web.isLocal(url.href); // this computer or the home network: a page there may show private things
     if (settings.edits !== 'full' && (local || settings.web === 'ask') && !(await approve(w, ai, { kind: 'tool', name: 'Open a page', detail: local ? 'This address is on your computer or home network.' : '', full: url.href }, `${ai}|page|${local ? url.href : url.host}`)).ok) throw new Error('The user said no.');
-    if (provider(ai)) { w.segs.at(-1).m.push({ r: 'tool', name: 'Open a page', t: url.href, at: Date.now() }); save(w); }
+    if (online(ai)) { w.segs.at(-1).m.push({ r: 'tool', name: 'Open a page', t: url.href, at: Date.now() }); save(w); }
     const p = await web.page(url.href, { look: !!a.look, local });
     const at = Math.max(0, Math.floor(Number(a.start)) || 0), text = `${p.title}\n${p.url}${p.status >= 400 ? `\nThe site answered with error ${p.status}.` : ''}\n\n${p.text.slice(at, at + 12000) || '(No text here.)'}${p.text.length > at + 12000 ? `\n(More follows. Call again with start ${at + 12000}.)` : ''}${p.links.length && !at ? `\n\nLinks:\n${p.links.join('\n')}` : ''}`;
     return { content: [{ type: 'text', text }, ...(p.image ? [{ type: 'image', data: p.image, mimeType: 'image/jpeg' }] : [])] };
@@ -702,11 +705,13 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
   function dropServer(id) { const s = settings.mcp.find(x => x.id === id); if (!s) return; mcp.stop(id); keys.set({ id: 'mcp:' + id, url: servers.line(s) }, ''); setSettings({ ...settings, mcp: settings.mcp.filter(x => x.id !== id) }); store.set('mcp:' + id, {}); sayServers(); }
 
   const setSettings = s => { store.set('settings', settings = s); emit('settings', settings); };
-  function addProvider({ id, name, url, key, model, hue }) {
-    name = clip(String(name || ''), 30); url = custom.address(url); if (!name) throw new Error('Give it a name.');
+  function addProvider({ id, name, url, key, model, hue, kind }) {
+    kind = (id && provider(id)?.kind) || (kind === 'opencode' ? kind : undefined);
+    if (kind && !ais.find(kind)) throw new Error('OpenCode is not installed on this computer yet.');
+    name = clip(String(name || ''), 30); url = kind ? '' : custom.address(url); if (!name) throw new Error('Give it a name.');
     if (AIS.some(a => a !== id && slug(NAME[a]) === slug(name)) || !slug(name)) throw new Error('Another AI already has that name.');
     const old = id && provider(id); id = old ? id : 'x' + crypto.randomBytes(4).toString('hex');
-    const p = { id, name, url, hue: Number(hue) || 0 };
+    const p = { id, name, url, hue: Number(hue) || 0, ...(kind && { kind }) };
     if (key) keys.set(p, String(key).trim()); // a key belongs to one address: after a change of address the old one is not used
     const list = old ? settings.custom.map(c => c.id === id ? p : c) : [...settings.custom, p];
     register(list); info[id] = { ...blank(id), state: 'checking', local: custom.isLocal(url) };
