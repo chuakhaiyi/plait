@@ -15,7 +15,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const system = f => path.join(process.env.SystemRoot, 'System32', f);
 
 function open(hash, handlers) {
-  const win = new BrowserWindow({ width: 560, height: ['setup', 'update'].includes(hash) ? 592 : 420, frame: false, resizable: false, maximizable: false, show: false, title: 'Plait', backgroundColor: '#181c21', icon: path.join(__dirname, '../ui/icon.png'),
+  const win = new BrowserWindow({ width: 560, height: ['setup', 'update'].includes(hash) ? 608 : 420, frame: false, resizable: false, maximizable: false, show: false, title: 'Plait', backgroundColor: '#181c21', icon: path.join(__dirname, '../ui/icon.png'),
     webPreferences: { preload: path.join(__dirname, 'setup-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
   Menu.setApplicationMenu(null);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); win.webContents.on('will-navigate', e => e.preventDefault());
@@ -45,14 +45,15 @@ async function copy(to, step) {
   const all = files.reduce((n, f) => n + size(f), 0); let done = 0;
   for (const f of files) { const d = path.join(to, path.relative(from, f)); fs.mkdirSync(path.dirname(d), { recursive: true }); await fs.promises.copyFile(f, d); done += size(f); step(Math.round(done / all * 95)); }
 }
+const taken = d => { if (fs.existsSync(d) && fs.readdirSync(d).length && !fs.existsSync(path.join(d, 'resources', 'app.asar'))) throw new Error(`${d} already holds something else. Choose another folder for the program.`); };
 // Where things go. Every folder is checked before anything is copied, so a wrong choice costs nothing.
 function choose(o) {
   if (mode !== '--setup') return null;
-  const pick = (p, name) => { if (typeof p !== 'string' || !path.isAbsolute(p) || p.startsWith('\\\\')) throw new Error('Choose a folder on this computer.'); return where.ours(path.resolve(p), name); };
-  const x = { app: pick(o.app || target), data: pick(o.data || was.data || home, 'Plait'), files: pick(o.files || was.files || path.join(app.getPath('documents'), 'Plait')) };
-  const inside = (a, b) => (path.resolve(b) + path.sep).toLowerCase().startsWith(path.resolve(a).toLowerCase() + path.sep);
-  if (inside(x.app, x.data) || inside(x.app, x.files)) throw new Error('Keep your conversations and files outside the program folder, because updates replace it.');
+  const pick = p => { if (typeof p !== 'string' || !path.isAbsolute(p) || p.startsWith('\\\\')) throw new Error('Choose a folder on this computer.'); return path.resolve(p); };
+  const x = { app: pick(o.app || target), data: pick(o.data || was.data || home), files: pick(o.files || was.files || path.join(app.getPath('documents'), 'Plait')) };
+  if (where.holds(x.app, x.data) || where.holds(x.app, x.files)) throw new Error('Keep your conversations and files outside the program folder, because updates replace it.');
   if (was.app && !same(x.app, was.app) && fs.existsSync(path.join(was.app, 'Plait.exe'))) throw new Error(`Plait is already in ${was.app}. Remove it there first, then install it here. Your conversations stay.`);
+  taken(x.app);
   for (const k in x) try { fs.mkdirSync(path.dirname(x[k]), { recursive: true }); fs.accessSync(path.dirname(x[k]), fs.constants.W_OK); const t = fs.mkdtempSync(path.join(path.dirname(x[k]), '.plait-')); fs.rmdirSync(t); } catch { throw new Error(`Plait cannot write to ${path.dirname(x[k])}. Choose another folder.`); }
   target = x.app; exe = path.join(target, 'Plait.exe'); return x;
 }
@@ -67,7 +68,7 @@ function bring(x) {
 async function install(o, step) {
   const { desktop } = o, chosen = choose(o);
   if (same(from, target)) throw new Error('This copy of Plait is already installed.');
-  if (fs.existsSync(target) && fs.readdirSync(target).length && !fs.existsSync(path.join(target, 'resources', 'app.asar'))) throw new Error(`${target} already holds something else.`);
+  taken(target);
   const next = target + '.plait-new', old = target + '.plait-old'; clear(next); clear(old);
   for (const x of ['.new', '.old']) if (fs.existsSync(path.join(target + x, 'resources', 'app.asar'))) clear(target + x); // names used until 1.1.1
   try { await copy(next, step); await alone(); } catch (e) { clear(next); throw e; }
@@ -113,7 +114,11 @@ function start() {
       catch (e) { log('FAILED', e.message); ui.say({ error: e.message }); } busy = false;
     };
     ui = open(kind, { state: () => ({ version: app.getVersion(), target, data: was.data || home, files: was.files || path.join(app.getPath('documents'), 'Plait'), again: fs.existsSync(exe) }),
-      pick: async ({ kind: k, now }) => { const f = (await dialog.showOpenDialog(ui.win, { title: ({ app: 'Where to install Plait', data: 'Where to keep your conversations', files: 'Where your AIs save files' })[k], defaultPath: now, properties: ['openDirectory', 'createDirectory'] })).filePaths[0]; return f && where.ours(f); }, check: o => { try { const t = target; choose(o); target = t; exe = path.join(t, 'Plait.exe'); return ''; } catch (e) { return e.message; } }, go, launch: () => { launch(); app.exit(0); }, close: () => { if (!busy) app.exit(0); }, ready: () => { if (kind === 'update') go({}); } });
+      // Whatever is picked, folders come back that work together.
+      pick: async ({ kind: k, dirs }) => {
+        const f = (await dialog.showOpenDialog(ui.win, { title: ({ one: 'Where to keep Plait', app: 'Where to install Plait', data: 'Where to keep your conversations', files: 'Where your AIs save files' })[k], defaultPath: k === 'one' ? path.parse(home).root : dirs[k], properties: ['openDirectory', 'createDirectory'] })).filePaths[0]; if (!f) return null;
+        return k === 'one' ? { one: where.ours(f), dirs: where.split(where.ours(f)) } : { dirs: where.apart({ ...dirs, [k]: where.ours(f) }, fs.existsSync(exe)) };
+      }, check: o => { try { const t = target; choose(o); target = t; exe = path.join(t, 'Plait.exe'); return ''; } catch (e) { return e.message; } }, go, launch: () => { launch(); app.exit(0); }, close: () => { if (!busy) app.exit(0); }, ready: () => { if (kind === 'update') go({}); } });
   });
 }
 if (mode) start();

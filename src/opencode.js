@@ -1,5 +1,5 @@
 // OpenCode, as an AI the user adds. Its free models only work through OpenCode's own program, so Plait runs that, over the Agent Client Protocol.
-const path = require('node:path'), { randomUUID } = require('node:crypto');
+const path = require('node:path'), { randomUUID } = require('node:crypto'), { openCodeHelpers } = require('./helpers');
 
 // By OpenCode's own policy (opencode.ai/docs/zen, read 2026-12-28) these free models are not trained on what you send. The first one there is the default. Any other free model may learn from it.
 const PRIVATE = ['deepseek-v4.1-flash-free', 'hy4-flash-free', 'mimo-v2.6-flash-free', 'muse-ember-1.1-free'];
@@ -20,14 +20,16 @@ function readModels(out) {
 }
 
 // OpenCode does everything without asking unless it is told otherwise. This is an agent of Plait's own: all tools off, then the few it may use. The last rule that fits counts.
-const AGENT = 'plait';
+const AGENT = 'plait', HELPER = 'plait-helper';
 function setup(o) {
   const reads = !o.consult || o.consult === 'agent', web = o.web === 'off' ? 'deny' : 'ask';
-  const permission = { '*': 'deny', ...(reads && { read: { '*': 'allow', '*.env': 'ask', '*.env.*': 'ask' }, glob: 'allow', grep: 'allow', list: 'allow' }), edit: !o.consult || o.may ? 'ask' : 'deny', bash: o.consult ? 'deny' : 'ask', webfetch: web, external_directory: o.consult ? 'deny' : 'ask', ...(o.hub && { 'plait_*': 'allow' }) }; // Plait asks for its own tools itself
+  const permission = { '*': 'deny', ...(reads && { read: { '*': 'allow', '*.env': 'ask', '*.env.*': 'ask' }, glob: 'allow', grep: 'allow', list: 'allow' }), edit: !o.consult || o.may ? 'ask' : 'deny', bash: o.consult ? 'deny' : 'ask', webfetch: web, external_directory: o.consult ? 'deny' : 'ask', ...(o.hub && { 'plait_*': 'allow' }), ...(!o.consult && { task: { '*': 'deny', [HELPER]: 'allow' } }) }; // Plait asks for its own tools itself
   const env = { ...process.env }; for (const k in env) if (/^OPENCODE_(PERMISSION|CONFIG\w*)$/i.test(k)) delete env[k];
   return {
     ...env, OPENCODE_CONFIG_CONTENT: JSON.stringify({ share: 'disabled', autoupdate: false, snapshot: false, default_agent: AGENT, experimental: { continue_loop_on_deny: true, mcp_timeout: 7200000 },
-      agent: { title: { disable: true }, [AGENT]: { mode: 'primary', description: 'Plait', prompt: o.system || 'Answer in Markdown.', permission } } }),
+      agent: { title: { disable: true }, [AGENT]: { mode: 'primary', description: 'Plait', prompt: o.system || 'Answer in Markdown.', permission },
+        // Its questions would not reach Plait, so a helper gets only what never needs one: looking at files of the folder.
+        ...(!o.consult && { [HELPER]: { mode: 'subagent', description: 'Looks things up in the files of the folder and reports back. It cannot change anything, run commands or open the web.', prompt: 'You help another AI with one part of its work. Do only that part, then report what you found, with file names and line numbers. You can only read.', permission: { '*': 'deny', read: { '*': 'allow', '*.env': 'deny', '*.env.*': 'deny' }, glob: 'allow', grep: 'allow', list: 'allow', external_directory: 'deny' } } }) } }),
     // A folder's own settings can start programs and loosen the rules, so they are not read.
     OPENCODE_DISABLE_PROJECT_CONFIG: '1', OPENCODE_DISABLE_CLAUDE_CODE: '1', OPENCODE_DISABLE_EXTERNAL_SKILLS: '1', OPENCODE_DISABLE_AUTOUPDATE: '1', OPENCODE_DISABLE_LSP_DOWNLOAD: '1',
   };
@@ -37,10 +39,38 @@ function setup(o) {
 const FREE = /^opencode\/(big-pickle|.*-free)$/, NO_SIDE = 'OpenCode’s free models do not answer questions on the side. Switch this chat to OpenCode, or choose one of its paid models in Settings.';
 const LIMIT = /rate.?limit|too many requests|\b429\b|quota|usage limit|limit (reached|exceeded)|free (usage|tier).{0,30}(limit|exceed)/i;
 
+/* What an AI shows of its work, for every vendor. It is never part of the answer, and anything unexpected in it is skipped. */
+const STATE = { completed: 'done', inProgress: 'now', in_progress: 'now', pending: 'todo' };
+// null when there is nothing usable, so that a broken plan does not wipe the last good one. A long plan loses its oldest finished steps first.
+function steps(list, name) {
+  if (!Array.isArray(list)) return null;
+  const L = list.filter(x => typeof x?.[name] === 'string' && x[name].trim() && Object.hasOwn(STATE, x.status)).map(x => ({ t: x[name].trim().slice(0, 200), state: STATE[x.status] }));
+  let over = L.length - 20;
+  return L.length || !list.length ? L.filter(x => !(over > 0 && x.state === 'done' && over--)).slice(0, 20) : null;
+}
+// rest(): the thought has ended. A new id also starts a new thought.
+function view(on) {
+  let said = false, gap = false, last, was;
+  return {
+    think(text, id) { if (typeof text !== 'string' || !text) return; const fresh = said && (gap || id !== last); said = true; gap = false; last = id; on.think?.(fresh ? '\n\n' + text : text); },
+    rest() { gap = true; },
+    plan(list) { const now = JSON.stringify(list); if (!list || now === was) return; was = now; on.plan?.(list); },
+  };
+}
+// The Agent Client Protocol, version 1. messageId is optional there, so an answer or a tool also ends a thought.
+function acpView(on) {
+  const v = view(on);
+  return u => {
+    if (u?.sessionUpdate === 'agent_thought_chunk' && u.content?.type === 'text') v.think(u.content.text, u.messageId);
+    if (u?.sessionUpdate === 'agent_message_chunk' || u?.sessionUpdate === 'tool_call') v.rest();
+    if (u?.sessionUpdate === 'plan') v.plan(steps(u.entries, 'content'));
+  };
+}
+
 // tools: { open, rpc, kill, nearby, refusal } from ais.js.
 function connect(o, { open, rpc, kill, nearby, refusal }) {
   let child, c, cur = null, session, model = ''; const conn = { dead: false }, allowed = new Set();
-  const end = r => { const x = cur; cur = null; x?.resolve({ model, ...r }); };
+  const end = r => { const x = cur; if (!x) return; x.kids?.close(r.ok); cur = null; x.resolve({ model, ...r }); };
   const request = async (method, p) => {
     if (method !== 'session/request_permission') throw new Error('Not supported');
     const t = p.toolCall || {}, raw = t.rawInput || {}, paths = (t.locations || []).map(l => l.path), edit = t.kind === 'edit', web = t.kind === 'fetch' || typeof raw.url === 'string';
@@ -58,7 +88,7 @@ function connect(o, { open, rpc, kill, nearby, refusal }) {
     return { outcome: choice ? { outcome: 'selected', optionId: choice.optionId } : { outcome: 'cancelled' } };
   };
   const note = (method, p) => {
-    const u = p.update; if (method !== 'session/update' || !u || !cur?.asked) return;
+    const u = p.update; if (method !== 'session/update' || !u || !cur?.asked || (p.sessionId && p.sessionId !== session)) return; cur.show(u); cur.kids.got(u); if (cur.kids.mine(u) || cur.kids.has(u.toolCallId)) return;
     if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') return cur.on.text(u.content.text);
     if (u.sessionUpdate !== 'tool_call_update') return;
     const raw = u.rawInput || {}, id = u.toolCallId;
@@ -90,9 +120,9 @@ function connect(o, { open, rpc, kill, nearby, refusal }) {
   })();
   ready.catch(() => {});
   conn.turn = (text, on) => new Promise(resolve => {
-    const x = cur = { on, resolve, seen: new Map() };
+    const x = cur = { on, resolve, seen: new Map(), show: acpView(on) };
     (async () => {
-      await ready; if (cur !== x) return; if (!o.consult) on.session?.(session); x.asked = true;
+      await ready; if (cur !== x) return; x.kids = openCodeHelpers(on, () => session); if (!o.consult) on.session?.(session); x.asked = true;
       const r = await c.call('session/prompt', { sessionId: session, messageId: randomUUID(), prompt: [{ type: 'text', text }] }), u = r.usage || {}, ok = r.stopReason === 'end_turn'; if (cur !== x) return;
       end({ ok, error: ok ? '' : `OpenCode stopped: ${r.stopReason}`, tokens: { in: (u.inputTokens || 0) + (u.cachedReadTokens || 0), cached: u.cachedReadTokens || 0, out: (u.outputTokens || 0) + (u.thoughtTokens || 0) } });
     })().catch(e => {
@@ -110,4 +140,4 @@ async function info(text) {
   return { ...none, state: 'ready', models: [{ id: '', name: 'Default', cost: 'free', learns: false }, ...L] };
 }
 
-module.exports = { connect, info, readModels, pickFree, setup, AGENT };
+module.exports = { connect, info, readModels, pickFree, setup, AGENT, steps, view, acpView };

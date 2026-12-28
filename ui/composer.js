@@ -19,6 +19,15 @@ const composer = (() => {
     for (let last; (last = t.at(-1)) && (/[.,;:!?'*_~\]}\u2019\u201d]/.test(last) || last === ')' && t.split(')').length > t.split('(').length);) t = t.slice(0, -1);
     return t;
   }
+  // A skill, a command or @name counts anywhere in a sentence, as src/engine.js reads it. A path, a date or an e-mail address is none of them.
+  const NAMED = /(?<=^|[\s([{"'\u201c\u2018])[/@][\p{L}\p{N}][^\s/@`]*/gu, LATE = /[.,;:!?)\]}"'\u2019\u201d]+$/;
+  // The command being typed at the caret: { mark, q: what is typed so far, from, to }, or null.
+  function token(v, at) {
+    let i = at; while (i > 0 && /[\p{L}\p{N}._:-]/u.test(v[i - 1])) i--;
+    const mark = v[--i]; if ((mark !== '/' && mark !== '@') || (i && !/[\s([{"'\u201c\u2018]/.test(v[i - 1]))) return null;
+    const W = where(v, i); if (W.kind || (v.slice(W.start, i).split('`').length % 2 === 0)) return null;
+    let to = at; while (to < v.length && !/\s/.test(v[to])) to++; return { mark, q: v.slice(i + 1, at), from: i, to };
+  }
   // [name, text] pieces of one line. The pieces joined are always the line itself.
   function pieces(line, kind = '', o = {}) {
     if (kind === 'code') return line ? [['', line]] : [];
@@ -38,7 +47,11 @@ const composer = (() => {
       for (let i = runs.length - 1; i >= 0; i--) { const n = runs[i][0].length; pair[i] = next.get(n); next.set(n, i); }
       for (let i = 0; i < runs.length; i++) if (pair[i]) { at.push([runs[i].index, runs[pair[i]].index + runs[i][0].length, 'pill']); i = pair[i]; }
     }
-    if (/https?:|www\./i.test(line)) { const code = at.filter(x => x[2] === 'pill'); let c = 0; for (const m of line.matchAll(linkIn)) { const t = trimLink(m[0]), a = m.index, b = a + t.length; while (code[c]?.[1] <= a) c++; if (address(t) && !(code[c]?.[0] < b) && !(at[0]?.[2].startsWith('cmd') && a < at[0][1])) at.push([a, b, 'url']); } }
+    if (o.known && /[/@]/.test(line)) for (const m of line.matchAll(NAMED)) {
+      const n = m[0].replace(LATE, ''), a = m.index, b = a + n.length; if (/[/@`]/.test(line[a + m[0].length] || '') || at.some(x => a < x[1] && b > x[0])) continue;
+      if (o.known(n[0] === '@' ? 'ask ' + n.slice(1).toLowerCase() : n.slice(1))) at.push([a, b, 'cmd']);
+    }
+    if (/https?:|www\./i.test(line)) { const code = at.filter(x => x[2] === 'pill'); let c = 0; for (const m of line.matchAll(linkIn)) { const t = trimLink(m[0]), a = m.index, b = a + t.length; while (code[c]?.[1] <= a) c++; if (address(t) && !(code[c]?.[0] < b) && !at.some(x => x[2].startsWith('cmd') && a < x[1] && b > x[0])) at.push([a, b, 'url']); } }
     const out = []; let i = 0;
     for (const [a, b, n] of at.sort((x, y) => x[0] - y[0])) { if (a > i) out.push(['', line.slice(i, a)]); out.push([n, line.slice(a, b)]); i = b; }
     if (i < line.length) out.push(['', line.slice(i)]);
@@ -192,7 +205,7 @@ const composer = (() => {
   // What changed between two texts, as one replaced piece.
   function differ(a, b) { let i = 0, j = 0; const n = Math.min(a.length, b.length); while (i < n && a.charCodeAt(i) === b.charCodeAt(i)) i++; while (j < n - i && a.charCodeAt(a.length - 1 - j) === b.charCodeAt(b.length - 1 - j)) j++; return { at: i, del: a.slice(i, a.length - j), ins: b.slice(i, b.length - j) }; }
 
-  const logic = { fences, pieces, address, scan, change, enter, holds, back, twice, tab, leave, roman, fromRoman, isLong, differ };
+  const logic = { token, fences, pieces, address, scan, change, enter, holds, back, twice, tab, leave, roman, fromRoman, isLong, differ };
   if (typeof HTMLElement === 'undefined') return logic;
 
   /* ---------- the box ---------- */
@@ -234,18 +247,18 @@ const composer = (() => {
     setSelectionRange(s, e) { const n = this.v.length, fit = x => Math.max(0, Math.min(n, x ?? n)); this.e = fit(e); this.s = Math.min(fit(s), this.e); this.place(); }
     select() { this.setSelectionRange(0, this.v.length); }
     focus(o) { super.focus(o); this.place(); }
-    refresh() { if (!this.busy && /^[/@]/.test(this.v)) this.draw(); } // the known commands can change
+    refresh() { if (!this.busy && /(?:^|[\s([{"'\u201c\u2018])[/@]/.test(this.v)) this.draw(true); } // the known commands can change
     insert(t) { this.look(); this.put(String(t).replace(/\r\n?/g, '\n'), 'paste'); }
 
     /* what the lines show */
-    draw() {
+    draw(all) {
       const lines = this.v.split('\n'), kinds = fences(lines), { items } = scan(lines, kinds), old = this.L, now = lines.map((t, i) => ({ t, k: kinds[i], m: items[i] ? items[i].pre.length + ',' + (items[i].len - items[i].gap.length) : '' }));
       const same = (a, b) => a.t === b.t && a.k === b.k && a.m === b.m; let i = 0, j = 0; const n = Math.min(old.length, now.length);
       while (i < n && same(old[i], now[i])) { now[i] = old[i]; i++; } while (j < n - i && same(old.at(-1 - j), now.at(-1 - j))) { now[now.length - 1 - j] = old.at(-1 - j); j++; }
       const gone = old.slice(i, old.length - j), here = now.slice(i, now.length - j), next = old[old.length - j]?.el || null;
       here.forEach((x, q) => { const r = gone[q]; x.el = r?.el || document.createElement('div'); x.fresh = 1; if (!r) { x.el.dir = 'auto'; this.insertBefore(x.el, next); this.moved = true; } });
       gone.slice(here.length).forEach(x => x.el.remove());
-      this.L = now; if (now.length) now[0].fresh = 1;
+      this.L = now; if (now.length) now[0].fresh = 1; if (all) for (const x of now) if (/[/@]/.test(x.t)) x.fresh = 1;
       for (let q = 0; q < now.length; q++) { const x = now[q]; if (x.fresh) { x.fresh = 0; this.line(x, q, now.length); } }
       this.toggleAttribute('data-empty', !this.v);
     }

@@ -1,7 +1,7 @@
 // The three AIs. Each one is the vendor's own program, unmodified, signed in by the user.
 // Plait never sees or stores a password or login token.
 const { spawn, execFile } = require('node:child_process');
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { privateIp } = require('./address'), opencode = require('./opencode');
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { privateIp } = require('./address'), opencode = require('./opencode'), { steps, view, acpView } = opencode, { claudeHelpers, codexHelpers, geminiHelpers } = require('./helpers');
 
 const home = os.homedir();
 function find(name) {
@@ -14,6 +14,10 @@ function find(name) {
     if (name === 'codex' && fs.existsSync(js)) return ['node', js];
     const oc = path.join(d, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'); if (name === 'opencode' && fs.existsSync(oc)) return [oc];
   }
+  // What Plait installed through winget. Windows only adds those folders for programs started later.
+  const kept = path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WinGet'), link = path.join(kept, 'Links', name + '.exe'), pack = { claude: 'Anthropic.ClaudeCode_', codex: 'OpenAI.Codex_', agy: 'Google.AntigravityCLI_' }[name];
+  if (process.platform !== 'win32' || !pack || !path.isAbsolute(kept)) return null; if (fs.existsSync(link)) return [link];
+  try { const all = path.join(kept, 'Packages'), dir = fs.readdirSync(all).find(d => d.startsWith(pack)), L = dir ? fs.readdirSync(path.join(all, dir)) : [], f = L.find(f => f.toLowerCase() === name + '.exe') || L.find(f => f.startsWith(name + '-') && f.endsWith('.exe')); if (f) return [path.join(all, dir, f)]; } catch { /* nothing was installed that way */ }
   return null;
 }
 const PROGRAM = { claude: 'claude', chatgpt: 'codex', gemini: 'agy', opencode: 'opencode' };
@@ -77,8 +81,11 @@ const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))])
 
 /* One open program for one conversation. It stays open between turns, which is what makes the next answer fast.
    connect(ai, o) gives { turn(text, on), close(), dead }.
-   o: { cwd, session, fork, model, effort, hub, consult, light, system, edits, web, may }. may(paths): whether an agent may write them, null if it only reads. on: { text, tool, ask, session, usage }.
-   steer(text, heard): a message for the turn that is running. Resolves to false when there is none; heard() is called when the AI has it.
+   o: { cwd, session, fork, model, effort, hub, consult, light, system, edits, web, may }. may(paths): whether an agent may write them, null if it only reads. on: { text, tool, ask, session, usage, think, plan, helper }, see helpers.js for the last one.
+   think(text): a piece of its visible thinking, a new thought starts with an empty line. plan([{ t, state: done | now | todo }]): the whole plan, each time it changes.
+   steer(text, heard, id): a message for the turn that is running. Resolves to false when there is none; heard() is called when the AI has it.
+   unsteer(id): takes such a message back. Resolves to false when it was read already. hold: how long to wait before steer, where there is no unsteer. patient: also wait until your open questions are answered.
+   halt(id): ends one helper. Resolves to false when that is not possible.
    A turn resolves to { ok, error, limit, refused, tokens, model }. light: without the user's plugins, MCP servers and skills. */
 const connect = (ai, o) => ({ claude, chatgpt, gemini, opencode: o => opencode.connect(o, { open, rpc, kill, nearby, refusal }) })[ai](o);
 // The plan does not include this model. Another one may work.
@@ -95,6 +102,8 @@ function claudeControl(child) {
     got: j => { const r = wait.get(j.response?.request_id); if (r) { wait.delete(j.response.request_id); r(j.response.response || null); } },
   };
 }
+// Codex and Antigravity cannot give a message back once they have it. So Plait keeps it for a moment, in which it can still be changed.
+const HOLD = 6000;
 const CLAUDE_IO = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
 function toolLine(name, i = {}) {
   const p = i.file_path || i.notebook_path;
@@ -107,9 +116,40 @@ function whole(name, i) {
   if (!/^(Bash|PowerShell)$/.test(name) || typeof i.command !== 'string') return JSON.stringify(i, null, 2);
   const { command, description, ...more } = i; return command + (Object.keys(more).length ? `\n\nOptions: ${JSON.stringify(more)}` : '');
 }
+// One for each conversation, because the task list outlives a turn. TaskCreate does not say its id, only its result does.
+function claudeView() {
+  const tasks = new Map(), made = new Map(); let v; const parts = j => Array.isArray(j.message?.content) ? j.message.content : [], send = () => v.plan(steps([...tasks.values()], 'content'));
+  return {
+    turn(on) { v = view(on); },
+    got(j) {
+      if (j.parent_tool_use_id) return;
+      const e = j.type === 'stream_event' && j.event;
+      if (e?.type === 'content_block_start' && e.content_block?.type === 'thinking') v.rest();
+      if (e?.type === 'content_block_delta' && e.delta?.type === 'thinking_delta') v.think(e.delta.thinking);
+      if (j.type === 'assistant') for (const c of parts(j)) {
+        if (c?.type !== 'tool_use') continue; const i = c.input || {};
+        if (c.name === 'TodoWrite') v.plan(steps(i.todos, 'content'));
+        if (c.name === 'TaskCreate' && typeof i.subject === 'string') made.set(c.id, i.subject);
+        if (c.name === 'TaskUpdate') {
+          const id = String(i.taskId ?? i.id ?? i.task_id), t = tasks.get(id); if (!t) continue; // the stream has the names as the model wrote them
+          if (i.status === 'deleted') tasks.delete(id); else if (/^(pending|in_progress|completed)$/.test(i.status)) t.status = i.status;
+          if (typeof i.subject === 'string' && i.subject.trim()) t.content = i.subject;
+          send();
+        }
+      }
+      if (j.type === 'user') for (const c of parts(j)) {
+        if (c?.type !== 'tool_result' || !made.has(c.tool_use_id)) continue;
+        const content = made.get(c.tool_use_id), id = j.tool_use_result?.task?.id; made.delete(c.tool_use_id);
+        if (!c.is_error && id != null) { tasks.set(String(id), { content, status: 'pending' }); send(); }
+      }
+    },
+  };
+}
 const CLAUDE_TOOLS = 'Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,AskUserQuestion';
+let summaries = true; // off once an old Claude Code has refused the switch
 function claude(o) {
-  const args = [...CLAUDE_IO, '--include-partial-messages', '--replay-user-messages', '--permission-prompt-tool', 'stdio', '--permission-mode', 'default'], allow = o.light || o.consult ? ['WebSearch'] : [], write = o.may ? ',Write,Edit' : '';
+  // Newer models leave their thinking empty unless a summary is asked for. The setting for it does not count with -p.
+  const args = [...CLAUDE_IO, ...(summaries ? ['--thinking-display', 'summarized'] : []), '--include-partial-messages', '--replay-user-messages', '--permission-prompt-tool', 'stdio', '--permission-mode', 'default'], allow = o.light || o.consult ? ['WebSearch'] : [], write = o.may ? ',Write,Edit' : '';
   if (o.web === 'allow') allow.push('WebFetch');
   if (o.model) args.push('--model', o.model);
   if (o.effort) args.push('--effort', o.effort);
@@ -122,10 +162,10 @@ function claude(o) {
   if (o.consult) args.push('--no-session-persistence', `--disallowedTools=${o.may ? '' : 'Write,Edit,'}NotebookEdit,Bash,PowerShell${o.web === 'allow' ? '' : ',WebFetch'}`);
   if (allow.length) args.push('--allowedTools=' + allow.join(','));
   const child = open('claude', args, { cwd: o.cwd, env: { ...process.env, PLAIT_TOKEN: o.hub?.token || '' } }), ctl = claudeControl(child);
-  let cur = null; const conn = { dead: false };
-  const end = r => { const c = cur; cur = null; c?.resolve(r); };
+  let cur = null; const conn = { dead: false }, show = claudeView(), kids = claudeHelpers(toolLine);
+  const end = r => { const c = cur; if (!c) return; kids.close(r.ok); clearTimeout(c.over); cur = null; c.resolve(r); };
   child.on('error', e => { conn.dead = true; end({ ok: false, error: e.message }); });
-  child.on('close', () => { conn.dead = true; end({ ok: false, limit: cur?.limit, refused: refusal(child.errors), error: child.errors.trim() || 'Claude closed before it finished.' }); });
+  child.on('close', () => { conn.dead = true; if (/unknown option.*thinking-display/i.test(child.errors)) summaries = false; end({ ok: false, limit: cur?.limit, refused: refusal(child.errors), error: child.errors.trim() || 'Claude closed before it finished.' }); });
   eachLine(child, async j => {
     if (j.type === 'control_response') return ctl.got(j);
     if (!cur) return; const { on } = cur;
@@ -142,31 +182,44 @@ function claude(o) {
       return;
     }
     if (j.type === 'rate_limit_event') { if (j.rate_limit_info.status === 'rejected') cur.limit = { resets: j.rate_limit_info.resetsAt * 1000 || null }; return; }
+    kids.got(j); if (cur.over && (j.type === 'stream_event' || j.type === 'assistant')) { clearTimeout(cur.over); cur.over = null; }
+    if (cur.more && !kids.out() && !cur.over && j.type === 'system') cur.over = after(cur, 30000);
     if (j.parent_tool_use_id) return; // helpers' inner chatter
+    show.got(j);
     if (j.type === 'stream_event' && j.event.type === 'content_block_delta' && j.event.delta.type === 'text_delta') {
       cur.held += j.event.delta.text;
       if (!cur.wrote && cur.held.length < 12) return; // an error is also streamed as text, so wait for the first words
+      if (cur.more) { cur.more = false; cur.held = '\n\n' + cur.held.trimStart(); }
       cur.wrote = true; on.text(cur.held); cur.held = '';
     }
-    if (j.type === 'assistant' && !j.isApiErrorMessage && !j.error) for (const c of j.message.content) if (c.type === 'tool_use' && c.name !== 'ToolSearch') on.tool?.({ id: c.id, ...toolLine(c.name, c.input) });
+    if (j.type === 'assistant' && !j.isApiErrorMessage && !j.error) for (const c of j.message.content) if (c.type === 'tool_use' && c.name !== 'ToolSearch' && !kids.mine(c.name)) on.tool?.({ id: c.id, ...toolLine(c.name, c.input) });
     if (j.type === 'user' && Array.isArray(j.message?.content)) for (const c of j.message.content) if (c.type === 'tool_result') on.result?.(c.tool_use_id, !c.is_error, typeof c.content === 'string' ? c.content : (c.content || []).map(x => x.text || '').join('\n'));
     if (j.type === 'result') {
       const u = j.usage || {}, cached = u.cache_read_input_tokens || 0, error = j.is_error ? j.result || j.errors?.join('\n') || 'Claude stopped with an error.' : '';
       if (!j.is_error) { if (cur.held) { cur.wrote = true; on.text(cur.held); } else if (!cur.wrote && j.result) on.text(j.result); } // built-in commands answer without streaming
       const n = cur.tokens; n.in += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + cached; n.cached += cached; n.out += u.output_tokens || 0;
+      // Helpers in the background are still out. Claude goes on by itself with each report, and says so with another result.
+      if (!j.is_error && kids.out()) { cur.wrote = false; cur.held = ''; cur.more = true; return; }
       // A message that came too late for this answer gets one of its own right after it, so the turn is not over.
-      if (!j.is_error && cur.told.length) { cur.wrote = false; cur.held = ''; const c = cur; c.late = setTimeout(() => { if (cur === c) { end({ ok: true, model: c.model, tokens: c.tokens }); conn.close(); } }, 20000); return; }
+      if (!j.is_error && cur.told.length) { cur.wrote = false; cur.held = ''; cur.late = after(cur, 20000); return; }
       end({ ok: !j.is_error, limit: j.is_error ? cur.limit : null, model: cur.model, error, refused: refusal(error), tokens: n });
       const use = await within(ctl.ask('get_usage'), 20000); if (use?.rate_limits) on.usage?.(claudeWindows(use.rate_limits));
     }
   });
+  const after = (c, ms) => setTimeout(() => { if (cur === c) { end({ ok: true, model: c.model, tokens: c.tokens }); conn.close(); } }, ms);
+  conn.halt = async id => { const task = kids.task(id); if (!task || conn.dead) return false; await within(ctl.ask('stop_task', { task_id: task }), 5000); return true; };
   conn.turn = (text, on) => new Promise(resolve => {
-    cur = { on, resolve, limit: null, model: '', wrote: false, held: '', told: [], tokens: { in: 0, cached: 0, out: 0 } };
+    show.turn(on); kids.turn(on); cur = { on, resolve, limit: null, model: '', wrote: false, held: '', told: [], tokens: { in: 0, cached: 0, out: 0 } };
     child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: text } }) + '\n');
   });
-  conn.steer = async (text, heard) => {
+  conn.steer = async (text, heard, id) => {
     if (!cur || conn.dead) return false;
-    cur.told.push({ text, heard }); child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: text } }) + '\n'); return true;
+    cur.told.push({ text, heard, id }); child.stdin.write(JSON.stringify({ type: 'user', ...(id && { uuid: id }), message: { role: 'user', content: text } }) + '\n'); return true;
+  };
+  // Claude Code keeps a message until its next step. Until then it can be taken back.
+  conn.unsteer = async id => {
+    const c = cur; if (!c || conn.dead || !c.told.some(x => x.id === id)) return false; const r = await within(ctl.ask('cancel_async_message', { message_uuid: id }), 5000); if (!r?.cancelled) return false;
+    c.told = c.told.filter(x => x.id !== id); if (c.late && !c.told.length && cur === c) { clearTimeout(c.late); end({ ok: true, model: c.model, tokens: c.tokens }); } return true;
   };
   conn.close = () => { conn.dead = true; end({ ok: false, error: 'Stopped.' }); kill(child); };
   return conn;
@@ -199,9 +252,23 @@ async function codexOpen(handlers, env = {}, born) {
 const CODEX_OFF = ['apps', 'plugins', 'remote_plugin', 'hooks', 'browser_use', 'browser_use_external', 'browser_use_full_cdp_access', 'in_app_browser', 'computer_use', 'image_generation', 'multi_agent', 'goals', 'tool_suggest', 'skill_search', 'skill_mcp_dependency_install', 'sleep_tool', 'workspace_dependencies', 'code_mode_host'];
 const codexLight = servers => ({ mcp_servers: Object.fromEntries(servers.map(n => [n, { enabled: false }])), features: Object.fromEntries(CODEX_OFF.map(f => [f, false])), agents: { enabled: false }, project_doc_max_bytes: 0,
   include_permissions_instructions: false, include_collaboration_mode_instructions: false, skills: { include_instructions: false, bundled: { enabled: false } } });
+// The summary is what OpenAI means to be read. Raw reasoning is held back until it is clear that the thought has no summary.
+function codexView(on) {
+  const v = view(on), raw = new Map(), told = new Set();
+  return (method, p) => {
+    if (method === 'item/reasoning/summaryPartAdded') v.rest();
+    if (method === 'item/reasoning/summaryTextDelta' && typeof p.delta === 'string' && p.delta) { told.add(p.itemId); v.think(p.delta, `${p.itemId}:${p.summaryIndex}`); }
+    if (method === 'item/reasoning/textDelta' && typeof p.delta === 'string') { const r = raw.get(p.itemId); raw.set(p.itemId, { at: p.contentIndex, t: r ? r.t + (r.at === p.contentIndex ? '' : '\n\n') + p.delta : p.delta }); }
+    if (method === 'item/completed' && p.item?.type === 'reasoning') {
+      const { id, summary } = p.item, whole = Array.isArray(summary) ? summary.filter(s => typeof s === 'string' && s).join('\n\n') : '';
+      if (!told.has(id)) { v.rest(); v.think(whole || raw.get(id)?.t, id); } raw.delete(id);
+    }
+    if (method === 'turn/plan/updated') v.plan(steps(p.plan, 'step'));
+  };
+}
 function chatgpt(o) {
   let c, early, cur = null, thread, model = ''; const conn = { dead: false };
-  const end = r => { const x = cur; cur = null; x?.resolve({ tokens: x.tokens, model, ...r }); };
+  const end = r => { const x = cur; if (!x) return; x.kids.close(r.ok); cur = null; x.resolve({ tokens: x.tokens, model, ...r }); };
   const request = async (method, p) => {
     if (o.consult && cur && o.may && method === 'item/fileChange/requestApproval' && !p.grantRoot) { const files = cur.files.get(p.itemId) || []; return { decision: files.length && o.may(files.flatMap(f => [f.path, f.kind?.move_path].filter(Boolean))) ? 'accept' : 'decline' }; }
     if (o.consult || !cur) { if (method === 'mcpServer/elicitation/request') return { action: 'decline' }; if (method === 'item/permissions/requestApproval') return { permissions: {} }; return { decision: 'decline' }; }
@@ -221,18 +288,20 @@ function chatgpt(o) {
     throw new Error('Plait does not support this request.');
   };
   const note = (method, p) => {
-    if (!cur) return; const { on } = cur;
+    if (!cur) return; const { on } = cur; cur.kids.got(method, p); if (method === 'thread/tokenUsage/updated') { const u = p.tokenUsage.last; cur.tokens.in += u.inputTokens; cur.tokens.cached += u.cachedInputTokens; cur.tokens.out += u.outputTokens; } // a helper's tokens count too
+    if (method === 'item/started' && p.item.type === 'fileChange') cur.files.set(p.item.id, p.item.changes); // so that a question about them can show them
+    if (p.threadId && p.threadId !== thread) return; // a helper's words, and the end of its turn, are not the answer's
+    cur.show(method, p);
     if (method === 'item/agentMessage/delta') { if (cur.last && cur.last !== p.itemId) on.text('\n\n'); cur.last = p.itemId; cur.streamed.add(p.itemId); on.text(p.delta); }
     if (method === 'item/completed' && p.item.type === 'agentMessage' && !cur.streamed.has(p.item.id)) on.text(p.item.text);
     if (method === 'item/completed' && p.item.type === 'commandExecution') on.result?.(p.item.id, !p.item.exitCode && p.item.status !== 'failed', p.item.aggregatedOutput || '');
     if (method === 'item/started') {
       const i = p.item;
       if (i.type === 'commandExecution') on.tool?.({ id: i.id, name: 'Command', detail: i.command.slice(0, 300) });
-      if (i.type === 'fileChange') { cur.files.set(i.id, i.changes); i.changes.forEach(c => { on.tool?.({ name: 'Edit', detail: path.basename(c.path), path: c.path }); if (c.kind?.move_path) on.tool?.({ name: 'Edit', detail: path.basename(c.kind.move_path), path: c.kind.move_path }); }); }
+      if (i.type === 'fileChange') { i.changes.forEach(c => { on.tool?.({ name: 'Edit', detail: path.basename(c.path), path: c.path }); if (c.kind?.move_path) on.tool?.({ name: 'Edit', detail: path.basename(c.kind.move_path), path: c.kind.move_path }); }); }
       if (i.type === 'mcpToolCall') on.tool?.({ name: `${i.server}: ${i.tool.replace(/_/g, ' ')}`, detail: '' });
       if (i.type === 'webSearch') on.tool?.({ name: 'Web search', detail: i.query });
     }
-    if (method === 'thread/tokenUsage/updated') { const u = p.tokenUsage.last; cur.tokens.in += u.inputTokens; cur.tokens.cached += u.cachedInputTokens; cur.tokens.out += u.outputTokens; }
     if (method === 'turn/completed') finish(p.turn, on);
   };
   const limits = async on => { try { const w = codexWindows(await within(c.call('account/rateLimits/read'), 5000)); on.usage?.(w); return w; } catch { return []; } }; // usage is a nicety, the answer is not
@@ -245,7 +314,8 @@ function chatgpt(o) {
     c = await codexOpen({ request, note }, { PLAIT_TOKEN: o.hub?.token || '' }, x => { early = x; });
     if (conn.dead) { c.close(); throw new Error('Stopped.'); }
     c.child.on('close', () => { conn.dead = true; end({ ok: false, error: c.child.errors.trim() || 'Codex closed before it finished.' }); });
-    const config = o.light ? codexLight(Object.keys((await c.call('config/read', { includeLayers: false })).config?.mcp_servers || {})) : {};
+    const read = c.call('config/read', { includeLayers: false }), own = (await (o.light ? read : read.catch(() => null)))?.config, config = o.light ? codexLight(Object.keys(own?.mcp_servers || {})) : {};
+    if (own?.model_reasoning_summary === null) config.model_reasoning_summary = 'auto'; // null: this Codex knows the setting and the user has not chosen
     config.projects = { [o.cwd]: { trust_level: 'untrusted' } }; // or Codex trusts the folder and starts the programs its settings name
     if (o.effort) config.model_reasoning_effort = o.effort;
     if (o.hub) (config.mcp_servers ||= {}).plait = { url: o.hub.url, bearer_token_env_var: 'PLAIT_TOKEN', tool_timeout_sec: 3600 };
@@ -260,7 +330,7 @@ function chatgpt(o) {
   })();
   ready.catch(() => {});
   conn.turn = (text, on) => new Promise(resolve => {
-    cur = { on, resolve, tokens: { in: 0, cached: 0, out: 0 }, streamed: new Set(), files: new Map() };
+    cur = { on, resolve, tokens: { in: 0, cached: 0, out: 0 }, streamed: new Set(), files: new Map(), show: codexView(on), kids: codexHelpers(on) };
     (async () => {
       await ready; if (!o.consult) on.session?.(thread);
       const input = [{ type: 'text', text }], name = text.match(/^\/(\S+)/)?.[1];
@@ -268,6 +338,7 @@ function chatgpt(o) {
       const x = cur, t = await c.call('turn/start', { threadId: thread, input }); if (x) x.id = t.turn.id;
     })().catch(e => { end({ ok: false, error: e.message, refused: refusal(e.message) }); conn.close(); });
   });
+  conn.hold = HOLD;
   conn.steer = async (text, heard) => {
     if (!cur?.id || conn.dead) return false;
     try { await c.call('turn/steer', { threadId: thread, expectedTurnId: cur.id, input: [{ type: 'text', text }] }); } catch { return false; } // it had just ended
@@ -315,7 +386,7 @@ const nearby = raw => { const links = JSON.stringify(raw).match(/https?:\/\/[^\s
 // light is a folder of Plait's own here: Antigravity reads plugins and rules from the folder it is given, and has no switch for them.
 function gemini(o) {
   let c, early, cur = null, session, model = ''; const conn = { dead: false };
-  const end = r => { const x = cur; cur = null; x?.resolve({ model, ...r }); };
+  const end = r => { const x = cur; if (!x) return; x.kids?.close(r.ok); cur = null; x.resolve({ model, ...r }); };
   const request = async (method, p) => {
     if (method !== 'session/request_permission') throw new Error('Plait does not support this request.');
     const t = p.toolCall || {}, pick = k => p.options.find(x => x.kind === k), file = t.kind === 'edit' ? t.locations?.[0]?.path : undefined;
@@ -327,7 +398,7 @@ function gemini(o) {
     return { outcome: choice ? { outcome: 'selected', optionId: choice.optionId } : { outcome: 'cancelled' } };
   };
   const note = (method, p) => {
-    const u = p.update; if (method !== 'session/update' || !u || !cur?.asked) return;
+    const u = p.update; if (method !== 'session/update' || !u || !cur?.asked || (p.sessionId && p.sessionId !== session)) return; cur.show(u); cur.kids.got(u); if (cur.kids.mine(u)) return;
     if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') cur.on.text(u.content.text);
     if (u.sessionUpdate === 'tool_call') cur.on.tool?.({ id: u.toolCallId, name: (u.name || u.kind || 'Tool').replace(/_/g, ' '), detail: (u.title || '').slice(0, 300), path: u.kind === 'edit' ? u.locations?.[0]?.path : undefined }); if (u.sessionUpdate === 'tool_call_update' && u.status === 'failed') cur.on.result?.(u.toolCallId, false, JSON.stringify(u.rawOutput || u.content || ''));
   };
@@ -346,8 +417,8 @@ function gemini(o) {
   })();
   ready.catch(() => {});
   conn.turn = (text, on) => new Promise(resolve => {
-    cur = { on, resolve, n: 0, tokens: { in: 0, cached: 0, out: 0 } };
-    (async () => { await ready; if (!o.consult) on.session?.(session); if (cur) { cur.asked = true; prompt(text); } })().catch(failed(on));
+    cur = { on, resolve, n: 0, tokens: { in: 0, cached: 0, out: 0 }, show: acpView(on) };
+    (async () => { await ready; if (!o.consult) on.session?.(session); if (cur) { cur.kids = geminiHelpers(on, path.join(o.light || path.join(home, '.gemini'), 'antigravity-cli', 'brain'), () => session); cur.asked = true; prompt(text); } })().catch(failed(on));
   });
   // A second prompt joins the running work: Antigravity ends the first call at once and goes on with both. So only the newest call ends the turn.
   const prompt = text => {
@@ -366,6 +437,8 @@ function gemini(o) {
       if (/quota|limit|exhaust|429/i.test(e.message)) { const w = await agyUsage(); on.usage?.(w); const out = w.find(x => x.left <= 0); if (out) limit = { resets: out.resets }; }
       end({ ok: false, error: e.message, limit, refused: !limit && refusal(e.message) }); conn.close();
   };
+  // It drops the whole turn when a message arrives while it waits for a yes, so messages wait for your answer first.
+  conn.hold = HOLD; conn.patient = true;
   conn.steer = async (text, heard) => { if (!cur?.asked || conn.dead) return false; prompt(text); heard(); return true; };
   conn.close = () => { conn.dead = true; end({ ok: false, error: 'Stopped.' }); kill(c?.child || early); };
   return conn;
@@ -388,4 +461,4 @@ async function info(ai, cwd) {
   try { return await INFO[ai](cwd); } catch (e) { return { state: e.missing ? 'missing' : 'error', error: e.message, windows: [], commands: [], models: [], mcp: [], plugins: [] }; }
 }
 
-module.exports = { find, PROGRAM, codexOpen, agyOpen, connect, refusal, info, codexLogin, kill, killAll, claudeWindows, codexWindows, agyWindows, toolLine };
+module.exports = { find, PROGRAM, codexOpen, agyOpen, connect, refusal, info, codexLogin, kill, killAll, claudeWindows, codexWindows, agyWindows, toolLine, claudeView, codexView };

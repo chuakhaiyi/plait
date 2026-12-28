@@ -44,7 +44,7 @@ test('usage from each vendor becomes percent left', () => {
 
 function setup(script, more = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-')), store = createStore(path.join(dir, 't.db')), runs = [], events = [], opened = [];
-  const ais = { info: async () => ({ state: 'ready', windows: [], commands: [], models: [], mcp: [], plugins: [] }), connect(ai, o) { const c = { dead: !more.warm, ...(more.steer && !o.consult && { steer: (text, heard) => more.steer(text, heard, c) }), async turn(text, on) { const r = { ai, ...o, text }; runs.push(r); await null; return script(r, on, runs.length); }, close() { c.dead = true; } }; opened.push(c); return c; } }, secret = {};
+  const ais = { info: async () => ({ state: 'ready', windows: [], commands: [], models: [], mcp: [], plugins: [] }), connect(ai, o) { const c = { dead: !more.warm, ...(more.steer && !o.consult && { steer: (text, heard, id) => more.steer(text, heard, c, id), unsteer: more.unsteer, hold: more.hold, patient: more.patient }), async turn(text, on) { const r = { ai, ...o, text }; runs.push(r); await null; return script(r, on, runs.length); }, close() { c.dead = true; } }; opened.push(c); return c; } }, secret = {};
   const engine = createEngine({ store, ais, custom, createHub, createSync: more.sync, keys: { get: p => secret[p.id], set: (p, k) => { secret[p.id] = k; } }, data: dir, emit: (t, d) => { events.push([t, d]); if (t === 'asks') d.forEach(a => setup.onAsk?.(engine, a)); }, root: path.join(dir, 'files') });
   const idle = async () => { for (let i = 0; engine.state().busy.length; i++) { if (i > 400) throw new Error('stuck'); await new Promise(r => setTimeout(r, 10)); } };
   return { dir, store, runs, ais, engine, idle, opened, events, secret, one: () => { const h = engine.state().works[0]; return h && store.get('work:' + h.id); }, end: () => { engine.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
@@ -234,7 +234,7 @@ test('skills from a folder or GitHub', async () => {
 });
 test('an agent that says nothing has not done its part', async () => {
   let out; const s = setup(async (r, on) => { if (r.consult) { if (r.ai !== 'gemini') on.text('done'); return ok; } out = await callHub(r, 'run_agents', { tasks: [{ ai: 'gemini', title: 'A', brief: 'a' }, { ai: 'chatgpt', title: 'B', brief: 'b' }] }); on.text('x'); return ok; });
-  await s.engine.refresh(); s.engine.settings({ relay: 'allow' }); await s.engine.send({ ai: 'claude', text: '/swarm x' }); await s.idle(); assert.match(out.content[0].text, /## A \(ChatGPT\)\nEarlier try by Gemini failed.*\ndone/); assert.ok(s.one().segs[0].m.some(m => /without a report/.test(m.error))); s.end();
+  await s.engine.refresh(); s.engine.settings({ relay: 'allow' }); await s.engine.send({ ai: 'claude', text: '/swarm x' }); await s.idle(); assert.match(out.content[0].text, /## A \(ChatGPT\)\nEarlier try by Gemini failed.*\ndone/); assert.ok(s.one().segs[0].m.some(m => m.tries?.some(t => /without a report/.test(t.error)))); s.end();
 });
 test('the lead can redo one failed part, and every agent is asked for a status', async () => {
   let out; const s = setup(async (r, on) => { on.text('done'); if (!r.consult) out = await callHub(r, 'run_agents', { tasks: [{ ai: 'gemini', title: 'A', brief: 'a', level: 'light' }] }); return ok; });
@@ -534,6 +534,28 @@ test('a message sent during the work is read in the same answer, and one that co
   free(); await nap(80); await s.idle();
   assert.deepEqual(s.runs.map(r => r.ai), ['claude', 'claude', 'gemini', 'claude']); assert.equal(s.runs[1].text, 'too late');
   assert.deepEqual(s.one().segs[0].m.map(m => m.t), ['go', 'a1', 'also this', 'b1', 'too late', 'a2b2']); assert.equal(s.one().queue.length, 0); s.end();
+});
+test('a waiting message can be taken back until it is read: held here, or already handed over', async () => {
+  for (const kind of ['held', 'handed', 'mail']) {
+    let free; const told = [], back = [], x = { steer: async t => { told.push(t); return kind !== 'mail'; }, unsteer: async id => { back.push(id); return true; }, ...(kind === 'held' && { hold: 5000 }) };
+    const s = setup(async (r, on, n) => { on.text('a' + n); if (n === 1) await new Promise(y => { free = y; }); return ok; }, x);
+    const id = await s.engine.send({ ai: 'claude', text: 'go' }); await nap(30); await s.engine.send({ id, ai: 'claude', text: 'wrong words' }); await nap(20);
+    const q = s.one().queue[0]; assert.equal(q.now, true); assert.deepEqual(await s.engine.takeBack(id, q.id), { text: 'wrong words', files: [], ai: 'claude' });
+    assert.equal(s.one().queue.length, 0); assert.deepEqual(told, kind === 'held' ? [] : ['wrong words']); assert.deepEqual(back, kind === 'handed' ? [q.id] : []); assert.equal(await s.engine.takeBack(id, q.id), null);
+    free(); await nap(40); await s.idle(); assert.equal(s.runs.length, 1, kind); assert.equal(s.one().segs[0].m.filter(m => m.r === 'you').length, 1); s.end();
+  }
+});
+test('a message that was read cannot be taken back, and a held one does not wait after the answer ends', async () => {
+  let free, hear; const s = setup(async (r, on, n) => { on.text('a' + n); if (n === 1) await new Promise(y => { free = y; }); return ok; }, { steer: async (t, heard) => { hear = heard; return true; }, unsteer: async () => false });
+  const id = await s.engine.send({ ai: 'claude', text: 'go' }); await nap(30); await s.engine.send({ id, ai: 'claude', text: 'more' }); await nap(20); const q = s.one().queue[0];
+  assert.equal(await s.engine.takeBack(id, q.id), null); assert.equal(s.one().queue.length, 1); hear(); assert.equal(s.one().queue.length, 0); free(); await s.idle(); s.end();
+  const h = setup(async (r, on, n) => { on.text('a' + n); if (n === 1) await new Promise(y => { free = y; }); return ok; }, { steer: async () => false, hold: 60000 });
+  const b = await h.engine.send({ ai: 'claude', text: 'go' }); await nap(30); await h.engine.send({ id: b, ai: 'claude', text: 'then this' }); await nap(10); free(); await nap(60); await h.idle(); assert.ok(h.runs[1].text.endsWith('then this')); h.end();
+});
+test('a message waits for your answer where the AI would drop its turn', async () => {
+  let free; const told = [], s = setup(async (r, on) => { on.text('a'); await on.ask({ kind: 'tool', name: 'run command', detail: 'sleep 25' }); await new Promise(y => { free = y; }); return ok; }, { steer: async (t, heard) => { told.push(t); heard(); return true; }, hold: 20, patient: true });
+  const keep = setup.onAsk; setup.onAsk = null; const id = await s.engine.send({ ai: 'claude', text: 'go' }); await nap(40); await s.engine.send({ id, ai: 'claude', text: 'also' }); await nap(500);
+  const a = s.engine.state().asks[0]; assert.ok(a); assert.deepEqual(told, []); s.engine.answer(a.id, { ok: true }); await nap(900); assert.deepEqual(told, ['also']); free(); await s.idle(); setup.onAsk = keep; s.end();
 });
 test('stopping keeps a message that was not read', async () => {
   const s = setup(async (r, on) => { on.text('a'); await nap(60); return { ok: false, error: 'Stopped.' }; }, { steer: async () => true });

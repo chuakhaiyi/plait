@@ -42,7 +42,7 @@ Light comes from above. Raised things have a bright top edge (`--edge`) and a so
 
 ## Icons
 
-One line, 1.7 wide on a 24 grid, with round ends. Where a line passes under another, it stops short. Each AI has its own knot. The knots are Plait's drawings and must not be replaced with the companies' logos.
+One line, 1.7 wide on a 24 grid, with round ends. Where a line passes under another, it stops short. Each AI has its own symbol: the three that come with Plait have a knot, and people can choose from 36 in Settings. The symbols are Plait's drawings and must not be replaced with the companies' logos.
 
 ## Type
 

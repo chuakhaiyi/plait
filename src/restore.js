@@ -9,8 +9,8 @@ const okId = x => typeof x === 'string' && /^[\w][\w:.-]{0,150}$/.test(x), rows 
 function settingsFrom(s, usual) {
   const out = {}; for (const k in usual) if (k in s && kind(s[k]) === kind(usual[k]) && (typeof s[k] !== 'number' || Number.isFinite(s[k]))) out[k] = s[k];
   for (const k of ['edits', 'relay', 'web', 'screen', 'root', 'startup']) out[k] = usual[k];
-  const custom = rows(out.custom).filter(c => okId(c.id) && typeof c.name === 'string').map(({ kind, ...c }) => ({ ...c, hue: Number(c.hue) || 0, ...(kind === 'opencode' && { kind }) })), hues = Object.fromEntries(Object.entries(plain(out.hues) ? out.hues : {}).filter(([k, v]) => okId(k) && Number.isFinite(v))), off = plain(out.off) ? { ...out.off } : {}; for (const c of custom) off[c.id] = true;
-  return { ...out, custom, off, hues, mcp: rows(out.mcp).filter(m => okId(m.id) && typeof m.name === 'string').map(m => ({ ...m, on: false })),
+  const custom = rows(out.custom).filter(c => okId(c.id) && typeof c.name === 'string').map(({ kind, ...c }) => ({ ...c, hue: Number(c.hue) || 0, ...(kind === 'opencode' && { kind }) })), hues = Object.fromEntries(Object.entries(plain(out.hues) ? out.hues : {}).filter(([k, v]) => okId(k) && Number.isFinite(v))), marks = Object.fromEntries(Object.entries(plain(out.marks) ? out.marks : {}).filter(([k, v]) => okId(k) && typeof v === 'string' && /^[a-z]{1,20}$/.test(v))), off = plain(out.off) ? { ...out.off } : {}; for (const c of custom) off[c.id] = true;
+  return { ...out, custom, off, hues, marks, mcp: rows(out.mcp).filter(m => okId(m.id) && typeof m.name === 'string').map(m => ({ ...m, on: false })),
     spaces: rows(out.spaces).filter(x => okId(x.id) && typeof x.name === 'string').map(({ folder, shelf, check, auto, ...x }) => ({ ...x, h: Number(x.h) || 0, icon: typeof x.icon === 'string' && /^[a-z]+$/.test(x.icon) ? x.icon : 'leaf' })),
     skills: rows(out.skills).filter(x => typeof x.name === 'string' && typeof x.prompt === 'string').map(x => typeof x.dir === 'string' && /^[\p{L}\p{N}-]+$/u.test(x.dir) ? x : (({ dir, ...y }) => y)(x)),
     labels: (out.labels || usual.labels).filter(x => typeof x === 'string'), order: (out.order || usual.order).filter(okId), keep: rows(out.keep), restored: true };
@@ -54,4 +54,4 @@ function goBack(dir) {
   for (const x of ['', '-wal', '-shm']) if (fs.existsSync(now + x)) fs.renameSync(now + x, path.join(dir, `could-not-open-${Date.now()}.db${x}`));
   fs.renameSync(path.join(dir, f), now);
 }
-module.exports = { prepare, swapIn, earlier, goBack };
+module.exports = { settingsFrom, prepare, swapIn, earlier, goBack };

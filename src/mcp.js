@@ -43,17 +43,21 @@ function local(s, secret, cwd) {
     close() { if (dead || !child.pid) return; process.platform === 'win32' ? execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {}) : child.kill(); } };
 }
 function remote(s, secret) {
-  let id = 0, session;
-  const post = async body => {
+  let id = 0, session, dead = false; const signs = typeof secret === 'function'; // an app the user signed in to: its token is renewed when needed
+  const post = async (body, again) => {
+    const own = signs ? await secret(again) : secret;
     // No redirects: the keys must only reach the address the user typed.
-    const r = await fetch(s.url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(300000), headers: { ...secret, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18', ...(session && { 'mcp-session-id': session }) }, body: JSON.stringify({ jsonrpc: '2.0', ...body }) }).catch(() => { throw new Error(`${s.name} cannot be reached.`); });
+    const r = await fetch(s.url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(300000), headers: { ...own, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18', ...(session && { 'mcp-session-id': session }) }, body: JSON.stringify({ jsonrpc: '2.0', ...body }) }).catch(() => { throw new Error(`${s.name} cannot be reached.`); });
     session = r.headers.get('mcp-session-id') || session;
-    if ([401, 403].includes(r.status)) throw new Error(`${s.name} needs a key or a sign-in. Servers that sign in through a web page can be added to a single AI instead.`);
+    if (signs && r.status === 401) { r.body?.cancel().catch(() => {}); if (!again) return post(body, true); throw Object.assign(new Error(`${s.name} needs you to sign in again.`), { signin: s.app }); }
+    if (signs && r.status === 403) throw new Error(`${s.name} did not allow this with your sign-in.`);
+    if (r.status === 404 && session) { dead = true; throw new Error(`${s.name} ended the connection. Try again.`); }
+    if ([401, 403].includes(r.status)) throw new Error(`${s.name} needs a key or a sign-in. If it is one of the apps under Connections, sign in there instead.`);
     if (!r.ok) throw new Error(`${s.name} answered with error ${r.status}.`); if (body.id === undefined) return;
     const t = await r.text(), all = /event-stream/.test(r.headers.get('content-type') || '') ? t.split(/\r?\n/).filter(l => l.startsWith('data:')).map(l => { try { return JSON.parse(l.slice(5)); } catch { return {}; } }) : [JSON.parse(t)], j = all.find(x => x.id === body.id);
     if (!j) throw new Error(`${s.name} gave no answer.`); if (j.error) throw new Error(j.error.message); return j.result;
   };
-  return { dead: false, call: (method, params) => post({ id: ++id, method, params }), tell: method => post({ method }), close() {} };
+  return { get dead() { return dead; }, call: (method, params) => post({ id: ++id, method, params }), tell: method => post({ method }), close() {} };
 }
 
 const IDLE = 5 * 60000, soon = (p, ms, name) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(`${name} did not answer in time.`)), ms); })]).finally(() => clearTimeout(t)); };

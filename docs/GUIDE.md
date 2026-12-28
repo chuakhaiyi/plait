@@ -6,6 +6,10 @@ What each part of Plait does. To install it, see [the download page](https://git
 
 Plait looks for a new release when it opens and once a day, and installs it when you quit. You can turn this off or check yourself in Settings, under About. Updates come from the public repository `chuakhaiyi/plait-site`, so no GitHub account is needed. Plait checks each download against the fingerprint GitHub gives for it.
 
+## Signing in to your AIs
+
+The first screen asks which AIs you use. **Sign in** opens the maker's own page in your browser. If the program Plait needs is missing, **Install** gets it with winget, Windows' own installer. You find the same buttons later in Settings, under Your AIs.
+
 ## Writing a message
 
 - **Skills, links and code** each look different while you type. `Ctrl` and a click opens a link.
@@ -24,6 +28,7 @@ Plait looks for a new release when it opens and once a day, and installs it when
 Each space remembers what is in its folder and its conversations, and how they are linked. An AI that joins gets the few places that fit your message, and can look up more instead of reading the whole folder again. It can also keep a lasting decision as a note. You see each note when it is made, and can take it back.
 
 - **See it:** open a space and click "This space remembers…". Files, chats, notes and web sources are points in depth. Turn it, search it, or find how two points are linked. What an AI looked up lights up in its colour.
+- **It keeps up:** while a space is open, or an AI works in it, a file you save or delete is known within a second or two. Windows tells Plait what changed, so nothing is searched in the background.
 - **What it keeps:** a small index of words and places on your computer, plus the text of PDFs and a line or two about each question you asked. Other text is read from the files when it is needed. Files that look like they hold passwords or keys are left out, and so is everything in a home folder or a whole drive.
 - **What an AI sees:** short pieces of that space's files and other chats, without asking you each time. They go to the company of the AI you are using. To stop this for a space, open "What every AI should know here" and turn its memory off. Notes are kept until you remove them.
 
@@ -38,6 +43,18 @@ Type `/` in a message.
 - `/council`, `/explain`, `/quiz`, and your own.
 
 Plain words work too, at the start of a message. "Team up with Gemini and ChatGPT to…" starts a team of the AIs you name, and "ask ChatGPT about…" or "communicate with ChatGPT to…" goes to that AI. If you name one that is not connected, Plait says so.
+
+## Your apps
+
+Plugins and tools, All AIs, lists apps such as Notion, Canva, Todoist and GitHub. Press **Connect**, sign in in your browser, and every AI in Plait can work with that app.
+
+- **You do not have to prepare anything.** When an AI needs an app that is not connected, a card appears in the chat. Connect it there and the answer goes on. "Not now" is remembered for that space until you ask for the app yourself.
+- **Each use asks first,** and you see what is sent. What the AI reads there goes to the company of that AI.
+- **GitHub** signs in through GitHub's own program, which Plait can install. You type a short code on GitHub's page. Git on your computer can use that sign-in too.
+- **Gmail, Google Drive, Google Calendar, Slack, Trello and Asana** do not let a new app sign in by itself. Zapier can reach them, with an account and limits of its own. Figma can only be added to Claude or ChatGPT, in their own tab.
+- **Disconnect** deletes the sign-in on your computer. It is never part of a backup.
+
+## Changing what your AIs can use
 
 Open **Plugins and tools** to change what your AIs can use:
 
@@ -72,7 +89,8 @@ An automation cannot make or change other automations. After restoring a backup,
 
 ## Long and unattended work
 
-- **Send while it works:** the AI reads your message at its next step and carries on with it in mind. If it finishes first, your message goes next. Skills, commands, messages for another AI and AIs you added yourself wait until the answer is done. An empty message box stops the answer.
+- **Send while it works:** the AI reads your message at its next step and carries on with it in mind. If it finishes first, your message goes next. While it waits you can take it back with the pen to change it, or with the cross. ChatGPT and Gemini cannot give a message back, so Plait keeps it for six seconds before handing it over. Skills, commands, messages for another AI and messages for OpenCode wait until the answer is done. An empty message box stops the answer.
+- **Overview:** the button at the top right of a chat opens a panel beside it. It shows the threads at work and what each one is doing, the plan, the pages and files made here, the sources the AIs named (with **Cite these** for BibTeX), and who did what, with the AI-use statement. It opens by itself when an AI starts a thread. Close it and it stays closed in that chat. Each part folds.
 - **Ask on the side:** `/btw` and a question gets an answer from a second copy of the AI while the first keeps working. `/btw @gemini …` asks another AI. It uses a little of your plan.
 - **Deleted chats:** a chat you delete moves to Deleted chats in the sidebar. Restore it there, or delete it permanently. Files the AIs made stay in their folder.
 - **Recall & edit:** opens your last message for editing. The AI stops, and nothing in the chat changes until you send. Sending replaces the answer, and `Esc` or Cancel leaves the chat as it was. Files the answer changed stay unless you undo them first, and the next answer is told about them.
@@ -83,17 +101,21 @@ An automation cannot make or change other automations. After restoring a backup,
 - **Handing over:** the next AI gets what you asked for from the start, the last failures, the state of the check and the newest messages.
 - **Free models:** Settings, Your AIs, Add another AI. **OpenCode** needs [its program](https://opencode.ai/download) on your computer and no key. **OpenRouter** needs a free account and key, and allows 50 requests a day without credit. Ollama and LM Studio run on your own computer. Each model in the list says what it costs and whether it may learn from your messages, as its maker describes it. Plait never picks a paid model for you there. Free models can change or end at any time. OpenCode's free models chat, change files and work as agents of a team, but its service refuses them short questions on the side, such as `/btw`, `@opencode` and `/compare`.
 - **OpenCode asks first,** like the others: Plait gives it rules of its own, and does not load OpenCode's plugins or the settings inside a folder.
-- **Small models:** long conversations with an AI you added are shortened to fit the room its model has.
+- **AIs with a key or on your own computer:** Plait gives them what the big programs have built in. They can search, read and change files in the working folder (PDF, Word and PowerPoint are read too), run PowerShell commands, look at pictures if the model can see, ask you and other AIs, and carry on until the work is done. Changes and commands ask first, like everywhere else.
+- **Which model they use:** Auto takes a model that can chat and use tools. Choose another under Settings, Your AIs. If a model turns out not to chat, Plait uses the next one and says so.
+- **Limits per minute:** free keys often allow little text per minute. Plait sends less at once and waits up to a minute and a half at a time. A limit for the day is shown as a limit, and you can hand the work on.
+- **Small models:** when a long conversation no longer fits the room its model has, Plait lets the model write notes and go on from those. Small models still make more mistakes than large ones.
+- **Symbols and colours:** Settings, Look, Your AIs. Every connected AI can have one of 36 symbols and any colour.
 
 The reasons and the sources are in [AI agent harness design](../reports/AI%20agent%20harness%20design.md).
 
 ## Where things are
 
-The setup asks for these folders. The usual ones are:
+The setup offers three ways: the usual places, one folder that you pick for everything (Plait then makes `Program`, `Conversations` and `Files` inside it), or a folder for each. If you pick the same folder twice, Plait parts them for you. The usual ones are:
 
 - Conversations and settings: `%APPDATA%/Plait/plait.db`
 - The memory of each space: `memory`, next to `plait.db`. Notes are also part of a backup
-- Keys for added AIs and servers: always `%APPDATA%/Plait/keys.json`, encrypted by Windows for your account and never part of a backup
+- Keys for added AIs, servers and connected apps: always `%APPDATA%/Plait/keys.json`, encrypted by Windows for your account and never part of a backup
 - Files the AIs work on: `Documents/Plait/<space name>`, or a folder you choose
 
 ## What the AIs may do

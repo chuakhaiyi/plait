@@ -1,0 +1,67 @@
+/* global S, R, $, esc, sec, group, logo, AI, BUILT, nm, ic, info, order, sure, toast, oops, plait, draw, redraw, serverRow, sw, clip, works, work, connectText, memory */
+/* exported appsPart, connectCard, joinBtn, firstAIs, inFront, appAct */
+// Apps a person can sign in to, the card that asks for one in a chat, and signing in to the AIs themselves.
+const GROUPS = { study: ['Study and research', 'papers lectures school'], notes: ['Notes and files', 'documents storage cloud'], design: ['Design and websites', 'slides pictures presentation'], plan: ['Tasks and calendar', 'todo projects meetings'], code: ['Code', 'developer programming git deploy'], more: ['Everything else', ''] };
+const FIRST = ['notion', 'canva', 'consensus', 'dropbox', 'todoist', 'gamma', 'github', 'zapier'];
+let allApps = false;
+const joined1 = id => S.settings.mcp.find(m => m.app === id), coder = () => S.settings.spaces.some(s => s.icon === 'code' || s.check);
+// Some AIs bring apps from their own account. Those are only theirs, but it helps to know.
+const theirs = s => BUILT.filter(a => info(a).mcp.some(m => m.name.toLowerCase().replace(/^.*[ :.]/, '') === s.name.toLowerCase() || m.name.toLowerCase().endsWith(s.name.toLowerCase())));
+const doingApp = (id, card) => { const x = S.signing[id]; if (!x) return '';
+  if (x.stage === 'code') return x.code ? `Type this on GitHub’s page: <b class="ghc">${esc(x.code)}</b>` : 'Asking GitHub for a code.';
+  return x.stage === 'install' ? 'Installing GitHub’s program. Windows may ask you to allow it.' : x.stage === 'look' ? 'Looking for your GitHub sign-in.' : `Finish signing in in your browser.${card ? ' The answer goes on by itself.' : ''}`; };
+const codeBtn = id => S.signing[id]?.code ? '<button class="b go acc" data-a="ghCode">Copy and open GitHub</button>' : '';
+function appRow(s) {
+  const m = joined1(s.id), busy = S.signing[s.id], x = m && S.servers[m.id] || {}, n = x.tools?.length || 0, own = theirs(s), li = (about, right) => `<li class="${m ? 'on' : ''}">${logo(s.id)}<span><b>${esc(s.name)}</b><small>${about}</small></span>${right}</li>`;
+  if (busy) return li(doingApp(s.id), `${codeBtn(s.id)}<button class="b" data-a="appStop" data-v="${s.id}">Stop</button>`);
+  if (m) return li(!m.on ? 'Off' : x.state === 'error' ? `<span class="warn">${esc(x.error)}</span>` : x.state === 'checking' ? 'Checking' : `Connected, ${n} ${n === 1 ? 'thing' : 'things'} it can do`, `${m.on && x.state === 'error' ? `<button class="b up" data-a="appOn" data-v="${s.id}">Sign in again</button>` : ''}<button class="b" data-a="appOff" data-v="${s.id}" aria-label="Disconnect ${esc(s.name)}">Disconnect</button>${sw('mcpFlip', m.id, m.on, s.name)}`);
+  if (s.via) return li(`${esc(s.about)}, through Zapier`, joined1(s.via) ? '<em>Add it in Zapier</em>' : `<button class="b" data-a="appVia" data-v="${s.id}" aria-label="Connect ${esc(s.name)} through Zapier">Connect</button>`);
+  if (s.closed) return li(own.length ? `Connected in ${own.map(a => AI[a]).join(' and ')} only` : esc(s.closed), '');
+  return li(`${esc(s.about)}${own.length ? `. ${own.map(a => AI[a]).join(' and ')} already ${own.length > 1 ? 'have' : 'has'} it` : ''}`, `<button class="b" data-a="appOn" data-v="${s.id}" aria-label="Connect ${esc(s.name)}">Connect</button>`);
+}
+function appsPart(q, hit) {
+  const L = S.services, on = L.filter(s => joined1(s.id)), rows = L => `<ul class="skl apps">${L.map(appRow).join('')}</ul>`;
+  if (q) { const F = L.filter(s => hit(s.name, s.about, ...GROUPS[s.group], 'app connect')); return F.length ? sec('Apps', F.length) + rows(F) : ''; }
+  const off = L.filter(s => !on.includes(s)), first = (coder() ? ['github', ...FIRST.filter(x => x !== 'github')] : FIRST).map(id => off.find(s => s.id === id)).filter(Boolean), busy = off.filter(s => S.signing[s.id] && !first.includes(s));
+  const keys = Object.keys(GROUPS).sort((a, b) => coder() ? (b === 'code') - (a === 'code') : 0);
+  return `${sec('Apps', on.length ? `${on.length} connected` : '')}${on.length ? `<ul class="skl apps mine">${on.map(appRow).join('')}</ul>` : '<p class="soft appsay">Sign in once, and all your AIs can work with it. They ask before each use, unless you turned the guardrails off.</p>'}
+    ${allApps ? keys.map(g => { const G = off.filter(s => s.group === g); return G.length ? group(GROUPS[g][0], rows(G)) : ''; }).join('') : `${on.length ? '<p class="lbl2">You can also connect</p>' : ''}${rows([...busy, ...first])}`}
+    <div class="acts"><button class="b up" data-a="appAll" aria-expanded="${allApps}">${allApps ? 'Show fewer' : `Show all ${L.length} apps`}</button></div>`;
+}
+// In the chat: only when the work needs the app. The AI waits and goes on afterwards.
+function connectCard(a) {
+  const s = S.services.find(x => x.id === a.app), busy = a.wait;
+  return `<section class="hand ${a.ai} needs" aria-label="Connect an app">${logo(s.id)}<div><h2>${a.again ? `Sign in to ${esc(s.name)} again` : `This needs your ${esc(s.name)}`}</h2><p class="soft" role="status">${busy ? doingApp(s.id, true) || `Checking what ${esc(s.name)} offers.` : a.need ? 'GitHub signs you in through its own small program, which is not on this computer yet. Plait can install it. Windows may ask you to allow it.' : a.why ? `${AI[a.ai]}: ${esc(a.why)}` : `${AI[a.ai]} wants to work with it.`}</p>${a.error ? `<p class="warn">${esc(a.error)}</p>` : ''}
+    <div class="acts">${busy ? `${codeBtn(s.id)}<button class="b" data-a="no" data-v="${a.id}">Stop</button>` : `<button class="b go" data-a="yes" data-v="${a.id}">${a.need ? 'Install and connect' : a.error ? 'Try again' : 'Connect'}</button><button class="b" data-a="no" data-v="${a.id}">Not now</button>`}</div></div></section>`;
+}
+
+/* ---------- signing in to the AIs ---------- */
+const joining = {};
+const joinBtn = a => { const s = info(a).state; if (!BUILT.includes(a)) return ''; if (joining[a]) return `<span class="soft joinw">${joining[a] === 'install' ? 'Installing. This can take a minute.' : 'Finish signing in in your browser.'}</span><button class="b" data-a="joinStop" data-v="${a}">Stop</button>`; return s === 'missing' ? `<button class="b go ${a}" data-a="joinGet" data-v="${a}">Install</button>` : s === 'signin' ? `<button class="b go ${a}" data-a="signin" data-v="${a}">Sign in</button>` : ''; };
+// Until an AI is ready there is nothing else to do, so this comes first.
+function firstAIs(some) {
+  const L = BUILT.filter(a => !S.settings.off[a]), st = a => info(a).state, any = order().some(a => ['ready', 'checking'].includes(st(a))); if (any && (some || !L.some(a => ['missing', 'signin'].includes(st(a))))) return '';
+  return `<div class="sec">Which AIs do you use?</div><p class="soft">Sign in to one or more with the account you already have. You can add others later in Settings.</p><ul class="skl firsts">${L.map(a => `<li class="${a}"><span>${nm(a)}<small>${st(a) === 'ready' ? 'Connected' : st(a) === 'checking' ? 'Checking' : connectText(a)}</small></span>${st(a) === 'ready' ? ic('ok', 'ok') : joinBtn(a)}</li>`).join('')}</ul>`;
+}
+const joinDraw = () => { if (R.v === 'settings') window.part?.('ais'); if (R.v === 'settings' || R.v === 'home' || R.v === 'tools') draw(); };
+async function join(a, how) {
+  if (joining[a]) return; joining[a] = how; joinDraw();
+  try { const s = await (how === 'install' ? plait.install(a) : plait.login(a)); if (s === 'ready') toast(`${AI[a]} is connected.`); else if (how === 'install' && s === 'signin') { delete joining[a]; return join(a, 'login'); } else if (how === 'login') toast(`${AI[a]} is not signed in yet. Try again.`); }
+  catch (e) { if (!/Stopped\.$/.test(e.message)) oops(e); } finally { delete joining[a]; joinDraw(); }
+}
+// Which space is in front, so that its memory can follow its files.
+let wasFront = null; function inFront() { const sp = ['space', 'vault'].includes(R.v) ? R.id : R.v === 'work' ? work()?.sp || '' : ''; if (sp !== wasFront) plait.front(wasFront = sp); memory.look(); }
+
+async function appOn(id, install) {
+  try {
+    const r = await plait.connectApp(id, install); if (r.ok) return toast(`${S.services.find(s => s.id === id).name} is connected.`);
+    if (r.need && await sure('Install GitHub’s program?', 'GitHub signs you in through its own small program, called GitHub CLI. Plait can install it with Windows’ own installer. Windows may ask you to allow it.', 'Install and connect')) return appOn(id, true);
+  } catch (e) { oops(e); }
+}
+const appAct = {
+  appOn: id => appOn(id), appStop: id => plait.cancelApp(id), appAll() { allApps = !allApps; draw(); },
+  async appVia(id) { const s = S.services.find(x => x.id === id); if (await sure(`Connect ${s.name} through Zapier?`, `${s.name} does not let a new app like Plait sign in by itself. Zapier can reach it. You sign in to Zapier, a separate company with its own account and limits, and add ${s.name} there.`, 'Connect Zapier')) appOn('zapier'); },
+  async appOff(id) { const s = S.services.find(x => x.id === id); if (await sure(`Disconnect ${s.name}?`, id === 'github' ? 'Your AIs in Plait stop using GitHub this way. GitHub’s own program on this computer stays signed in.' : 'Plait deletes the sign-in. You can connect it again at any time.', 'Disconnect', true)) plait.dropApp(id).catch(oops); },
+  ghCode() { const c = Object.values(S.signing).find(x => x.code)?.code; if (!c) return; navigator.clipboard.writeText(c).catch(() => {}); plait.openLink('https://github.com/login/device'); toast('Code copied. Paste it on GitHub’s page.'); },
+  signin: a => join(a, 'login'), joinGet: a => join(a, 'install'), joinStop: a => plait.stopLogin(a),
+};

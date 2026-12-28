@@ -40,8 +40,14 @@ const reading = (() => {
     if (bold?.nodeName === 'STRONG' || bold?.nodeName === 'B') bold.className = 'rd-tag'; else if (first.nodeType === 3 && first.data.length >= m[0].length) { const rest = first.splitText(m[0].length), word = first.splitText(m[1].length); rest.before(make('strong', 'rd-tag', word)); } else return '';
     return KIND[m[2].toLowerCase()];
   }
+  // What the user can do next, as a card. A line goes into the message box when it is pressed. One that starts with "You:" is theirs to do.
+  function next(q) {
+    const box = make('div', 'rd-next'), L = [...q.querySelectorAll('li')].map(l => l.textContent.trim()).filter(Boolean).slice(0, 5); if (!L.length) return false;
+    box.append(make('p', '', 'What next'), ...L.map(t => { const own = /^you\s*:\s*/i.exec(t), e = make(own ? 'div' : 'button'); e.innerHTML = `${ic(own ? 'who' : 'back')}<span></span>`; const s = e.lastChild; if (own) { t = t.slice(own[0].length); s.append(t[0].toUpperCase() + t.slice(1), make('small', '', 'For you to do')); } else { e.type = 'button'; e.dataset.a = 'nextStep'; e.title = 'Put this in the message box'; e.firstChild.style.transform = 'scaleX(-1)'; s.append(t); e.insertAdjacentHTML('beforeend', ic('chev', 'chev')); } return e; }));
+    q.replaceWith(box); return true;
+  }
   function quote(q) {
-    const p = q.firstElementChild; if (p?.nodeName !== 'P') return; const m = p.firstChild?.nodeType === 3 && GIT.exec(p.firstChild.data);
+    const p = q.firstElementChild; if (p?.nodeName !== 'P') return; if (/^\[!next\]/i.test(p.textContent)) { if (!next(q)) q.remove(); return; } const m = p.firstChild?.nodeType === 3 && GIT.exec(p.firstChild.data);
     if (!m) { const kind = label(p); if (kind) call(q, kind); return; }
     p.firstChild.data = p.firstChild.data.slice(m[0].length); if (p.childNodes[1]?.nodeName === 'BR' && !p.firstChild.data) p.childNodes[1].remove();
     const kind = KIND[m[1].toLowerCase()]; p.before(make('strong', 'rd-tag rd-own', m[1][0].toUpperCase() + m[1].slice(1).toLowerCase())); if (!p.textContent.trim() && !p.children.length) p.remove(); call(q, kind);
@@ -117,6 +123,7 @@ const reading = (() => {
   const calm = () => reduced.matches || document.documentElement.classList.contains('still');
   const level = h => +h.nodeName[1] || 7;
   reading.act = {
+    nextStep(v, b) { const t = $('ask'); if (!t) return; const x = b.querySelector('span').textContent; t.value = t.value.trim() ? `${t.value.trimEnd()}\n${x}` : x; t.focus(); t.setSelectionRange(t.value.length, t.value.length); t.dispatchEvent(new InputEvent('input', { bubbles: true })); },
     wrapCode(v, b) { b.setAttribute('aria-pressed', String(b.closest('.cb').classList.toggle('wrap'))); },
     openCode(v, b) { const box = b.closest('.cb'), on = box.classList.toggle('all'); b.setAttribute('aria-expanded', String(on)); b.setAttribute('aria-label', on ? 'Show less' : b.dataset.t); if (!on) box.scrollIntoView({ block: 'nearest' }); },
     copyTable(v, b) { const t = b.closest('.rd-tab').querySelector('table'), text = [...t.rows].map(r => [...r.cells].map(c => c.textContent.trim().replace(/\s+/g, ' ')).join('\t')).join('\n'), box = make('div', '', t.cloneNode(true)); navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([reading.bare(box).innerHTML], { type: 'text/html' }) })]).then(() => toast('Table copied'), () => toast('Could not copy. Select the table instead.')); },

@@ -1,4 +1,4 @@
-/* global $, I, S, R, AI, ic, esc, op, pop, shut, toast, oops, sure, md, lines, rich, clock, work, draw, plait, reduced, codeHtml, langOf, DOMPurify */
+/* global threads, $, I, S, R, AI, ic, esc, op, pop, shut, toast, oops, sure, md, lines, rich, clock, work, draw, plait, reduced, codeHtml, langOf, DOMPurify */
 // The viewer beside the chat: pages the AIs write, and files of the work. Files come through src/viewer.js.
 Object.assign(I, { page: 'M6 14V6c0-1.500 1-2.500 2.500-2.500H14l4 4V18c0 1.500-1 2.500-2.500 2.500h-7C7 20.500 6 19.500 6 18M9.500 11h5M9.500 14.500h3.500', less: 'M5 12h14',
   vright: 'M4 17V7c0-1.500 1-2.500 2.500-2.500h11C19 4.500 20 5.500 20 7v10c0 1.500-1 2.500-2.500 2.500h-11C5 19.500 4 18.500 4 17M14.500 8v8', vbottom: 'M4 17V7c0-1.500 1-2.500 2.500-2.500h11C19 4.500 20 5.500 20 7v10c0 1.500-1 2.500-2.500 2.500h-11C5 19.500 4 18.500 4 17M8 14.500h8', vfull: 'M9 4.500H6.500C5 4.500 4 5.500 4 7v2.500M15 4.500h2.500C19 4.500 20 5.500 20 7v2.500M9 19.500H6.500C5 19.500 4 18.500 4 17v-2.500M15 19.500h2.500c1.500 0 2.500-1 2.500-2.500v-2.500' });
@@ -30,9 +30,9 @@ const view = (() => {
   const TYPE = { pdf: 'PDF', word: 'Word', html: 'Web page', md: 'Markdown', table: 'Table', json: 'JSON', image: 'Picture', text: 'Text', other: '' };
   function clean() { if (edit?.changed()) edit.tab.draft = edit.text(); now?.shut?.(); now = null; edit = null; // unsaved writing waits in its tab
     unseek(); box.replaceChildren(); box.className = 'vb'; }
-  const tabs = () => { const s = set(), title = t => t.page ? versions(t.page).at(-1)?.title || 'Page' : name(t.file); return `<div class="vt ${s.tabs.length > 1 ? 'many' : ''}" role="tablist" aria-label="Open here">${s.tabs.map((t, i) => `<span class="${i === s.at ? 'here' : ''}"><button role="tab" aria-selected="${i === s.at}" tabindex="${i === s.at ? 0 : -1}" data-view="tab" data-v="${i}" title="${esc(t.file || title(t))}">${ic(t.page ? 'page' : 'file')}<b>${esc(title(t))}</b></button>${s.tabs.length > 1 ? `<button class="x" data-view="untab" data-v="${i}" aria-label="Close ${esc(title(t))}">${ic('shut')}</button>` : ''}</span>`).join('')}</div>`; };
+  const tabs = () => { const s = set(), title = t => t.th ? threads.title(t.th) : t.page ? versions(t.page).at(-1)?.title || 'Page' : name(t.file); return `<div class="vt ${s.tabs.length > 1 ? 'many' : ''}" role="tablist" aria-label="Open here">${s.tabs.map((t, i) => `<span class="${i === s.at ? 'here' : ''}"><button role="tab" aria-selected="${i === s.at}" tabindex="${i === s.at ? 0 : -1}" data-view="tab" data-v="${i}" ${t.file ? `data-path="${esc(t.file)}"` : ''} title="${esc(t.file || title(t))}">${t.th ? `<span class="ai ${threads.ai(t.th) || ''}">${ic(threads.ai(t.th) || 'who')}</span>` : ic(t.page ? 'page' : 'file')}<b>${esc(title(t))}</b></button>${s.tabs.length > 1 ? `<button class="x" data-view="untab" data-v="${i}" aria-label="Close ${esc(title(t))}">${ic('shut')}</button>` : ''}</span>`).join('')}</div>`; };
   function chrome() {
-    if (!cur()) return; const s = scrollOf(head.querySelector('.vt')); head.innerHTML = `${tabs()}<div class="r">${now?.text || now?.rich ? b('copy', 'copy', 'Copy') : ''}${b('save', 'down', 'Save as a file', 'aria-haspopup="true"')}${b('more', 'more', 'More', 'aria-haspopup="true"')}${b('shut', 'shut', 'Close', 'data-key="Esc"')}</div>`; if (s) head.querySelector('.vt').scrollLeft = s.x; const h = head.querySelector('.here'); if (h && !h.isSameNode(chrome.was)) h.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    if (!cur()) return; const s = scrollOf(head.querySelector('.vt')); head.innerHTML = `${tabs()}<div class="r">${now?.text || now?.rich ? b('copy', 'copy', 'Copy') : ''}${cur().th ? '' : b('save', 'down', 'Save as a file', 'aria-haspopup="true"')}${b('more', 'more', 'More', 'aria-haspopup="true"')}${b('shut', 'shut', 'Close', 'data-key="Esc"')}</div>`; if (s) head.querySelector('.vt').scrollLeft = s.x; const h = head.querySelector('.here'); if (h && !h.isSameNode(chrome.was)) h.scrollIntoView({ inline: 'nearest', block: 'nearest' });
     const x = now?.bar?.() || ['', '']; bar.innerHTML = `<p class="soft">${x[0]}</p><div class="r">${x[1]}</div>`;
   }
   const scrollOf = e => e && { x: e.scrollLeft, y: e.scrollTop };
@@ -146,15 +146,15 @@ const view = (() => {
   async function show(keepAt) {
     const t = cur(), my = ++turn; if (!t) return hide(); let f = null; const at = keepAt && { ...scrollOf(box), was: now?.was?.(), y: now?.scroll ? await now.scroll() : box.scrollTop };
     if (t.file) { chrome(); try { f = await plait.viewOpen(on, t.file); } catch (e) { f = { kind: 'other', name: name(t.file), size: 0, why: '', bad: String(e.message).replace(/^.*?Error: /, '') }; } if (my !== turn) return; }
-    clean(); if (t.draft) return write(); if (f?.bad) { box.innerHTML = `<div class="vo">${ic('file')}<h2>${esc(f.name)}</h2><p class="soft">${esc(f.bad)}</p></div>`; now = { find: null }; } else { now = f ? DRAW[f.kind](f, at) : page(t); if (f) { now.f = f; now.bar ||= () => [about(f), '']; } }
-    chrome(); if (at && !now.w) { box.scrollLeft = at.x; box.scrollTop = at.y; } else if (!at) box.scrollTop = 0; if (!t.file) plait.viewRest();
+    clean(); if (t.draft) return write(); if (f?.bad) { box.innerHTML = `<div class="vo">${ic('file')}<h2>${esc(f.name)}</h2><p class="soft">${esc(f.bad)}</p></div>`; now = { find: null }; } else { now = f ? DRAW[f.kind](f, at) : t.th ? threads.page(t, box) : page(t); if (f) { now.f = f; now.bar ||= () => [about(f), '']; } }
+    chrome(); if (at && !now.w) { box.scrollLeft = at.x; box.scrollTop = at.y; } else if (!at) box.scrollTop = t.th && threads.find(t.th)?.live ? 1e7 : 0; if (!t.file) plait.viewRest();
   }
   function open(id, t, focus = true) {
-    const s = sets.get(id) || sets.set(id, { tabs: [], at: 0, open: false }).get(id), i = s.tabs.findIndex(x => t.page ? x.page === t.page : x.file === t.file); if (i < 0) { if (s.tabs.length >= 12) s.tabs.shift(); s.tabs.push(t); s.at = s.tabs.length - 1; } else { s.at = i; if (t.page) { delete s.tabs[i].n; Object.assign(s.tabs[i], t); } }
+    const s = sets.get(id) || sets.set(id, { tabs: [], at: 0, open: false }).get(id), i = s.tabs.findIndex(x => t.th ? x.th === t.th : t.page ? x.page === t.page : !!t.file && x.file === t.file); if (i < 0) { if (s.tabs.length >= 12) s.tabs.shift(); s.tabs.push(t); s.at = s.tabs.length - 1; } else { s.at = i; if (t.page) { delete s.tabs[i].n; Object.assign(s.tabs[i], t); } }
     s.open = true; if (id !== on) return; if (focus) back = document.activeElement; reveal(); show(); if (focus) box.focus({ preventScroll: true });
   }
-  function reveal() { stage.classList.remove('who'); document.querySelector('[data-a=who]')?.setAttribute('aria-pressed', false); el.classList.add('on'); el.inert = false; place(); }
-  function hide(quiet) { if (!isOpen()) return; const had = el.contains(document.activeElement); turn++; el.classList.remove('on'); el.inert = true; place(); plait.viewRest(); setTimeout(() => { if (!isOpen()) { clean(); head.innerHTML = bar.innerHTML = ''; } }, reduced.matches || S.settings.still ? 0 : 420); if (had && !quiet) (back?.isConnected ? back : $('ask'))?.focus({ preventScroll: true }); }
+  function reveal() { el.classList.add('on'); el.inert = false; place(); side.fit(); }
+  function hide(quiet) { if (!isOpen()) return; const had = el.contains(document.activeElement); turn++; el.classList.remove('on'); el.inert = true; place(); side.fit(); plait.viewRest(); setTimeout(() => { if (!isOpen()) { clean(); head.innerHTML = bar.innerHTML = ''; } }, reduced.matches || S.settings.still ? 0 : 420); if (had && !quiet) (back?.isConnected ? back : $('ask'))?.focus({ preventScroll: true }); }
   // True when there was something to close.
   function close() { if (!isOpen()) return false; if (edit?.changed()) toast('What you wrote waits here until you save it.'); set().open = false; hide(); return true; }
   const DO = {
@@ -183,14 +183,17 @@ const view = (() => {
   new MutationObserver(() => now?.tone?.()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] });
 
   return {
+    isOpen, pages: () => all(),
     file: (id, f) => open(id, { file: f }), page: (id, p, n) => open(id, { page: p, ...(n && { n }) }), close,
+    // from: the thread on screen, whose tab the next one takes over.
+    thread(id, ref, from) { const s = sets.get(id); if (from && s && !s.tabs.some(x => x.th === ref)) from.th = ref; open(id, { th: ref }); }, saveAs: (p, spot) => DO.card(p, spot), showing: ref => isOpen() && cur()?.th === ref, refresh() { if (isOpen()) chrome(); }, tick(ref) { if (isOpen() && cur()?.th === ref) now?.tick?.(); },
     // After every draw of the app: follows the work on screen, and shows what the AIs did to a page.
     draw() {
       const id = R.v === 'work' && work()?.full ? R.id : R.v === 'vault' ? 'space:' + R.id : '', s = sets.get(id);
       if (id !== on) { if (isOpen()) { clean(); hide(true); } on = id; if (s?.open) { reveal(); show(); } }
       if (!id) return; const L = all(), old = met.get(id), fresh = L.at(-1); met.set(id, new Set(L.map(m => m.id)));
       if (old && fresh && !old.has(fresh.id) && fresh.by !== 'you' && !covers() && !edit) return open(id, { page: fresh.id }, false); // a new page opens by itself, as long as it does not cover the chat
-      const t = cur(); if (!isOpen() || !t?.page) return; const v = versions(t.page); if (edit) { const e = bar.querySelector('.wl'), text = v.length > edit.n ? `${who(v.at(-1))} changed this page meanwhile. Both versions are kept.` : ''; if (e && e.textContent !== text) e.textContent = text; } else if (now?.m && t.n === undefined && now.m !== v.at(-1) && (now.m.t !== v.at(-1)?.t || now.m.at !== v.at(-1)?.at)) show(true);
+      const t = cur(); if (isOpen() && t?.th) now?.tick?.(); if (!isOpen() || !t?.page) return; const v = versions(t.page); if (edit) { const e = bar.querySelector('.wl'), text = v.length > edit.n ? `${who(v.at(-1))} changed this page meanwhile. Both versions are kept.` : ''; if (e && e.textContent !== text) e.textContent = text; } else if (now?.m && t.n === undefined && now.m !== v.at(-1) && (now.m.t !== v.at(-1)?.t || now.m.at !== v.at(-1)?.at)) show(true);
     },
     on(d) { if (d.key) { if (!isOpen()) return; if (d.key === 'find') seeker(); else if (!unseek()) close(); return; } if (d.id === on && isOpen() && cur()?.file === d.file) { if (d.gone) bar.querySelector('p').textContent = 'This file was deleted or moved.'; else show(true); } },
     // In the chat: the newest version is a card, the last one of each earlier answer is a quiet line.

@@ -96,7 +96,7 @@ test('short server trouble is waited out, and a cut answer is continued or marke
 test('a missing argument or a partly read file never destroys text', async () => {
   const big = 'a'.repeat(70000) + 'tpyo';
   await model((n, j) => [{ calls: [{ name: 'write_file', args: { path: 'big.txt' } }] }, { calls: [{ name: 'read_file', args: { path: 'big.txt' } }] }, { calls: [{ name: 'write_file', args: { path: 'big.txt', content: 'aaa' } }] }, { calls: [{ name: 'edit_file', args: { path: 'big.txt', find: 'tpyo', replace: 'typo' } }] }, { calls: [{ name: 'edit_file', args: '{"path":' }] }][n - 1] || { text: 'done' }, async m => {
-    fs.writeFileSync(path.join(m.cwd, 'big.txt'), big); assert.ok((await m.go({ room: 100000 })).ok); assert.match(last(m.seen[1]), /missing: content/); assert.match(last(m.seen[2]), /Read on with start 40000/); assert.match(last(m.seen[3]), /only part/); assert.match(last(m.seen[5]), /not valid JSON/);
+    fs.writeFileSync(path.join(m.cwd, 'big.txt'), big); assert.ok((await m.go({ room: 100000 })).ok); assert.match(last(m.seen[1]), /missing: content/); assert.match(last(m.seen[2]), /line cut, 70004 characters/); assert.match(last(m.seen[3]), /only part/); assert.match(last(m.seen[5]), /not valid JSON/);
     assert.equal(fs.readFileSync(path.join(m.cwd, 'big.txt'), 'utf8'), big.replace('tpyo', 'typo'));
   });
 });

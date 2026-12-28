@@ -26,6 +26,15 @@ Any AI can carry on where another stopped. It gets what you asked for from the s
   <img src="docs/img/team-light.webp" alt="Claude proposes three agents, Gemini, ChatGPT and Claude, each with its own part, and waits for approval.">
 </picture>
 
+### See who is doing what
+
+Every helper an AI starts opens as a thread. You can read it, talk to it or stop it. The overview beside the chat shows which threads are running, the plan, the files made, the sources to cite, and which AI did what.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/overview-dark.webp">
+  <img src="docs/img/overview-light.webp" alt="Two threads check an essay side by side. The overview lists them with the plan, the files made and the sources.">
+</picture>
+
 ### A memory every AI can use
 
 Each space remembers its files and conversations and how they are linked. An AI that joins gets the places that fit your message, instead of reading the whole folder again. You can walk through the same memory as a map in depth, and turn it off for any space.
@@ -53,6 +62,15 @@ The AIs ask before they change a file or run a command, and you see the exact li
   <img src="docs/img/code-light.webp" alt="Claude wants to edit lessons.js. The changed lines are shown above the buttons Allow once, Allow all file changes in this work, and Do not allow.">
 </picture>
 
+### Your apps, for every AI
+
+Sign in to Notion, Canva, GitHub or another app once, and all your AIs can work with it. If an AI needs an app you have not connected, it asks for it in the chat and goes on afterwards.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/apps-dark.webp">
+  <img src="docs/img/apps-light.webp" alt="Plugins and tools lists apps with their marks, such as Notion, Canva, Dropbox and GitHub, each with a Connect button.">
+</picture>
+
 ### Work that repeats by itself
 
 An automation is a line you read from left to right: when it runs, which AI does what, and where the answer lands. Make one by hand, or ask for it in any chat.
@@ -72,7 +90,7 @@ There is more in [the user guide](docs/GUIDE.md): skills, plugins and MCP server
 
 ## How it works
 
-Plait does not sign in to Claude, ChatGPT or Gemini itself. It runs each vendor's own program, unmodified, which you have signed in to, so it never sees those passwords or login tokens. Conversations stay in a database on your computer.
+Plait does not sign in to Claude, ChatGPT or Gemini itself. It runs each vendor's own program, unmodified. You sign in on the vendor's own page, so Plait never sees those passwords or login tokens. Apps you connect, such as Notion, give Plait a key of its own, which Windows encrypts for your account. Conversations stay in a database on your computer.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/map-dark.webp">
@@ -92,7 +110,7 @@ npm install
 npm start
 ```
 
-To talk to an AI, install its program and sign in there: Claude Code (`claude`), Codex (`codex`) or Antigravity CLI (`agy`). You can also add a local model in Settings, under Your AIs.
+To talk to an AI, press Install or Sign in on the first screen. Plait uses the vendor's own program: Claude Code (`claude`), Codex (`codex`) or Antigravity CLI (`agy`). You can also add a local model in Settings, under Your AIs.
 
 | Command | What it does |
 |---|---|
@@ -107,8 +125,10 @@ It is plain JavaScript on Electron, with four small libraries and no build step 
 | Path | What is in it |
 |---|---|
 | [`src/engine.js`](src/engine.js) | Runs each piece of work: who is speaking, what is saved, what needs your yes |
-| [`src/ais.js`](src/ais.js), [`src/custom.js`](src/custom.js) | Claude, ChatGPT and Gemini through their own programs, and every AI that speaks the OpenAI chat format |
+| [`src/ais.js`](src/ais.js), [`src/custom.js`](src/custom.js) | Claude, ChatGPT and Gemini through their own programs, and the agent loop for every AI that speaks the OpenAI chat format |
+| [`src/tools.js`](src/tools.js) | The file, picture and command tools those AIs get |
 | [`src/hub.js`](src/hub.js) | Plait's own MCP server, which lets one AI reach the others |
+| [`src/connect.js`](src/connect.js), [`src/apps.js`](src/apps.js), [`src/programs.js`](src/programs.js) | The apps you can connect and how you sign in to them, and signing in to or installing the vendors' programs |
 | [`src/vault.js`](src/vault.js) | The memory of each space: what it keeps, how it answers, and the points and links of its map |
 | [`src/pages.js`](src/pages.js), [`src/viewer.js`](src/viewer.js) | Pages that AIs write, and opening files safely beside the chat |
 | [`src/setup.js`](src/setup.js), [`src/update.js`](src/update.js) | The installer and the updates |
@@ -132,6 +152,8 @@ Plait's own skills take ideas from [pstack](https://github.com/cursor/plugins/tr
 - `/automation`: runs that are safe to repeat, never blocking on the user for small choices, and showing proof of the result.
 
 The memory of a space takes the idea of a linked map for AIs from graphify, and its look from the graph view of Obsidian. Its code is Plait's own.
+
+The outlines of most app marks come from [Simple Icons](https://simpleicons.org) (CC0). The marks belong to their companies, and naming an app does not mean that its company supports Plait.
 
 The studies behind the harness are listed in [the report](<reports/AI agent harness design.md>).
 

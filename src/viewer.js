@@ -17,6 +17,7 @@ function allowed(folder, listed, file) {
   const st = fs.statSync(real, { throwIfNoEntry: false }); if (!st) throw new Error('That file is not there any more.'); if (!st.isFile()) throw new Error('That is not a file.');
   return { real, st };
 }
+const RUNS = /\.(exe|com|bat|cmd|ps1|psm1|vb|vbs|vbe|js|jse|mjs|cjs|wsf|wsh|msi|msp|msc|scr|pif|hta|cpl|reg|lnk|url|jar|py|pyw|sh|inf|application|appref-ms|appinstaller|msix|msixbundle|settingcontent-ms|scf|chm)[. ]*$/i;
 const decode = b => new TextDecoder(b[0] === 0xff && b[1] === 0xfe ? 'utf-16le' : b[0] === 0xfe && b[1] === 0xff ? 'utf-16be' : 'utf-8').decode(b);
 const start = (f, n) => { const fd = fs.openSync(f, 'r'); try { const b = Buffer.alloc(n); return b.subarray(0, fs.readSync(fd, b, 0, n, 0)); } finally { fs.closeSync(fd); } };
 
@@ -158,6 +159,8 @@ function create({ folder, files, page, tell, dialog }) {
     // Watched by looking at it: an editor or an AI often replaces the file, which a watcher on the file itself loses.
     open(id, file) { const { real, st } = check(id, file), got = read(real, st); rest(); watching = real; fs.watchFile(real, { interval: 500, persistent: false }, (a, b) => { if (a.mtimeMs !== b.mtimeMs || a.size !== b.size) tell('view', { id, file, gone: !a.nlink }); }); return ['pdf', 'html'].includes(got.kind) ? { ...got, url: url(id, file, got.kind) } : got; },
     rest, where: (id, file) => check(id, file).real,
+    // Its place in the folder of the work, when it is in there, and whether opening it would start something.
+    about(id, file) { const real = check(id, file).real, rel = path.relative(fs.realpathSync.native(folder(id)), real), out = !rel || rel.startsWith('..') || path.isAbsolute(rel); return { name: path.basename(real), path: real, rel: out ? '' : rel, runs: RUNS.test(real) }; },
     // what: { file } or { page, n }. as: a type to turn a page or a Markdown file into. Without it a file is copied as it is.
     async save(win, id, what, as) {
       const pages = require('./pages'), at = what.file !== undefined ? check(id, what.file).real : '', text = as && at ? decode(fs.readFileSync(at)) : ''; if (as && at && KIND[ext(at)] !== 'md') throw new Error('Only pages can be saved as another type.'); if (as && !Object.hasOwn(pages.TYPES, as)) throw new Error('Unknown type of file.');

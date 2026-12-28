@@ -5,11 +5,19 @@ const at = t => { const s = t.indexOf('|'), v = t.replace('|', ''), e = v.indexO
 const show = x => x && x.v.slice(0, x.s) + '|' + (x.e > x.s ? x.v.slice(x.s, x.e) + '|' : '') + x.v.slice(x.e), enter = t => show(C.enter(...at(t)));
 const known = n => ['compact', 'review', 'compare', 'ask chatgpt', 'ask claude'].includes(n), names = (t, o) => C.pieces(t, '', { first: true, alone: true, known, ...o }).filter(p => p[0]).map(p => p.join(':'));
 
-test('commands and skills count only at the start and only when they exist', () => {
+test('commands and skills count anywhere, and only when they exist', () => {
   assert.deepEqual(names('/compact now'), ['cmd:/compact']); assert.deepEqual(names('/compact'), ['cmd:/compact']); assert.deepEqual(names('@chatgpt what is this'), ['cmd:@chatgpt']); assert.deepEqual(names('/ask chatgpt: hi'), ['cmd:/ask chatgpt']);
   assert.deepEqual(names('/compare @claude @chatgpt @nobody x'), ['cmd:/compare', 'cmd:@claude', 'cmd:@chatgpt']);
-  assert.deepEqual(names('/comp'), ['cmd try:/comp']); for (const t of ['/nothing here', 'use /compact', '/usr/bin/env', '/compact/x', 'me@chatgpt', '@nobody hi', '5/6']) assert.deepEqual(names(t), [], t);
-  assert.deepEqual(names('/compact', { first: false }), []); assert.deepEqual(names('/comp', { alone: false }), []);
+  assert.deepEqual(names('/comp'), ['cmd try:/comp']); for (const t of ['/nothing here', '/usr/bin/env', '/compact/x', 'me@chatgpt', '@nobody hi', '5/6']) assert.deepEqual(names(t), [], t);
+  assert.deepEqual(names('/compact', { first: false }), ['cmd:/compact']); assert.deepEqual(names('/comp', { alone: false }), []);
+});
+test('a command in the middle of a text is marked', () => {
+  for (const [t, L] of [['use /compact', ['/compact']], ['first /review then /compact, please', ['/review', '/compact']], ['please (/review).', ['/review']], ['- use /review here', ['/review']], ['ask @claude about it', ['@claude']], ['see /usr/bin and/or 1/2', []], ['mail me@claude.ai or a@claude', []], ['type `/review` here', []], ['try /nothing', []], ['https://x.y/review', []]]) assert.deepEqual(names(t, { first: false, alone: false }).filter(x => x.startsWith('cmd')), L.map(x => 'cmd:' + x), t);
+});
+test('the command at the caret', () => {
+  const T = (t, at = t.length) => { const x = C.token(t, at); return x && [x.mark, x.q, x.from, x.to]; };
+  assert.deepEqual(T('please /rev'), ['/', 'rev', 7, 11]); assert.deepEqual(T('a /rev now', 4), ['/', 'r', 2, 6]); assert.deepEqual(T('x @cl'), ['@', 'cl', 2, 5]); assert.deepEqual(T('/'), ['/', '', 0, 1]); assert.deepEqual(T('one\ntwo /'), ['/', '', 8, 9]); assert.deepEqual(T('(/re'), ['/', 're', 1, 4]);
+  for (const t of ['and/or', 'see /usr/bin', 'a@b', 'use `/re', '```\n/re', 'plain', '']) assert.equal(T(t), null, t);
 });
 test('links are web addresses, without the punctuation of the sentence', () => {
   for (const [t, u] of [['see https://a.com/x?y=1&z=2.', 'https://a.com/x?y=1&z=2'], ['(https://en.wikipedia.org/wiki/A_(b))', 'https://en.wikipedia.org/wiki/A_(b)'], ['go to www.plait.dev, now', 'www.plait.dev'], ['HTTP://A.COM', 'HTTP://A.COM'], ['"https://a.com"', 'https://a.com']]) assert.deepEqual(names(t), ['url:' + u], t);

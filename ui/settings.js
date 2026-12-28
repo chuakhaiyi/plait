@@ -8,6 +8,8 @@ const put = (key, v) => { const p = key.split('.'), l = p.pop(), o = p.reduce((o
 const seg = (key, L) => `<div class="seg3" role="group">${L.map(([v, t]) => `<button class="b" data-a="set" data-v="${key}=${v}" aria-pressed="${String(read(key) ?? '') === v}">${t}</button>`).join('')}</div>`;
 const flip = (key, name) => `<button class="switch" role="switch" data-a="flip" data-v="${key}" aria-checked="${!!read(key)}" aria-label="${esc(name)}"><i></i></button>`;
 const choice = (key, L, name) => `<select class="fld" data-set="${key}" aria-label="${esc(name)}"><button><selectedcontent></selectedcontent></button><div class="ops">${L.map(([v, t]) => `<option value="${esc(v)}" ${String(read(key) ?? '') === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</div></select>`;
+const usualHue = a => ({ claude: 355, chatgpt: 70, gemini: 195 })[a] ?? S.settings.custom.find(c => c.id === a)?.hue ?? 0;
+const joined = a => AI[a] && !S.settings.off[a] && !['missing', 'signin'].includes(info(a).state);
 const range = (key, name, other, ai) => `<input class="rng ${ai || ''}" type="range" min="0" max="359" data-range="${key}" value="${read(key) ?? other ?? 0}" aria-label="${esc(name)}" ${ai ? `style="--bead:var(--${ai})"` : key === 'tint' ? 'style="--bead:oklch(.7 .1 var(--th))"' : ''}>`;
 const line = (name, about, control) => `<div class="set"><div><b>${name}</b>${about ? `<p>${about}</p>` : ''}</div><div class="ctl">${control}</div></div>`;
 
@@ -20,6 +22,13 @@ function aiState(a) {
   if (S.settings.off[a]) return 'Turned off';
   return x.state === 'missing' ? 'Not installed' : x.state === 'signin' ? 'Signed out' : x.state === 'error' ? 'Has a problem' : l ? `Out ${until(l)}` : w ? `${w.left}% left, resets ${w.resets ? clock(w.resets) : 'later'}` : x.state === 'checking' ? 'Checking' : x.local ? 'Connected, runs on this computer' : 'Connected';
 }
+// An AI at an address has no usual model, so Plait names the one it would take. The same list is in the message box.
+function modelOps(a) {
+  const x = info(a), own = S.settings.models[a] || '', at = S.settings.custom.some(c => c.id === a && !c.kind), no = x.refused || [], b = at && x.models.find(m => m.id === x.best && !no.includes(m.id));
+  const L = [...(at || !x.models.length ? [{ id: '', name: at ? `Auto${b ? ` · ${b.name.split('/').pop()}` : ''}` : 'Default' }] : []), ...x.models, ...(own && !x.models.some(m => m.id === own) ? [{ id: own, name: own }] : [])];
+  return L.map(m => `<option value="${esc(m.id)}" ${m.id === own ? 'selected' : ''}>${esc(modelName(m))}${no.includes(m.id) ? at ? ' (cannot chat here)' : ' (not in your plan)' : ''}</option>`).join('');
+}
+const effort = a => EFFORT[a] || (S.settings.custom.some(c => c.id === a && !c.kind) ? ['low', 'medium', 'high'] : null);
 const EFFORT = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], chatgpt: ['low', 'medium', 'high', 'xhigh'] };
 const tier = (a, level, models) => choice(`tiers.${a}.${level}`, [['', 'Chosen by Plait'], ...models.filter(m => m.id).map(m => [m.id, modelName(m)])], `${AI[a]} ${level === 'light' ? 'small' : 'strong'} model`);
 function aiCard(a, i) {
@@ -29,12 +38,12 @@ function aiCard(a, i) {
   <button class="ait" data-a="openai" data-v="${a}" aria-expanded="${open}"><span>${nm(a)}<small>${esc(aiState(a))}</small></span>${ic('chev', 'chev')}</button>
   <button class="switch" role="switch" data-a="offai" data-v="${a}" aria-checked="${!S.settings.off[a]}" aria-label="Use ${AI[a]}"><i></i></button></div>
   <div class="aib"><div>${open ? `${connectText(a) ? `<p class="note">${connectText(a)}</p>` : ''}
-  ${line('Model', x.refused?.length ? 'Models marked “not in your plan” were refused by the provider. Plait then uses one your plan includes.' : models.some(m => m.cost) ? 'A model that costs money is used only if you choose it.' : 'If your plan does not include it, Plait uses one that it does.', `<select class="fld" data-set="models.${a}" aria-label="${AI[a]} model"><button><selectedcontent></selectedcontent></button><div class="ops">${[...models, ...(own && !models.some(m => m.id === own) ? [{ id: own, name: own }] : [])].map(m => `<option value="${esc(m.id)}" ${m.id === (own || '') ? 'selected' : ''}>${esc(modelName(m))}${(x.refused || []).includes(m.id) ? ' (not in your plan)' : ''}</option>`).join('')}<option value="+">Type a model name…</option></div></select>`)}
+  ${line('Model', !BUILT.includes(a) && !S.settings.custom.find(c => c.id === a)?.kind ? 'Auto takes one that is good with tools. If you choose your own for real work, pick one that can use tools.' : x.refused?.length ? 'Models marked “not in your plan” were refused by the provider. Plait then uses one your plan includes.' : models.some(m => m.cost) ? 'A model that costs money is used only if you choose it.' : 'If your plan does not include it, Plait uses one that it does.', `<select class="fld" data-set="models.${a}" aria-label="${AI[a]} model"><button><selectedcontent></selectedcontent></button><div class="ops">${modelOps(a)}<option value="+">Type a model name…</option></div></select>`)}
   ${models.find(m => m.id === (own || ''))?.learns ? '<p class="note">This free model may keep what you send and learn from it. Do not use it for private files or work you want to keep to yourself.</p>' : ''}
-  ${EFFORT[a] ? line('Thinking', 'More thinking costs more tokens and time.', choice('effort.' + a, [['', 'Default'], ...EFFORT[a].map(e => [e, { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Maximum' }[e]])], 'Thinking')) : ''}
+  ${effort(a) ? line('Thinking', EFFORT[a] ? 'More thinking costs more tokens and time.' : 'More thinking costs more tokens and time. A model that has no such setting ignores it.', choice('effort.' + a, [['', 'Default'], ...effort(a).map(e => [e, { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Maximum' }[e]])], 'Thinking')) : ''}
   ${line('Small model', 'For simple parts when this AI works in a team.', tier(a, 'light', models))}${line('Strong model', 'For the hardest parts in a team.', tier(a, 'heavy', models))}
   ${added ? '' : line('Plugins and skills', 'Light leaves them out of plain messages, which uses far fewer tokens. Typing a / skill loads them for that work.', seg('load.' + a, [['light', 'Light'], ['full', 'Full']]))}
-  <div class="acts">${x.state === 'signin' && a === 'chatgpt' ? '<button class="b go" data-a="signin">Sign in with ChatGPT</button>' : ''}<button class="b up" data-a="refresh" data-v="${a}">Check connection</button>${added ? `<button class="b" data-a="provider" data-v="${a}">Edit</button><button class="b" data-a="dropai" data-v="${a}">Remove</button>` : `<button class="b" data-a="toolsof" data-v="${a}">See its plugins and tools</button>`}</div>` : ''}</div></div></li>`;
+  <div class="acts">${joinBtn(a)}<button class="b up" data-a="refresh" data-v="${a}">Check connection</button>${added ? `<button class="b" data-a="provider" data-v="${a}">Edit</button><button class="b" data-a="dropai" data-v="${a}">Remove</button>` : `<button class="b" data-a="toolsof" data-v="${a}">See its plugins and tools</button>`}</div>` : ''}</div></div></li>`;
 }
 const updateText = () => { const u = S.update || {}; return ({ checking: 'Looking for a new version.', loading: `Downloading ${esc(u.version || '')}${u.percent ? `, ${u.percent}%` : ''}.`, ready: `${esc(u.version || '')} is ready. It installs when you restart.`, latest: 'You have the newest version.', error: esc(u.error || '') })[u.state] || ''; };
 const PARTS = {
@@ -59,8 +68,8 @@ const PARTS = {
     + line('Background', 'Tints the whole app.', range('tint', 'Background colour'))
     + line('Tint strength', '', seg('tintc', [['0', 'None'], ['1', 'Soft'], ['3', 'Strong']]))
     + line('Accent', 'Buttons, switches and marks that belong to Plait itself.', range('accent', 'Accent colour'))
-    + S.settings.order.filter(a => BUILT.includes(a)).map(a => line(nm(a), '', range('hues.' + a, `${AI[a]} colour`, { claude: 355, chatgpt: 70, gemini: 195 }[a], a))).join('')
-    + line('Start over', 'Puts Plait’s own colours back.', '<button class="b up" data-a="plainLook">Reset colours</button>'))
+    + line('Start over', 'Puts Plait’s own colours back, for the AIs below too.', '<button class="b up" data-a="plainLook">Reset colours</button>'))
+    + group('Your AIs', (L => L.length ? `<p class="lead">Each AI you have connected. Click a symbol to change it, and drag the bead for its colour.</p>${L.map(a => line(`<button class="b ico mark ${a}" data-a="mark" data-v="${a}" aria-label="Change the symbol of ${AI[a]}" aria-haspopup="true" title="Change symbol">${ic(a)}</button>${AI[a]}`, '', range('hues.' + a, `${AI[a]} colour`, usualHue(a), a))).join('')}` : '<p class="lead">No AI is connected yet. Add one under Your AIs.</p>')(S.settings.order.filter(joined)))
     + group('Size and movement', line('Depth', 'How far things lift off the page.', seg('depth', [['0', 'Flat'], ['1', 'Normal'], ['1.7', 'Deep']]))
     + line('Text size', '', seg('zoom', [['0.9', 'Small'], ['1', 'Normal'], ['1.15', 'Large'], ['1.3', 'Larger']]))
     + line('Less motion', 'Turns off springs and sliding.', flip('still', 'Less motion'))
@@ -118,7 +127,10 @@ const setAct = {
   async dropai(v) { if (await sure(`Remove ${AI[v]}?`, 'Its key is deleted. Your old conversations with it are kept.', 'Remove', true)) plait.dropProvider(v); },
   provider,
   plainLook() { Object.assign(S.settings, { tint: 240, tintc: '1', accent: 195, depth: '1', hues: {} }); changed('theme'); },
-  async signin() { toast('Finish signing in in your browser.'); try { await plait.login(); toast('ChatGPT is connected.'); } catch (e) { oops(e); } },
+  mark(a, el) {
+    const now = Object.keys(MARKS).find(k => MARKS[k] === I[a]), by = k => S.settings.order.find(x => x !== a && AI[x] && I[x] === MARKS[k]), i = BUILT.includes(a) ? a : SPARE[S.settings.custom.findIndex(c => c.id === a) % SPARE.length];
+    pop(el, `<p class="lbl">Symbol for ${AI[a]}</p><div class="grid marks ${a}">${Object.entries(MARKS).map(([k, d]) => { const o = by(k), t = BUILT.includes(k) ? `${AI[k]}’s own` : k[0].toUpperCase() + k.slice(1); return `<button class="b ico" data-p="${k}" aria-pressed="${k === now}" aria-label="${t}${o ? `, used by ${AI[o]}` : ''}" title="${t}${o ? ` · used by ${AI[o]}` : ''}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></button>`; }).join('')}</div>`, k => { S.settings.marks = { ...S.settings.marks, [a]: k }; if (k === i) delete S.settings.marks[a]; shut(); applyLook(); saveSettings(); draw(); document.querySelector(`[data-a="mark"][data-v="${a}"]`)?.focus({ preventScroll: true }); });
+  },
   async import() { try { const r = await plait.importChats(); if (r) toast(`${r.added} chats added, ${r.updated} updated.`); } catch (e) { oops(e); } },
   async root() { const f = await plait.pickFolder(); if (!f) return; S.settings.root = f; await saveSettings(); facts = await plait.facts(); part('data'); toast('New spaces will use this folder. Existing files stay where they are.'); },
   dataFolder() { plait.dataFolder(); },
@@ -139,7 +151,7 @@ const setAct = {
 const PRESET = [['OpenCode', '', 'Free models such as DeepSeek and MiMo. Needs the OpenCode program, no key.'], ['OpenRouter', 'https://openrouter.ai/api/v1', 'Free and paid models. Needs a free account and its key.'], ['Ollama', 'http://127.0.0.1:11434/v1', 'Runs on this computer, so nothing leaves it.'], ['LM Studio', 'http://127.0.0.1:1234/v1', 'Runs on this computer, so nothing leaves it.'], ['DeepSeek', 'https://api.deepseek.com/v1'], ['Mistral', 'https://api.mistral.ai/v1'], ['Groq', 'https://api.groq.com/openai/v1'], ['Grok', 'https://api.x.ai/v1'], ['Perplexity', 'https://api.perplexity.ai'], ['Together', 'https://api.together.xyz/v1'], ['Cerebras', 'https://api.cerebras.ai/v1'], ['OpenAI API', 'https://api.openai.com/v1'], ['Claude API', 'https://api.anthropic.com/v1'], ['Gemini API', 'https://generativelanguage.googleapis.com/v1beta/openai'], ['Something else', '']];
 const isLocal = u => /^http:/.test(u);
 function provider(id) {
-  const d = $('prov'), p = S.settings.custom.find(c => c.id === id) || { name: '', url: '', hue: HUE[S.settings.custom.length % HUE.length] }; let hue = p.hue;
+  const d = $('prov'), p = S.settings.custom.find(c => c.id === id) || { name: '', url: '', hue: HUE[S.settings.custom.length % HUE.length] }; let hue = S.settings.hues[id] ?? p.hue;
   const dots = () => HUE.map((h, j) => `<button type="button" class="b ico" data-h="${h}" aria-label="Colour ${j + 1}" aria-pressed="${h === hue}"><span class="dot" style="--h:${h}"></span></button>`).join('');
   const form = () => { d.innerHTML = `<form method="dialog"><h2>${id ? `Edit ${esc(p.name)}` : p.name ? `Add ${esc(p.name)}` : 'Add an AI'}</h2>
     <label class="lbl" for="pn">Name</label><input class="fld" id="pn" maxlength="30" value="${esc(p.name)}" required>

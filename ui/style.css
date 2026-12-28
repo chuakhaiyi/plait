@@ -526,3 +526,17 @@ button.aim,.aim>.nl{background:var(--lift);box-shadow:var(--edge),var(--s2);tran
 
 /* free AIs in the window for adding one */
 .frees .op{width:100%;padding:10px 4px;border-radius:0}.frees .op+.op{border-top:1px solid var(--hover)}.frees .op>span{flex:1}.frees .op .chev{transform:rotate(-90deg);opacity:.5;width:16px;height:16px}.frees .op:hover .chev{opacity:1}#prov p.soft+p.soft{margin-top:10px}#prov p.soft+.lbl{margin-top:8px}#prov a{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+/* The symbol of an AI, in Settings, and the ones to choose from. */
+.b.ico.mark{color:var(--ai);background:var(--well);margin:-4px 11px -4px 0;vertical-align:middle}.mark .i{width:21px;height:21px}
+#pop:has(.marks){width:312px}.grid.marks .b{color:var(--ai);min-height:44px}.marks .i{width:23px;height:23px}
+select.fld selectedcontent{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+
+/* the chats of a space, unfolded in the sidebar */
+#spaces .fold{position:absolute;right:2px;top:1px}#spaces .fold .i{width:15px;height:15px;color:var(--soft);transition:transform .35s var(--out)}#spaces .fold[aria-expanded=true] .i{transform:rotate(180deg)}#spaces li:has(.fold) .edit{right:36px}#spaces li:has(.fold)>.nl{padding-right:44px}#spaces li:has(.fold):hover>.nl{padding-right:78px}
+.kids{display:grid;grid-template-rows:1fr;margin:1px 0 6px 20px}.kids>div{min-height:0;overflow:hidden;position:relative}.kids.grow{animation:unfold .32s var(--out)}@keyframes unfold{from{grid-template-rows:0fr;opacity:0}}
+.kid{position:relative;display:grid;grid-template-columns:14px minmax(0,1fr) auto;align-items:center;gap:8px;width:100%;min-height:31px;padding:0 10px 0 0;border-radius:10px;font-size:14px;color:var(--soft);transition:background .14s,color .14s}.kid span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kid::before{content:"";position:absolute;left:1px;top:0;bottom:0;width:2px;background:color-mix(in oklch,var(--soft) 24%,transparent)}.kid:first-child::before{border-radius:2px 2px 0 0}.kid:last-child::before{bottom:50%;border-radius:0 0 2px 2px}
+.kid i{position:relative;height:2px;border-radius:2px;margin-left:1px;background:color-mix(in oklch,var(--soft) 24%,transparent)}.kid:not(.all) i::after{content:"";position:absolute;right:-3px;top:-2px;width:6px;height:6px;border-radius:50%;background:var(--ai)}.kid i.on::after{animation:kidon 1.4s ease-in-out infinite}@keyframes kidon{50%{transform:scale(1.7);opacity:.55}}
+.kid:hover{color:var(--ink)}.kid:hover span{text-decoration:none}.kid::after{content:"";position:absolute;inset:0 0 0 18px;border-radius:9px;background:var(--hover);opacity:0;transition:opacity .14s;pointer-events:none}.kid:hover::after{opacity:1}.kid[aria-current=page]{color:var(--ink);font-weight:600}.kid[aria-current=page]::after{opacity:1}.kid em{width:8px;height:8px;border-radius:50%;background:var(--chatgpt)}
+.slim .kids,.slim .fold{display:none}.still .kids,.still .kid i.on::after{animation:none}@media(prefers-reduced-motion:reduce){.kids,.kid i.on::after{animation:none!important}}
+.tfind{display:flex;align-items:center;gap:10px;margin:4px 0 14px;padding:0 6px 0 16px;min-height:46px;max-width:560px}.tfind .i{color:var(--soft)}.tfind input{flex:1;min-width:0}

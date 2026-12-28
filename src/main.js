@@ -2,7 +2,7 @@
 const setup = require('./setup'), where = require('./where'), { createUpdater } = require('./update');
 const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, clipboard, safeStorage, Notification, net } = require('electron');
 const path = require('node:path'), fs = require('node:fs'), os = require('node:os');
-const { createStore } = require('./store'), { createHub } = require('./hub'), { createEngine, DEFAULTS } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom'), browser = require('./browser'), plugins = require('./plugins'), restore = require('./restore'), skills = require('./skills'), { createPastes } = require('./pastes'), viewer = require('./viewer'), { createVault } = require('./vault'), { setTray } = require('./tray');
+const { createStore } = require('./store'), { createHub } = require('./hub'), { createEngine, DEFAULTS } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom'), browser = require('./browser'), programs = require('./programs'), plugins = require('./plugins'), restore = require('./restore'), skills = require('./skills'), { createPastes } = require('./pastes'), viewer = require('./viewer'), { createVault } = require('./vault'), { setTray } = require('./tray');
 
 if (process.env.PLAIT_DATA) app.setPath('userData', process.env.PLAIT_DATA);
 app.setAppUserModelId(app.isPackaged ? 'app.plait.desktop' : 'app.plait.dev'); // Windows lists one shortcut per ID, so a test run must not take the installed app's place in search
@@ -52,7 +52,7 @@ app.whenReady().then(() => {
   fs.mkdirSync(dir, { recursive: true });
   let store; try {
     restore.swapIn(dir); store = createStore(path.join(dir, 'plait.db'));
-    engine = createEngine({ store, ais, custom, createHub, createSync, createVault, keys: createKeys(path.join(home, 'keys.json'), safeStorage), data: dir, root, web: { page: browser.page, isLocal: browser.isLocal, see: () => browser.see(win), pdf: viewer.toPdf },
+    engine = createEngine({ store, ais, custom, createHub, createSync, createVault, keys: createKeys(path.join(home, 'keys.json'), safeStorage), data: dir, root, programs, web: { open: web, page: browser.page, isLocal: browser.isLocal, see: () => browser.see(win), pdf: viewer.toPdf },
       emit: (type, d) => {
         tell(type, d);
         if (type !== 'done') return;
@@ -70,8 +70,8 @@ app.whenReady().then(() => {
   const byClock = {
     show, act: (name, x) => { if (name === 'quit') return app.quit(); if (name === 'update') { if (updater.install()) app.quit(); return; } show(); if (name === 'work' && x) tell('go', String(x)); },
     state() {
-      const s = engine.state(), L = s.works.filter(w => s.busy.includes(w.id)), { tint, tintc, accent, depth, hues, custom } = s.settings;
-      return { dark: nativeTheme.shouldUseDarkColors, look: { tint, tintc, accent, depth, hues, custom: custom.map(({ id, name, hue }) => ({ id, name, hue })) }, now: L.slice(0, 4).map(w => ({ id: w.id, t: w.t, ai: w.segs.at(-1)?.ai || 'who', ask: s.asks.some(a => a.work === w.id) })), more: Math.max(0, L.length - 4),
+      const s = engine.state(), L = s.works.filter(w => s.busy.includes(w.id)), { tint, tintc, accent, depth, hues, marks, custom } = s.settings;
+      return { dark: nativeTheme.shouldUseDarkColors, look: { tint, tintc, accent, depth, hues, marks, custom: custom.map(({ id, name, hue }) => ({ id, name, hue })) }, now: L.slice(0, 4).map(w => ({ id: w.id, t: w.t, ai: w.segs.at(-1)?.ai || 'who', ask: s.asks.some(a => a.work === w.id) })), more: Math.max(0, L.length - 4),
         next: s.autos.filter(a => a.on && a.next > Date.now()).sort((a, b) => a.next - b.next).map(a => ({ name: a.name, next: a.next }))[0], update: updater?.now.state === 'ready' ? updater.now.version : '' };
     },
   };
@@ -84,6 +84,7 @@ app.whenReady().then(() => {
   };
 
   // Only our own page may call these.
+  const vendor = ai => { if (!Object.hasOwn(ais.PROGRAM, ai)) throw new Error('Unknown AI'); return ai; };
   const on = (name, fn) => ipcMain.handle(name, (e, ...a) => { if (e.senderFrame !== win.webContents.mainFrame) throw new Error('Refused'); return fn(...a); });
   on('win', v => v === 'close' ? win.close() : v === 'min' ? win.minimize() : win.isMaximized() ? win.unmaximize() : win.maximize());
   on('clip', (v, x) => { const c = win.webContents; if (['cut', 'copy', 'paste'].includes(v)) c[v](); else if (v === 'replace') c.replaceMisspelling(String(x)); else if (v === 'learn') c.session.addWordToSpellCheckerDictionary(String(x)); else if (v === 'link') clipboard.writeText(String(x)); });
@@ -91,12 +92,16 @@ app.whenReady().then(() => {
   on('state', () => ({ ...engine.state(), update: updater.now }));
   on('checkUpdate', () => updater.check());
   on('installUpdate', () => { if (updater.install()) app.quit(); });
-  for (const f of ['open', 'send', 'stop', 'answer', 'edit', 'remove', 'restore', 'purge', 'preview', 'refresh', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff', 'memory', 'dropNote', 'addNote']) on(f, (...a) => engine[f](...a));
+  for (const f of ['open', 'send', 'takeBack', 'tell', 'endThread', 'stop', 'answer', 'edit', 'remove', 'restore', 'purge', 'preview', 'refresh', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff', 'memory', 'dropNote', 'addNote', 'front', 'connectApp', 'dropApp', 'cancelApp']) on(f, (...a) => engine[f](...a));
   on('find', q => engine.find(String(q)));
   on('settings', s => { engine.settings(s); look(settings()); engine.startSync(); });
-  on('login', async () => { await ais.codexLogin(web); await engine.refresh('chatgpt'); });
+  // Signing in to an AI, or installing its program. One at a time for each, and it can be stopped.
+  const doing = new Map(), once = (key, fn) => { if (doing.has(key)) return doing.get(key).done; const stop = new AbortController(), done = fn(stop.signal).finally(() => doing.delete(key)); doing.set(key, { stop, done }); return done; };
+  on('login', ai => once(vendor(ai), async signal => { if (ai === 'chatgpt') await Promise.race([ais.codexLogin(web), new Promise((_, no) => signal.addEventListener('abort', () => no(new Error('Stopped.'))))]); else await programs.login(ai, signal); await engine.refresh(ai); return engine.state().info[ai].state; }));
+  on('install', ai => once(vendor(ai), async signal => { await programs.install(ai, signal); await engine.refresh(ai); return engine.state().info[ai].state; }));
+  on('stopLogin', ai => { doing.get(ai)?.stop.abort(); });
   // These change the vendor program itself, so its list is read again afterwards.
-  const vendor = ai => { if (!ais.PROGRAM[ai]) throw new Error('Unknown AI'); return ai; }, then = fn => async (ai, ...a) => { await fn(vendor(ai), ...a); await engine.refresh(ai); };
+  const then = fn => async (ai, ...a) => { await fn(vendor(ai), ...a); await engine.refresh(ai); };
   on('catalog', (ai, q) => plugins.catalog(vendor(ai), String(q || ''))); on('plugin', then(plugins.plugin)); on('pluginOptions', n => plugins.options(n)); on('pluginConfigure', (n, v) => plugins.configure(n, v));
   on('vendorServer', then((ai, verb, x) => verb === 'add' ? plugins.addServer(ai, x) : plugins.server(ai, verb, x)));
   on('skillFrom', async link => { const to = path.join(dir, 'skills'); if (link) return skills.fromGitHub(link, to); const f = (await dialog.showOpenDialog(win, { title: 'Choose the folder that holds SKILL.md', properties: ['openDirectory'] })).filePaths[0]; return f && skills.fromFolder(f, to); });
@@ -111,6 +116,10 @@ app.whenReady().then(() => {
   on('showFile', (id, file) => { const f = engine.file(id, file); if (f) shell.showItemInFolder(f); });
   const views = viewer.create({ folder: engine.folder, files: engine.files, page: engine.page, tell, dialog });
   on('viewOpen', (id, f) => views.open(id, f)); on('viewRest', () => views.rest()); on('viewShow', (id, f) => shell.showItemInFolder(views.where(id, f)));
+  on('fileAct', async (id, file, how, yes) => {
+    const f = views.about(id, file); if (how === 'is') return f; if (how === 'show') return shell.showItemInFolder(f.path); if (how === 'path' || how === 'rel') return clipboard.writeText(how === 'rel' && f.rel || f.path);
+    if (how !== 'open' || (f.runs && yes !== true)) throw new Error('Refused'); const bad = await shell.openPath(f.path); if (bad) throw new Error(bad);
+  });
   on('viewSave', async (id, what, as) => { const f = await views.save(win, id, what, as); if (f) saved = f; return f && path.basename(f); });
   on('dataFolder', () => shell.showItemInFolder(path.join(dir, 'plait.db')));
   const size = () => +(['', '-wal'].reduce((n, x) => { try { return n + fs.statSync(path.join(dir, 'plait.db' + x)).size; } catch { return n; } }, 0) / 1e6).toFixed(1);

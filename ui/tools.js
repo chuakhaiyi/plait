@@ -9,7 +9,7 @@ const item = (name, about, right) => `<li><span><b>${esc(name)}</b>${about ? `<s
 const cmdList = c => {
   const m = new Map; for (const x of c.slice(0, 200)) { const i = x.name.indexOf(':'), g = i > 0 ? x.name.slice(0, i) : ''; m.set(g, [...(m.get(g) || []), x]); }
   const line = x => `<p class="cmd"><b>/${esc(x.name)}</b> <span class="soft">${esc(clip(x.about || '', 170))}</span></p>`;
-  return [...m].sort((a, b) => !!a[0] - !!b[0]).map(([g, v]) => m.size > 1 ? group(g ? esc(g) : 'Without a plugin', v.map(line).join('')) : v.map(line).join('')).join('') + (c.length > 200 ? '<p class="soft">Filter to see the rest.</p>' : '');
+  return [...m].sort((a, b) => !!a[0] - !!b[0]).map(([g, v]) => m.size > 1 ? group(g ? esc(g) : 'Without a plugin', v.map(line).join('')) : v.map(line).join('')).join('') + (c.length > 200 ? '<p class="soft">Search to see the rest.</p>' : '');
 };
 
 function allSkills() { const own = S.settings.skills; return [...S.builtIn.map(b => { const k = own.find(s => s.name === b.name); return k ? { ...k, tag: 'Changed by you' } : { ...b, tag: 'Plait' }; }), ...own.filter(s => !S.builtIn.some(b => b.name === s.name)).map(s => ({ ...s, tag: 'Yours' }))]; }
@@ -22,35 +22,56 @@ function serverRow(s) {
   return item(s.name, !s.on ? 'Off' : x.state === 'error' ? `<span class="warn">${esc(x.error)}</span>` : x.state === 'checking' ? 'Starting. The first time can take a minute.' : `${n} ${n === 1 ? 'tool' : 'tools'}${n ? `: ${esc(clip(x.tools.join(', ').replace(/_/g, ' '), 90))}` : ''}`,
     `${x.state === 'error' && s.on ? `<button class="b" data-a="mcpTry" data-v="${s.id}">Try again</button>` : ''}<button class="b" data-a="mcpEdit" data-v="${s.id}" aria-label="Edit ${esc(s.name)}">Edit</button>${sw('mcpFlip', s.id, s.on, s.name)}`);
 }
+// Every word typed has to be somewhere in what is searched.
+const wanted = () => { const L = filter.toLowerCase().split(/\s+/).filter(Boolean); return (...t) => { const x = t.filter(Boolean).join(' ').toLowerCase(); return L.every(w => x.includes(w)); }; };
+const toolTabs = () => ['all', ...BUILT, ...S.settings.custom.filter(p => !p.gone).map(p => p.id)]; // a removed AI is kept only for its name in old chats
 function toolsPage(m) {
-  const tabs = ['all', ...BUILT, ...S.settings.custom.map(p => p.id)]; if (!tabs.includes(tab)) tab = 'all';
-  const top = (extra = '') => `<div class="page parts ${tab === 'all' ? '' : tab}"><div class="ph"><h1>Plugins and tools</h1><div class="r">${extra}</div></div>
-  <div class="seg3" role="group" aria-label="For which AI">${tabs.map(a => `<button class="b" data-a="tab" data-v="${a}" aria-pressed="${a === tab}">${a === 'all' ? 'All AIs' : nm(a)}</button>`).join('')}</div>`;
-  if (tab === 'all') {
-    m.innerHTML = `${top()}<p class="soft lead">What you add here works with every AI in Plait, also those you connected yourself.</p>
-    ${sec('Skills')}${skillList()}
-    ${sec('MCP servers')}${S.settings.mcp.length ? `<ul class="skl">${S.settings.mcp.map(serverRow).join('')}</ul>` : '<p class="soft">Servers give your AIs new tools, such as your calendar, a database or a browser they can click in.</p>'}
-    <div class="acts"><button class="b up" data-a="mcpEdit" data-v="">${ic('plus')}Add a server</button></div>
-    ${sec('Built in')}<ul class="skl">${item('Open web pages', 'Every AI can open links and see the page. Nobody is signed in there.', `<button class="b" data-a="toSet" data-v="ask">Change</button>`)}${item('See your screen', S.settings.screen ? 'Asks you each time.' : 'Off', `<button class="b" data-a="toSet" data-v="ask">Change</button>`)}${item('Ask each other and work as a team', 'See Working together in Settings.', `<button class="b" data-a="toSet" data-v="together">Change</button>`)}</ul></div>`; return;
-  }
-  if (!BUILT.includes(tab)) { // an AI you added has no program of its own, so it uses what Plait gives every AI
-    const on = S.settings.mcp.filter(s => s.on);
-    m.innerHTML = `${top()}<p class="soft lead">${esc(AI[tab])} has no plugins of its own. It works through Plait, with everything under All AIs.</p>${connectText(tab) ? `<p class="empty">${connectText(tab)}</p>` : ''}
-    ${sec('MCP servers', on.length || '')}${on.length ? `<ul class="skl">${on.map(s => item(s.name, '', `<em>${S.servers[s.id]?.tools?.length || 0} tools</em>`)).join('')}</ul>` : '<p class="soft">None yet.</p>'}
-    ${sec('Skills', allSkills().length)}${skillGroups(false)}
-    <div class="acts"><button class="b up" data-a="tab" data-v="all">Change under All AIs</button></div></div>`; return;
-  }
-  const x = info(tab), q = filter.toLowerCase(), cmds = x.commands.filter(c => (c.name + ' ' + c.about).toLowerCase().includes(q)), dis = working ? 'disabled' : '';
-  m.innerHTML = `${top(`<button class="b up" data-a="refresh" data-v="${tab}" ${dis}>Check again</button>`)}<p class="soft lead">Only ${AI[tab]} uses these. Changes also apply in ${({ claude: 'Claude Code', chatgpt: 'Codex', gemini: 'Antigravity' })[tab]}.</p>
-  ${working ? `<p class="note" role="status">${esc(working)}</p>` : ''}${x.state === 'signin' || x.state === 'missing' || x.state === 'error' ? `<p class="empty">${connectText(tab)}</p>` : ''}${x.state === 'checking' && !x.commands.length ? '<p class="empty">Checking. This takes a few seconds.</p>' : `
-  ${sec('Plugins', x.plugins.length || '')}${x.plugins.length ? `<ul class="skl">${x.plugins.map(p => item(p.name, '', `${p.options ? `<button class="b" data-a="plugSet" data-v="${esc(p.id)}" ${dis}>Options</button>` : ''}<button class="b" data-a="plugDrop" data-v="${esc(p.id || p.name)}" aria-label="Remove ${esc(p.name)}" ${dis}>Remove</button>${tab === 'chatgpt' ? `<em>${p.on ? 'On' : 'Off'}</em>` : sw('plugFlip', p.id || p.name, p.on, p.name)}`)).join('')}</ul>` : '<p class="soft">None yet.</p>'}
-  <div class="acts"><button class="b up" data-a="plugAdd" ${dis}>${ic('plus')}Add a plugin</button></div>
-  ${sec('MCP servers', x.mcp.length || '')}${x.mcp.length ? `<ul class="skl">${x.mcp.map(s => item(s.name, s.on ? '' : esc(s.status || 'off'), `${s.own ? `<button class="b" data-a="srvDrop" data-v="${esc(s.name)}" aria-label="Remove ${esc(s.name)}" ${dis}>Remove</button>` : `<em>${/^plugin:/.test(s.name) || /^from /.test(s.status || '') ? 'From a plugin' : 'From your account'}</em>`}${s.flips ? sw('srvFlip', s.name, s.on, s.name) : ''}`)).join('')}</ul>` : '<p class="soft">None yet.</p>'}
-  <div class="acts"><button class="b up" data-a="srvAdd" ${dis}>${ic('plus')}Add a server</button></div>
-  <p class="soft note">${S.settings.load[tab] === 'full' ? '' : `Plain messages leave these out to save tokens. Typing one of ${AI[tab]}’s / skills loads them, or choose Full in Settings.`}</p>
-  ${sec('Skills and commands', cmds.length)}<input class="fld" id="tf" placeholder="Filter" value="${esc(filter)}" aria-label="Filter skills and commands"><div id="cm">${cmdList(cmds)}</div>`}</div>`;
+  if (!toolTabs().includes(tab)) tab = 'all'; const own = BUILT.includes(tab);
+  m.innerHTML = `<div class="page parts ${tab === 'all' ? '' : tab}"><div class="ph"><h1>Plugins and tools</h1><div class="r">${own ? `<button class="b up" data-a="refresh" data-v="${tab}" ${working ? 'disabled' : ''}>Check again</button>` : ''}</div></div>
+  <label class="ask1 tfind">${ic('find')}<input class="bare" id="tf" placeholder="${tab === 'all' ? 'Search apps, skills, plugins and servers' : `Search what ${esc(AI[tab])} can use`}" value="${esc(filter)}" aria-label="Search plugins and tools" spellcheck="false"><button class="b ico" data-a="tclear" aria-label="Clear the search" title="Clear" ${filter ? '' : 'hidden'}>${ic('shut')}</button></label>
+  <div class="seg3" role="group" aria-label="For which AI">${toolTabs().map(a => `<button class="b" data-a="tab" data-v="${a}" aria-pressed="${a === tab}">${a === 'all' ? 'All AIs' : nm(a)}</button>`).join('')}</div><div id="tc">${toolsFound()}</div></div>`;
 }
-const redraw = () => { if (R.v === 'tools') draw(); else if (R.v === 'settings') part('skills'); };
+// Typing changes only what is below the search field, so the caret stays where it is.
+function toolsFind(v) { filter = v; $('tc').innerHTML = toolsFound(); const b = document.querySelector('.tfind button'); if (b) b.hidden = !v; }
+function toolsFound() {
+  const q = filter.trim(), hit = wanted(), html = tab === 'all' ? forAll(q, hit) : BUILT.includes(tab) ? forOwn(q, hit) : forAdded(q, hit);
+  return html || `<p class="empty">Nothing here matches “${esc(q)}”.${tab === 'all' ? '' : ' <button class="b up" data-a="tab" data-v="all">Search all AIs</button>'}</p>`;
+}
+const skillsLike = hit => allSkills().filter(k => hit('/' + k.name, k.about)), serversLike = hit => S.settings.mcp.filter(s => !s.app && hit(s.name, s.url, ...(S.servers[s.id]?.tools || []).map(t => t.replace(/_/g, ' '))));
+function forAll(q, hit) {
+  const K = skillsLike(hit), M = serversLike(hit), B = [['Open web pages', 'Every AI can open links and see the page. Nobody is signed in there.', 'ask'], ['See your screen', S.settings.screen ? 'Asks you each time.' : 'Off', 'ask'], ['Ask each other and work as a team', 'See Working together in Settings.', 'together']].filter(b => hit(b[0], b[1]));
+  const builtIn = B.length ? `${sec('Built in')}<ul class="skl">${B.map(b => item(b[0], b[1], `<button class="b" data-a="toSet" data-v="${b[2]}">Change</button>`)).join('')}</ul>` : '';
+  const A = appsPart(q, hit);
+  if (!q) return `<p class="soft lead">What you add here works with every AI in Plait, also those you connected yourself.</p>
+    ${A}
+    ${sec('Skills')}${skillList()}
+    ${sec('MCP servers')}${M.length ? `<ul class="skl">${M.map(serverRow).join('')}</ul>` : '<p class="soft">Servers give your AIs new tools, such as your calendar, a database or a browser they can click in.</p>'}
+    <div class="acts"><button class="b up" data-a="mcpEdit" data-v="">${ic('plus')}Add a server</button></div>${builtIn}`;
+  // What only one AI has is found as well, so nobody has to know where something was added.
+  const theirs = BUILT.map(a => { const x = info(a), P = x.plugins.filter(p => hit(p.name, 'plugin')), V = x.mcp.filter(s => hit(s.name, 'server')), C = x.commands.filter(c => hit('/' + c.name, c.about)), n = P.length + V.length + C.length; if (!n) return '';
+    return `<div class="${a}">${sec(`Only in ${AI[a]}`, n)}<ul class="skl">${P.map(p => item(p.name, 'Plugin', '')).join('')}${V.map(s => item(s.name, 'MCP server', '')).join('')}${C.slice(0, 6).map(c => item('/' + c.name, esc(clip(c.about || '', 150)), '')).join('')}</ul><div class="acts"><button class="b up" data-a="tabKeep" data-v="${a}">${C.length > 6 ? `Show all ${n} in` : 'Open'} ${esc(AI[a])}</button></div></div>`; }).join('');
+  return A + (K.length ? sec('Skills', K.length) + skillItems(K) : '') + (M.length ? `${sec('MCP servers', M.length)}<ul class="skl">${M.map(serverRow).join('')}</ul>` : '') + builtIn + theirs;
+}
+// An AI you added has no program of its own, so it uses what Plait gives every AI.
+function forAdded(q, hit) {
+  const on = serversLike(hit).filter(s => s.on), K = skillsLike(hit); if (q && !on.length && !K.length) return '';
+  return `${q ? '' : `<p class="soft lead">${esc(AI[tab])} has no plugins of its own. It works through Plait, with everything under All AIs.</p>${connectText(tab) ? `<p class="empty">${connectText(tab)}</p>` : ''}`}
+    ${on.length ? `${sec('MCP servers', on.length)}<ul class="skl">${on.map(s => item(s.name, '', `<em>${S.servers[s.id]?.tools?.length || 0} tools</em>`)).join('')}</ul>` : q ? '' : `${sec('MCP servers')}<p class="soft">None yet.</p>`}
+    ${K.length ? sec('Skills', K.length) + (q ? skillItems(K, false) : skillGroups(false)) : ''}
+    <div class="acts"><button class="b up" data-a="tab" data-v="all">Change under All AIs</button></div>`;
+}
+function forOwn(q, hit) {
+  const x = info(tab), cmds = x.commands.filter(c => hit('/' + c.name, c.about)), P = x.plugins.filter(p => hit(p.name)), V = x.mcp.filter(s => hit(s.name)), dis = working ? 'disabled' : ''; if (q && !cmds.length && !P.length && !V.length) return '';
+  return `${q ? '' : `<p class="soft lead">Only ${AI[tab]} uses these. Changes also apply in ${({ claude: 'Claude Code', chatgpt: 'Codex', gemini: 'Antigravity' })[tab]}.</p>`}
+  ${working ? `<p class="note" role="status">${esc(working)}</p>` : ''}${x.state === 'signin' || x.state === 'missing' || x.state === 'error' ? `<div class="empty"><p>${connectText(tab)}</p>${joinBtn(tab)}</div>` : ''}${x.state === 'checking' && !x.commands.length ? '<p class="empty">Checking. This takes a few seconds.</p>' : `
+  ${P.length || !q ? sec('Plugins', P.length || '') : ''}${P.length ? `<ul class="skl">${P.map(p => item(p.name, '', `${p.options ? `<button class="b" data-a="plugSet" data-v="${esc(p.id)}" ${dis}>Options</button>` : ''}<button class="b" data-a="plugDrop" data-v="${esc(p.id || p.name)}" aria-label="Remove ${esc(p.name)}" ${dis}>Remove</button>${tab === 'chatgpt' ? `<em>${p.on ? 'On' : 'Off'}</em>` : sw('plugFlip', p.id || p.name, p.on, p.name)}`)).join('')}</ul>` : q ? '' : '<p class="soft">None yet.</p>'}
+  ${q ? '' : `<div class="acts"><button class="b up" data-a="plugAdd" ${dis}>${ic('plus')}Add a plugin</button></div>`}
+  ${V.length || !q ? sec('MCP servers', V.length || '') : ''}${V.length ? `<ul class="skl">${V.map(s => item(s.name, s.on ? '' : esc(s.status || 'off'), `${s.own ? `<button class="b" data-a="srvDrop" data-v="${esc(s.name)}" aria-label="Remove ${esc(s.name)}" ${dis}>Remove</button>` : `<em>${/^plugin:/.test(s.name) || /^from /.test(s.status || '') ? 'From a plugin' : 'From your account'}</em>`}${s.flips ? sw('srvFlip', s.name, s.on, s.name) : ''}`)).join('')}</ul>` : q ? '' : '<p class="soft">None yet.</p>'}
+  ${q ? '' : `<div class="acts"><button class="b up" data-a="srvAdd" ${dis}>${ic('plus')}Add a server</button></div>
+  <p class="soft note">${S.settings.load[tab] === 'full' ? '' : `Plain messages leave these out to save tokens. Typing one of ${AI[tab]}’s / skills loads them, or choose Full in Settings.`}</p>`}
+  ${cmds.length || !q ? sec('Skills and commands', cmds.length) + cmdList(cmds) : ''}`}`;
+}
+const redraw = () => { if (R.v === 'tools') document.activeElement?.id === 'tf' ? toolsFind(filter) : draw(); else if (R.v === 'settings') part('skills'); };
 async function busy(text, fn, done) { if (working) return; working = text; redraw(); try { await fn(); if (done) toast(done); return true; } catch (e) { bad(e); } finally { working = ''; redraw(); } }
 
 /* ---------- dialogs ---------- */
@@ -103,7 +124,7 @@ async function plugOptions(name) {
     async d => { const v = Object.fromEntries([...d.querySelectorAll('[data-k]')].filter(i => i.value !== i.defaultValue).map(i => [i.dataset.k, i.value])); if (Object.keys(v).length) await plait.pluginConfigure(name, v); toast('Saved.'); });
 }
 const toolAct = {
-  tab(v) { tab = v; filter = ''; draw(); }, toSet(v) { setTimeout(() => document.querySelector(`.rail [data-v="${v}"]`)?.click(), 60); document.querySelector('[data-a="settings"]').click(); },
+  tab(v, b) { tab = v; if (!b?.closest('.empty')) filter = ''; draw(); }, tabKeep(v) { tab = v; draw(1); }, tclear() { filter = ''; draw(); $('tf').focus(); }, toSet(v) { setTimeout(() => document.querySelector(`.rail [data-v="${v}"]`)?.click(), 60); document.querySelector('[data-a="settings"]').click(); },
   skill: v => skillForm(v), mcpEdit: v => serverForm({ id: v }), srvAdd: () => serverForm({ ai: tab }), plugAdd: plugForm, plugSet: plugOptions,
   mcpFlip(v) { const s = S.settings.mcp.find(x => x.id === v); s.on = !s.on; saveSettings(); draw(); if (s.on) plait.checkServer(v); }, mcpTry(v) { plait.checkServer(v); },
   async skillFolder() { try { const s = await plait.skillFrom(); if (s) skillForm('', s); } catch (e) { bad(e); } },

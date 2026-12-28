@@ -1,0 +1,18 @@
+/* The overview beside a chat. Loaded after threads.css, whose marks and strands it shares. */
+#who{overflow-x:hidden}#who>div{padding:14px 14px 32px}#who header{display:flex;align-items:center;justify-content:space-between;padding:0 0 4px 10px}#who header h2{margin:0;font-size:16px}
+#who section+section:not([hidden]){border-top:1px solid color-mix(in oklch,var(--soft) 17%,transparent)}#who section{padding:4px 0}
+#who summary{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 10px;border-radius:12px;font-weight:620;font-size:14.5px;color:var(--ink)}#who summary span{font-weight:400;font-size:13.5px;color:var(--soft)}#who summary .chev{margin-left:auto;width:14px;height:14px;color:var(--soft);opacity:0;transition:opacity .15s,transform .3s var(--out)}#who summary:hover .chev,#who summary:focus-visible .chev,#who details:not([open])>summary .chev{opacity:1}
+#who details{padding-bottom:6px}#who details:not([open]){padding-bottom:0}
+.sdr{display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;min-height:38px;padding:6px 10px;border-radius:12px;text-align:left;transition:background .14s}.sdr:hover,.sdt:hover{background:var(--hover)}.sdr:active,.sdt:active{transform:scale(.99)}
+.sdr>.i{width:18px;height:18px;color:var(--soft)}.sdr b{display:block;font-weight:500;font-size:14.5px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sdr small{display:block;font-size:13px;line-height:1.35;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sdm{margin-left:32px;color:var(--soft);font-size:14px}.sda{margin:8px 10px 6px;font-size:14px}.sdn{font-size:13.5px;margin:6px 0 10px}
+.sdt{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:0 11px;width:100%;min-height:50px;padding:7px 10px 7px 6px;border-radius:14px;text-align:left;transition:background .14s}
+.sdt .thn{width:26px;height:26px;margin:0}.sdt .thn .i{width:15px;height:15px}.sdt .tht b{font-size:14.5px}.sdt .tht small{font-size:13px}.sdt em{font-style:normal;font-size:12.5px;color:var(--soft);font-variant-numeric:tabular-nums;align-self:start;margin-top:3px}
+.sdt .ths{grid-column:2/-1;justify-self:start;width:130px;margin-top:5px}
+#who .plan{margin:0;padding:0 10px 4px 6px;font-size:14px}#who .plan li{padding:4px 0}
+.sdw{padding:0 10px}#who .sdw li{padding:6px 0 8px;font-size:14px}.sdw p{color:var(--ink);overflow-wrap:anywhere}.sdw .sdm{margin-left:-10px}
+#who .lbl{margin:8px 10px 4px}#who #stm{width:calc(100% - 20px);margin:0 10px;min-height:150px;padding:11px 13px;border-radius:12px;background:var(--lift);font-size:14px;resize:vertical}#who .lbl~.b,#who .lbl~.sdn{margin-left:10px}
+.sdl2{display:flex}.sdl2 .logo{width:22px;height:22px;padding:4px;border-radius:6px;margin-left:-5px;box-shadow:0 0 0 2px var(--well)}.sdl2 img.logo{padding:0}
+.sdb{font-variant-numeric:tabular-nums}.sdl{position:relative;width:9px;height:9px;margin:0 3px;border-radius:50%;background:var(--ai)}.sdl::after{content:"";position:absolute;inset:0;border-radius:50%;box-shadow:0 0 0 2px var(--ai);animation:thring 2.2s var(--out) infinite}
+@media(prefers-reduced-motion:reduce){.sdl::after,.sdt *,.sdt ::after{animation:none!important}}.still .sdl::after,.still .sdt *,.still .sdt .thn::after{animation:none!important}
+.queue div .b.ico{flex:none}

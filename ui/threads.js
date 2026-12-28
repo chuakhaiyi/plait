@@ -1,0 +1,84 @@
+/* global stepRow, $, I, ic, AI, esc, md, S, R, work, doing, plait, view, oops, clip, usageLine, sync, act, elapsed */
+// Threads: helpers that work beside the chat. In the chat they part from its cord and are tied back in when they are done.
+// The card is made once and then only its rows change, so that nothing jumps or starts again while they work.
+Object.assign(I, { spark: 'M12 4c.600 4.500 3 7.200 7.500 8-4.500.800-6.900 3.500-7.500 8-.600-4.500-3-7.200-7.500-8C9 11.200 11.400 8.500 12 4', hold: 'M7.500 7.500h9v9h-9z' });
+const threads = (() => {
+  const all = () => work()?.segs.flatMap(s => s.m).filter(m => m.th) || [], find = ref => all().find(m => m.ref === ref), first = t => (String(t || '').split('\n').map(l => l.replace(/^[#>*\-\s]+|[*_`]+/g, '').trim()).find(Boolean) || '');
+  const time = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 3600 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`; }, took = m => m.wait ? '' : time((m.live ? Date.now() : m.end || m.at) - m.at);
+  const state = m => m.wait ? 'wait' : m.live ? 'live' : m.stopped ? 'off' : m.error ? 'bad' : 'done', steps = n => n ? `${n} step${n === 1 ? '' : 's'}` : '';
+  const last = m => m.log?.at(-1), now = m => {
+    const s = state(m); if (s === 'wait') return 'Waits for its turn'; if (s === 'off') return 'Stopped by you'; if (s === 'bad') return m.error; const said = m.say?.findLast(x => x.t);
+    if (s === 'live') { if (m.say?.at(-1)?.live) return 'Answering you'; const p = m.plan?.find(x => x.state === 'now'); if (p) return p.t; if (m.t && !last(m)?.name) return 'Writing its report'; if (!m.step) return last(m)?.say ? first(last(m).say) : 'Getting started'; const d = doing(m.step); return `${d.now} ${d.what}`.trim(); }
+    return first(said?.r === 'ai' ? said.t : m.t) || 'Done';
+  };
+  // How far the strand has come. A plan says it. Without one it grows with every step and never claims to be nearly there.
+  const far = m => { const s = state(m); if (s === 'done') return 1; if (m.plan?.length) return Math.max(.06, m.plan.filter(x => x.state === 'done').length / m.plan.length * .94); return s === 'wait' ? 0 : .06 + .78 * (1 - Math.exp(-(m.n || 0) / 16)); };
+  const y = x => 7 - 3.4 * Math.sin(x / 11), W = 132, wave = to => { let d = 'M2 7'; for (let x = 4; x <= to; x += 3) d += `L${x} ${y(x - 2).toFixed(1)}`; return d; };
+  function strand(m) {
+    const to = 2 + (W - 4) * far(m), n = Math.min(m.n || 0, 22), knots = Array.from({ length: n }, (_, i) => { const x = 2 + (to - 6) * (i + 1) / (n + 1); return `<circle cx="${x.toFixed(1)}" cy="${y(x - 2).toFixed(1)}" r="2.2"/>`; }).join('');
+    return `<svg class="ths" viewBox="0 0 ${W} 14" aria-hidden="true"><path class="rest" d="${wave(W - 2)}"/>${to > 5 ? `<path class="on" d="${wave(to)}"/>` : ''}<g>${knots}</g></svg>`;
+  }
+  const OUT = 'M-30 0C-30 20 -22 30 3 30', BACK = 'M3 30C-22 30 -30 42 -30 62';
+  const row = m => `<svg class="thb" viewBox="0 0 34 62" aria-hidden="true"><path d="${OUT}"/><path class="back" d="${BACK}"/><path class="run" d="${OUT}"/></svg><span class="thn">${ic(m.ai)}</span><span class="tht"><b></b><small></small></span><span class="thr"><span></span><em></em></span>`;
+  const label = m => ({ wait: 'waits', live: 'works', off: 'stopped', bad: 'not finished', done: 'done' })[state(m)];
+  function fill(b, m) {
+    const cls = `th ${m.ai} is-${state(m)}${m.up ? ' in' : ''}${view.showing?.(m.ref) ? ' here' : ''}`; if (b.className !== cls) b.className = cls;
+    const [, icon, t, r] = b.children; if (b._ai !== m.ai) { b._ai = m.ai; icon.innerHTML = ic(m.ai); }
+    const put = (e, x) => { if (e.textContent !== x) e.textContent = x; }; put(t.children[0], m.part || 'Side question'); put(t.children[1], clip(now(m), 150)); put(r.children[1], [steps(m.n), took(m)].filter(Boolean).join(' · '));
+    const k = `${m.n}|${far(m).toFixed(3)}`; if (b._k !== k) { b._k = k; r.children[0].innerHTML = strand(m); }
+    b.setAttribute('aria-label', `Thread ${m.part}, ${AI[m.ai]}, ${label(m)}. ${now(m)}`);
+  }
+  function head(L) {
+    const n = s => L.filter(m => s.includes(state(m))).length, on = n(['live', 'wait']), bad = n(['bad', 'off']), done = n(['done']);
+    return on ? `${on} thread${on > 1 ? 's' : ''} at work${done ? `, ${done} done` : ''}` : bad ? `${L.length} thread${L.length > 1 ? 's' : ''}, ${bad} not finished` : L.length > 1 ? `${L.length} threads, all done` : '';
+  }
+  // Redrawn from what is known now, without touching anything that stayed the same.
+  function paint() {
+    if (R.v !== 'work') return; const known = new Map(all().map(m => [m.ref, m]));
+    for (const c of document.querySelectorAll('.thc')) { const L = [...c.querySelectorAll('.th')].map(b => { const m = known.get(b.dataset.v); if (m) fill(b, m); return m; }).filter(Boolean), h = c.firstElementChild, t = head(L); if (h.textContent !== t) h.textContent = t; h.hidden = !t; }
+  }
+  let due = 0; const soon = () => { due ||= setTimeout(() => { due = 0; paint(); }, 120); };
+  setInterval(() => { if (R.v === 'work' && !document.hidden && document.querySelector('.th.is-live')) paint(); }, 1000);
+
+  /* ---------- one thread, open beside the chat ---------- */
+  const step = x => x.say ? `<p class="ths-say">${esc(x.say)}</p>` : stepRow(x);
+  const plan = (L, open) => `<ul class="plan">${L.map(p => `<li class="p-${p.state}">${p.state === 'done' ? ic('ok') : '<i></i>'}<span>${esc(p.t)}</span></li>`).join('')}</ul>`;
+  const parts = m => {
+    const s = state(m), log = m.log || [], L = [`<details class="thq"><summary>The task it got${ic('chev', 'chev')}</summary><div>${esc(m.q || 'Its program did not say.')}</div></details>`];
+    if (m.tries?.length) L.push(`<p class="soft thx">${m.tries.filter(t => s !== 'bad' || t !== m.tries.at(-1)).map(t => `${AI[t.ai] || 'An AI'} tried first: ${esc(t.error)}`).join('<br>')}</p>`);
+    if (m.plan?.length) L.push(plan(m.plan));
+    if (log.length) { const n = log.filter(x => x.name).length; if (s === 'live' && !m.t) L.push('<div class="thl">', ...log.map(step), '</div>'); else L.push(`<details class="thl"><summary>${n ? `What it did, ${steps(m.n || n)}` : 'What it said on the way'}${ic('chev', 'chev')}</summary>${log.map(step).join('')}</details>`); }
+    if (m.t) L.push(`<div class="msg md ${m.live && !m.say?.length ? 'wait' : ''}">${md(m.t, { live: m.live })}</div>`);
+    if (m.wrote?.length) L.push(`<p class="soft thw">${ic('file')}Changed ${m.wrote.map(p => `<button class="b" data-view="file" data-v="${esc(p)}">${esc(p.split(/[\\/]/).pop())}</button>`).join('')}</p>`);
+    for (const x of m.say || []) L.push(x.r === 'you' ? `<div class="msg you">${esc(x.t)}</div>${!x.heard && m.live && m.later?.some(y => y.at === x.at) ? '<p class="soft thx mid">Answered when this part is done</p>' : ''}` : `<div class="msg md ${x.live ? 'wait' : ''}">${md(x.t, { live: x.live })}</div>${x.error ? `<p class="soft thx">${esc(x.error)}</p>` : ''}`);
+    if (m.error && s === 'bad') L.push(`<p class="thx bad">${ic('warn')}${esc(m.error)}</p>`); if (s === 'off') L.push('<p class="soft thx">You stopped this thread.</p>');
+    if (s === 'live' && !(m.say?.at(-1)?.live)) { L.push(`<p class="thnow ${m.ai}"><span class="wait"></span>${esc(now(m))}</p>`); } if (s === 'wait') L.push('<p class="soft thx">It starts when one of the others is done.</p>');
+    if (usageLine(m)) L.push(`<p class="tok">${usageLine(m)}</p>`); return L;
+  };
+  // <div> pieces above stay whole for sync(), so the log is joined first.
+  const whole = L => { const i = L.indexOf('<div class="thl">'); if (i < 0) return L; const j = L.indexOf('</div>', i); return [...L.slice(0, i), L.slice(i, j + 1).join(''), ...L.slice(j + 1)]; };
+  const typed = new Map();
+  function page(t, box) {
+    const m0 = find(t.th); if (!m0) { box.innerHTML = '<div class="vo"><p class="soft">This thread is no longer in this chat.</p></div>'; return { find: null, bar: () => ['', ''] }; }
+    box.classList.add('thv'); box.innerHTML = `<div class="thp ${m0.ai}"></div><form class="ask1 thf ${m0.ai}" data-thread="${esc(t.th)}"><textarea class="bare" rows="1" aria-label="Write to this thread"></textarea><button class="b go" aria-label="Send to this thread" title="Send" data-key="Enter">${ic('send')}</button></form>`;
+    const [body, form] = box.children, ta = form.firstChild, go = form.lastChild; ta.value = typed.get(t.th) || ''; const can = () => { typed.set(t.th, ta.value); go.disabled = !ta.value.trim(); }; can(); ta.oninput = can;
+    const send = async () => { const x = ta.value.trim(); if (!x) return; ta.value = ''; can(); try { await plait.tell(R.id, t.th, x); } catch (e) { ta.value = x; can(); oops(e); } };
+    form.addEventListener('submit', e => { e.preventDefault(); e.stopPropagation(); send(); }); ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && (S.settings.enter !== 'ctrl' || e.ctrlKey)) { e.preventDefault(); send(); } };
+    let was = '', soon;
+    const tick = () => {
+      const m = find(t.th); if (!m) return; const low = box.scrollHeight - box.scrollTop - box.clientHeight < 80; if (body._ai !== m.ai) { body._ai = m.ai; body.className = 'thp ' + m.ai; form.className = `ask1 thf ${m.ai}`; }
+      sync(body, whole(parts(m))); ta.placeholder = m.live || m.wait ? `Write to it while it works` : `Ask ${AI[m.ai]} more about this`; if (low) box.scrollTop = 1e7; const key = state(m); if (was && was !== key) view.refresh(); was = key;
+    }; tick();
+    return { text: () => { const m = find(t.th); return [m.t, ...(m.say || []).map(x => `${x.r === 'you' ? 'You' : AI[m.ai]}: ${x.t}`)].filter(Boolean).join('\n\n'); }, tick: () => { soon ||= setTimeout(() => { soon = 0; if (body.isConnected) tick(); }, 60); }, shut() { clearTimeout(soon); },
+      bar: () => { const m = find(t.th) || m0, s = state(m), sib = all().filter(x => x.group && x.group === m.group), i = sib.indexOf(m); return [`<span class="ai ${m.ai}">${ic(m.ai)}${esc(AI[m.ai])}</span><span>${({ wait: 'Waits for its turn', live: 'At work', off: 'Stopped', bad: 'Not finished', done: `Done in ${took(m)}` })[s]}${m.own ? `, started by ${esc(AI[m.by])} itself` : ''}</span>`,
+        `${sib.length > 1 ? `<button class="b ico" data-view="thprev" aria-label="Previous thread" title="Previous thread" ${i ? '' : 'disabled'}>${ic('back')}</button><button class="b ico turn" data-view="thnext" aria-label="Next thread" title="Next thread" ${i < sib.length - 1 ? '' : 'disabled'}>${ic('back')}</button>` : ''}${(s === 'live' || s === 'wait') && (!m.own || m.can) ? `<button class="b up" data-view="thstop">${ic('hold')}Stop</button>` : ''}`]; },
+      act: { thstop() { plait.endThread(R.id, t.th).catch(oops); }, thprev() { go2(-1); }, thnext() { go2(1); } } };
+    function go2(d) { const m = find(t.th), sib = all().filter(x => x.group === m.group), n = sib[sib.indexOf(m) + d]; if (n) view.thread(R.id, n.ref, t); }
+  }
+  return {
+    find, page, paint, soon, state, all, now, took, strand, label, plan, title: ref => find(ref)?.part || 'Thread', ai: ref => find(ref)?.ai,
+    out: () => all().filter(m => m.live || m.wait),
+    // The card in the chat. Its text depends only on which threads it holds, so sync() leaves it alone while they work.
+    card: (L, ids) => `<section class="thc" aria-label="Threads"><p class="soft"></p>${L.map((m, i) => `<button class="th ${m.ai}" id="${ids[i]}" data-a="thread" data-v="${esc(m.ref)}">${row(m)}</button>`).join('')}</section>`,
+  };
+})();

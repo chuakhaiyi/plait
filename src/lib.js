@@ -25,7 +25,7 @@ function line(m, _, all = [m], seen = 0) {
   if (m.r === 'page') return pages.line(m, all, seen, m.by === 'you' ? 'The user' : NAME[m.by]);
   if (m.r === 'you') return `User: ${m.t}`;
   if (m.r === 'ai') return `${NAME[m.ai]}: ${m.t}${m.cut ? '\n(This answer stopped before it was finished.)' : ''}`;
-  if (m.r === 'aside') return `${NAME[m.ai]} (asked on the side: ${m.q}): ${m.t}${m.error ? `\n(It did not finish: ${m.error})` : ''}`;
+  if (m.r === 'aside') return `${NAME[m.ai]} (asked on the side: ${m.q}): ${m.t}${(m.say || []).filter(x => x.t).map(x => `\n${x.r === 'you' ? 'User, to this thread' : NAME[m.ai]}: ${x.t}`).join('')}${m.stopped ? '\n(The user stopped it.)' : ''}${m.error ? `\n(It did not finish: ${m.error})` : ''}`;
   if (m.r === 'files') return m.undone ? '' : `(Files changed by ${NAME[m.ai]}: ${m.files.map(f => `${f.f}${f.how === 'new' ? ' (new)' : f.how === 'gone' ? ' (deleted)' : ''}${f.add !== undefined ? ` +${f.add} -${f.del}` : ''}`).join(', ')})`;
   if (m.r === 'check') return `(The check "${m.t}" ${m.ok ? 'passed' : `failed:\n${cut(m.out || '', 3000)}`})`;
   if (m.r === 'note') return `(${m.t})`;

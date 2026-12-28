@@ -272,7 +272,7 @@ const ops = {
     });
   },
   chat({ space, work, stamp, last }) { const S = open(space); return run(S, async () => { if (work) chat(S, work, stamp); if (last) { await save(S); return { ...stats(S), busy: false }; } }); },
-  touch({ space, paths }) { const S = open(space); return run(S, async () => { if (!S.root || !fs.existsSync(S.root)) return 0; let n = 0; for (const x of paths) { const p = tidy(path.relative(S.root, path.resolve(S.root, x))); if (!p || p.startsWith('..') || path.isAbsolute(p)) continue; const real = [...S.docs.keys()].find(k => k.toLowerCase() === 'f:' + p.toLowerCase())?.slice(2) || p; if (!fs.existsSync(path.join(S.root, p))) { for (const k of [...S.docs.keys()]) if (k === 'f:' + real || k.startsWith(`f:${p}/`)) { drop(S, k); n++; } continue; } if (!counts(S.root, p)) { drop(S, 'f:' + real); continue; } if (await take(S, real)) n++; } if (S.dirty) soon(S); return n; }); },
+  touch({ space, paths }) { const S = open(space); return run(S, async () => { if (!S.root) return -1; if (!fs.existsSync(S.root)) return 0; let n = 0; for (const x of paths) { const p = tidy(path.relative(S.root, path.resolve(S.root, x))); if (!p || p.startsWith('..') || path.isAbsolute(p)) continue; const real = [...S.docs.keys()].find(k => k.toLowerCase() === 'f:' + p.toLowerCase())?.slice(2) || p; if (!fs.existsSync(path.join(S.root, p))) { for (const k of [...S.docs.keys()]) if (k === 'f:' + real || k.startsWith(`f:${p}/`)) { drop(S, k); n++; } continue; } if (!counts(S.root, p)) { drop(S, 'f:' + real); continue; } if (await take(S, real)) n++; } if (S.dirty) soon(S); return n; }); },
   ask, brief,
   map: ({ space }) => map(open(space)), stats: ({ space }) => stats(open(space)),
   async note({ space, note }) {

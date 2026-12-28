@@ -77,14 +77,25 @@ function dial(box, value, changed) {
 
 /* ---------- right-click menu ---------- */
 // Windows' spelling suggestions and clipboard come from the main process, the menu itself is ours.
-function rightClick(d) {
-  const from = document.activeElement, spot = { getBoundingClientRect: () => ({ left: d.x, top: d.y, bottom: d.y, width: 0 }), contains: () => false, isConnected: false };
-  const url = document.elementFromPoint(d.x, d.y)?.closest('.t-url')?.textContent, to = url ? composer.address(url) : ''; if (to) d.link = to;
+let clicked = null; addEventListener('contextmenu', e => { clicked = { x: e.clientX, y: e.clientY }; }, true); // the page's own measure, so it is right at every text size
+// The word is replaced by us. Opening the menu moves the focus, and Windows then no longer knows which word was meant.
+function wordAt(box, word, x, y) {
+  if (!word || !box) return null; const ask = box.id === 'ask', text = ask ? box.v : box.value; if (typeof text !== 'string') return null;
+  let at = box.selectionStart; if (ask) { const c = document.caretPositionFromPoint(x, y); at = c && box.contains(c.offsetNode) ? box.pos(c.offsetNode, c.offset) : box.s; }
+  let from = -1, best = -1; while ((from = text.indexOf(word, from + 1)) >= 0) { const far = i => i > at ? i - at : Math.max(0, at - i - word.length); if (best < 0 || far(from) < far(best)) best = from; }
+  return best < 0 ? null : put => { if (ask) return text === box.v && box.put(put, 'paste', best, best + word.length); if (text !== box.value) return; box.setRangeText(put, best, best + word.length, 'end'); box.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText' })); };
+}
+async function rightClick(d) {
+  if (clicked) Object.assign(d, clicked); const file = d.editable ? null : await fileUnder(d.x, d.y);
+  const from = document.activeElement, spot = { getBoundingClientRect: () => ({ left: d.x, top: d.y, bottom: d.y, width: 1 }), contains: () => false, isConnected: false };
+  const url = document.elementFromPoint(d.x, d.y)?.closest('.t-url')?.textContent, ask = url ? composer.address(url) : ''; let to = ask; if (to) d.link = to; else if (/^https?:/i.test(d.link)) to = d.link;
   const sel = getSelection(), quote = !d.editable && d.selected && work()?.full && !work().chat && document.querySelector('.talk')?.contains(sel.anchorNode) ? sel.toString().trim() : '';
-  const L = [...d.suggestions.map((s, i) => op('s' + i, ic('ok'), esc(s))), ...(d.word ? [op('learn', ic('plus'), 'Add to dictionary')] : []),
-    ...(d.editable && d.selected ? [op('cut', ic('clip'), 'Cut')] : []), ...(d.selected ? [op('copy', ic('copy'), 'Copy')] : []), ...(quote ? [op('keep', ic('book'), 'Save this passage')] : []), ...(d.editable && d.canPaste ? [op('paste', ic('tray'), 'Paste')] : []), ...(to ? [op('open', ic('globe'), 'Open link')] : []), ...(d.link ? [op('link', ic('globe'), 'Copy link')] : [])];
+  const swap = wordAt(from, d.word, d.x, d.y);
+  const L = [...d.suggestions.map((s, i) => op('s' + i, ic('pen'), esc(s))), ...(d.word ? [op('learn', ic('plus'), 'Add to dictionary')] : []),
+    ...(d.editable && d.selected ? [op('cut', ic('clip'), 'Cut')] : []), ...(d.selected ? [op('copy', ic('copy'), 'Copy')] : []), ...(quote ? [op('keep', ic('book'), 'Save this passage')] : []), ...(d.editable && d.canPaste ? [op('paste', ic('tray'), 'Paste')] : []), ...(to ? [op('open', ic('globe'), 'Open link')] : []), ...(d.link && (to || !file) ? [op('link', ic('copy'), 'Copy link')] : [])];
+  if (file) L.push(`${L.length ? '<hr>' : ''}${fileOps(file)}`);
   if (!L.length) return;
-  pop(spot, L.join(''), v => { shut(); from?.focus?.({ preventScroll: true }); if (v === 'keep') return keepPassage(quote); if (v === 'open') return plait.openLink(to); if (v[0] === 's' && v !== 'selectAll') plait.clip('replace', d.suggestions[+v.slice(1)]); else if (v === 'learn') plait.clip('learn', d.word); else if (v === 'link') plait.clip('link', d.link); else plait.clip(v); });
+  pop(spot, L.join(''), v => { shut(); if (/^f-/.test(v)) return fileDo(v, file, spot); from?.focus?.({ preventScroll: true }); if (v === 'keep') return keepPassage(quote); if (v === 'open') return plait.openLink(to); if (/^s\d/.test(v)) { const s = d.suggestions[+v.slice(1)]; swap ? swap(s) : plait.clip('replace', s); } else if (v === 'learn') plait.clip('learn', d.word); else if (v === 'link') plait.clip('link', d.link); else plait.clip(v); });
 }
 
 // A picture that cannot be loaded becomes its description, not a broken icon.
