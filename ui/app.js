@@ -29,7 +29,7 @@ const saveSettings = () => { stale(); return plait.settings(S.settings); };
 const drafts = (() => { try { return JSON.parse(localStorage.drafts || '{}'); } catch { return {}; } })(), page = () => R.v === 'work' ? 'w:' + R.id : R.v === 'space' ? 's:' + R.id : 'home';
 const draft = () => drafts[page()] ||= { t: '', f: [] };
 function keepDraft() { const d = draft(), t = $('ask').value; if (d.t !== t) { d.t = t; d.at = Date.now(); } clearTimeout(keepDraft.t); keepDraft.t = setTimeout(storeDrafts, 400); }
-function storeDrafts() { const L = Object.entries(drafts).filter(([, d]) => d.t || d.f.length).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 40); try { localStorage.drafts = JSON.stringify(Object.fromEntries(L)); } catch { /* full: kept until Plait closes */ } }
+function storeDrafts() { const L = Object.entries(drafts).filter(([, d]) => d.t || d.f.length || d.redo).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 40); try { localStorage.drafts = JSON.stringify(Object.fromEntries(L)); } catch { /* full: kept until Plait closes */ } }
 addEventListener('beforeunload', () => { if ($('ask')) keepDraft(); storeDrafts(); });
 const clip = (s, n) => (s = String(s).replace(/\s+/g, ' ').trim()).length > n ? s.slice(0, n - 1) + '…' : s;
 const oops = e => toast(String(e.message || e).replace(/^Error invoking remote method '\w+': (Error: )?/, ''));
@@ -78,23 +78,33 @@ const allowAll = async mode => mode !== 'full' || S.settings.edits === 'full' ||
 // What happens to a message sent while an AI works: answered beside the work, read during it, or kept until it is done.
 const SENDS = { side: ['Ask on the side', 'Answered on the side'], now: ['Send now', 'Read at the next step'], later: ['Send when this answer is done', 'Sends when this answer is done'] };
 const sendsAs = p => /^\/btw(\s|$)/i.test(p.t) ? 'side' : p.ai === last(work()) && !/^[/@]/.test(p.t.trim()) && BUILT.includes(p.ai) ? 'now' : 'later';
+// Your last message, open for editing. Nothing in the chat changes until it is sent; what you had typed before waits in redo.
+const lastYou = w => w.segs.flatMap(s => s.m).findLast(m => m.r === 'you' && !m.btw);
+const redoing = () => { const d = R.v === 'work' && drafts[page()], w = d?.redo && work(); if (!w) return null; if (w.full && lastYou(w)?.at !== d.redo.at) { delete d.redo; return null; } return d.redo; };
+function putDraft(d) { drafts[page()] = { ...d, at: Date.now() }; storeDrafts(); const b = $('ask'); if (b) b.value = d.t; draw(); const t = $('ask'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }
 function paint() {
   const c = $('ask')?.closest('.comp'); if (!c) return; keepDraft(); const files = draft().f;
-  const p = plan(), busy = R.v === 'work' && S.busy.includes(R.id); c.className = 'comp ' + p.ai;
+  const p = plan(), re = redoing(), busy = !re && R.v === 'work' && S.busy.includes(R.id); c.className = 'comp ' + p.ai;
   $('aiB').innerHTML = nm(p.ai) + ic('chev', 'chev');
   if ($('spB')) $('spB').innerHTML = spIcon(p.sp) + `<span>${p.sp ? esc(p.sp.name) : 'Unfiled'}</span>` + ic('chev', 'chev');
   if ($('permB')) { const cur = PERMS.find(x => x[0] === S.settings.edits) || PERMS[0]; $('permB').className = `b perm p-${cur[0]}`; $('permB').setAttribute('aria-label', `Permissions: ${cur[2]}`); $('permB').innerHTML = ic(cur[1]) + `<span>${cur[2]}</span>` + ic('chev', 'chev'); $('permB').title = `${cur[2]}: ${cur[3]}`; }
-  const b = c.querySelector('.send'), full = p.t.trim() || files.length, stop = busy && !full; b.disabled = !busy && !full; b.dataset.busy = stop ? 1 : ''; b.setAttribute('aria-label', stop ? 'Stop' : !busy ? 'Send' : SENDS[sendsAs(p)][0]);
+  const b = c.querySelector('.send'), full = p.t.trim() || files.length, stop = busy && !full; b.disabled = !busy && !full; b.dataset.busy = stop ? 1 : ''; b.setAttribute('aria-label', stop ? 'Stop' : re ? 'Send the edited message' : !busy ? 'Send' : SENDS[sendsAs(p)][0]);
   if (b.dataset.icon !== String(stop)) { b.dataset.icon = stop; b.innerHTML = ic(stop ? 'stop' : 'send'); }
   if (R.v === 'work') price(p.ai);
   const n = Math.ceil(p.t.length / 4) + (R.v === 'work' && p.ai !== last(work()) ? cost.n : 0);
   $('est').textContent = busy ? (p.t.trim() ? SENDS[sendsAs(p)][1] : elapsed(work())) : p.t.trim() ? `about ${k(n)} token${n === 1 ? '' : 's'}` : '';
+  $('est').title = busy && S.quiet?.[R.id] ? `No sign from ${AI[last(work())]} for a while. Hard work can be quiet: you can wait or stop it.` : busy ? $('est').textContent : EST;
+  const note = re ? `${ic('pen')}<span><b>Editing your last message.</b> ${left(work()) ? 'Sending it replaces the answer. Files that answer changed stay, unless you undo them above first.' : 'Sending it replaces the answer.'}</span><button type="button" class="b" data-a="unrecall" title="Cancel" data-key="Esc">Cancel</button>` : '';
+  if ($('redo').dataset.on !== note) { $('redo').dataset.on = note; $('redo').innerHTML = note; }
   composer.cards($('clips'), files); $('ask').refresh();
   $('why').textContent = why(p);
 }
-const elapsed = w => { const t = w.segs.at(-1)?.m.findLast(m => m.r === 'you' && !m.btw)?.at, s = t ? Math.max(0, Math.round((Date.now() - t) / 1000)) : 0; const q = S.quiet?.[w.id]; return q ? `No sign from ${AI[last(w)]} for ${Math.floor((Date.now() - q) / 60000)} min. You can wait or stop it.` : `Working, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-setInterval(() => { if (S && R.v === 'work' && S.busy.includes(R.id) && $('est') && work()?.full && !$('ask')?.value.trim()) $('est').textContent = elapsed(work()); }, 1000);
-const comp = ph => `<form class="comp"><div id="clips"></div>${composer.html(ph)}<div class="tools"><button type="button" class="b ico" data-a="attach" aria-label="Attach files" title="Attach files">${ic('clip')}</button><button type="button" class="b" id="aiB" data-a="ai" aria-haspopup="true" aria-label="Choose AI"></button>${R.v === 'home' ? '<button type="button" class="b" id="spB" data-a="sp" aria-haspopup="true" aria-label="Choose space"></button>' : ''}<button type="button" class="b perm" id="permB" data-a="perm" aria-haspopup="true" aria-label="Permissions"></button><button type="button" class="b ico" data-a="cmds" aria-label="Commands and skills" title="Commands and skills">${ic('slash')}</button><span id="est" class="soft" title="Your message and the messages this AI has not seen. Its own instructions and plugins add more."></span><button class="b go send"></button></div></form><p class="why" id="why" aria-live="polite"></p>`;
+const EST = 'Your message and the messages this AI has not seen. Its own instructions and plugins add more.';
+// Changes the last answer made that can still be undone.
+const left = w => { const L = w.segs.flatMap(s => s.m); return L.slice(L.indexOf(lastYou(w))).some(m => m.r === 'files' && !m.undone); };
+const elapsed = w => { const t = w.segs.at(-1)?.m.findLast(m => m.r === 'you' && !m.btw)?.at, s = t ? Math.max(0, Math.round((Date.now() - t) / 1000)) : 0; const q = S.quiet?.[w.id]; return q ? `Quiet for ${Math.floor((Date.now() - q) / 60000)} min` : `Working, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+setInterval(() => { if (S && R.v === 'work' && S.busy.includes(R.id) && !redoing() && $('est') && work()?.full && !$('ask')?.value.trim()) $('est').textContent = elapsed(work()); }, 1000);
+const comp = ph => `<form class="comp"><div id="redo"></div><div id="clips"></div>${composer.html(ph)}<div class="tools"><button type="button" class="b ico" data-a="attach" aria-label="Attach files" title="Attach files">${ic('clip')}</button><button type="button" class="b" id="aiB" data-a="ai" aria-haspopup="true" aria-label="Choose AI"></button>${R.v === 'home' ? '<button type="button" class="b" id="spB" data-a="sp" aria-haspopup="true" aria-label="Choose space"></button>' : ''}<button type="button" class="b perm" id="permB" data-a="perm" aria-haspopup="true" aria-label="Permissions"></button><button type="button" class="b ico" data-a="cmds" aria-label="Commands and skills" title="Commands and skills">${ic('slash')}</button><span id="est" class="soft"></span><button class="b go send"></button></div></form><p class="why" id="why" aria-live="polite"></p>`;
 
 /* ---------- sidebar ---------- */
 function meter(a) {
@@ -158,7 +168,7 @@ function message(m, ai, id, recallable) {
   if (m.r === 'files') return filesCard(m) + view.files(m);
   if (m.r === 'note') return `<p class="did soft">${ic('back')} ${esc(m.t.split('.')[0])}.</p>`;
   if (m.r === 'check') return `<details class="did chk"><summary class="soft">${ic(m.ok ? 'ok' : 'shut')}${m.ok ? 'Check passed' : 'Check failed'}: ${esc(clip(m.t, 60))}${ic('chev', 'chev')}</summary><pre class="diff out">${esc(m.out || 'It printed nothing.')}</pre></details>`;
-  if (m.r === 'you') { const long = m.t.length > 1400 || m.t.split('\n').length > 16; return `<div class="msg you ${long ? 'long' : ''}" id="${id}">${esc(m.t)}${m.files?.length ? `<small>${ic('file')}${m.files.map(esc).join(', ')}</small>` : ''}</div>${long || recallable ? `<div class="you-acts">${long ? '<button class="b more" data-a="unfold">Show all</button>' : ''}${recallable ? `<button class="b recall" data-a="recall" title="Recall this message to edit and resend it">${ic('pen')}<span>Recall &amp; edit</span></button>` : ''}</div>` : ''}`; }
+  if (m.r === 'you') { const long = m.t.length > 1400 || m.t.split('\n').length > 16; const re = recallable && !!redoing(); if (re) recallable = false; return `<div class="msg you ${long ? 'long' : ''} ${re ? 'redo' : ''}" id="${id}">${esc(m.t)}${m.files?.length ? `<small>${ic('file')}${m.files.map(esc).join(', ')}</small>` : ''}</div>${long || recallable ? `<div class="you-acts">${long ? '<button class="b more" data-a="unfold">Show all</button>' : ''}${recallable ? `<button class="b recall" data-a="recall" title="Edit this message and send it again">${ic('pen')}<span>Recall &amp; edit</span></button>` : ''}</div>` : ''}`; }
   if (m.r === 'aside') return `<details class="aside ${m.ai}" ${m.live || m.by === 'you' ? 'open' : ''}><summary>${nm(m.ai)} <span class="soft">${m.part ? esc(m.part) : m.by === 'you' ? 'answered on the side' : `was asked by ${esc(AI[m.by])}`}</span>${ic('chev', 'chev')}</summary>${m.by === 'you' ? '' : `<p class="soft q">${esc(m.q)}</p>`}<div class="msg md ${m.live ? 'wait' : ''}" id="${id}">${md(m.t, { live: m.live })}</div>${m.error ? `<p class="soft">${esc(m.error)}</p>` : ''}${m.wrote?.length ? `<small class="soft">${ic('file')}Changed ${m.wrote.map(p => esc(p.split(/[\\/]/).pop())).join(', ')}</small>` : ''}<p class="tok">${usageLine(m)}</p></details>`;
   return `<div class="msg md ${ai} ${m.live ? 'wait' : ''}" id="${id}">${md(m.t, { live: m.live })}</div>${m.live ? '' : `<p class="tok">${usageLine(m)}${notes(m)}${m.cut ? '<span>Stopped early</span>' : ''}<button class="b ico" data-a="copyMsg" data-v="${id}" aria-label="Copy" title="Copy">${ic('copy')}</button></p>`}`;
 }
@@ -233,7 +243,7 @@ function draw(enter) {
   else if (R.v === 'settings') settingsPage(m);
   else {
     const w = work(), s = space(w.sp), asks = S.asks.filter(a => a.work === w.id), busy = S.busy.includes(w.id), live = w.segs.at(-1).m.some(x => x.live), total = spent(w);
-    const top = `<button class="b ico back" data-a="space" data-v="${s ? s.id : ''}" aria-label="Back to ${s ? esc(s.name) : 'Unfiled'}">${ic('back')}</button><h1>${esc(w.t)}</h1>${total ? `<span class="soft t" title="Tokens used by this work, in and out, without cached text">${k(total)} tokens</span>` : ''}<div class="r"><button class="b t" data-a="move" aria-haspopup="true">${spIcon(s)}${s ? esc(s.name) : 'Unfiled'}</button><button class="b t" data-a="label" aria-haspopup="true">${ic('tag')}${esc(w.label || 'Add label')}</button><button class="b up" data-a="who" aria-pressed="${st.classList.contains('who')}">${ic('who')}Who did what</button><button class="b ico" data-a="more" aria-label="More" title="More" aria-haspopup="true">${ic('more')}</button></div>`, out = w.limit && !busy && !usable(w.limit.ai), dock = !out, key = w.id + dock;
+    const top = `<button class="b ico back" data-a="space" data-v="${s ? s.id : ''}" aria-label="Back to ${s ? esc(s.name) : 'Unfiled'}">${ic('back')}</button><h1>${esc(w.t)}</h1>${total ? `<span class="soft t" title="Tokens used by this work, in and out, without cached text">${k(total)} tokens</span>` : ''}<div class="r"><button class="b t" data-a="move" aria-haspopup="true">${spIcon(s)}${s ? esc(s.name) : 'Unfiled'}</button><button class="b t" data-a="label" aria-haspopup="true">${ic('tag')}${esc(w.label || 'Add label')}</button><button class="b up" data-a="who" aria-pressed="${st.classList.contains('who')}">${ic('who')}Who did what</button><button class="b ico" data-a="more" aria-label="More" title="More" aria-haspopup="true">${ic('more')}</button></div>`, out = w.limit && !busy && !usable(w.limit.ai) && !redoing(), dock = !out, key = w.id + dock;
     if (enter || shell !== key) { shell = key; m.innerHTML = `<div class="col"><div class="top"></div><div class="talk"></div>${dock ? `<div class="dock">${comp('Reply, or switch AI and keep going')}</div>` : ''}</div>`; }
     const talk = m.querySelector('.talk'); sync(m.querySelector('.top'), [top]);
     sync(talk, [...thread(w), `${busy && !live && !asks.length ? `<p class="busy ${last(w)}"><span class="wait"></span>${AI[last(w)]} is working</p>` : ''}`, ...asks.map(askCard), `${w.error ? `<section class="hand"><h2>${cutOff(w) ? 'The answer is not finished' : 'That did not work'}</h2><p class="soft">${esc(w.error)}</p><div class="acts"><button class="b up" data-a="retry">${cutOff(w) ? 'Continue' : 'Try again'}</button><button class="b" data-a="clearErr">Dismiss</button></div></section>` : ''}`, out ? limitCard(w) : '', queueCard(w, busy)]);
@@ -299,7 +309,7 @@ function choose(v) { const t = $('ask'); t.value = v + ' '; t.focus(); $('slash'
 // An answer that broke off can go on from where it stopped.
 const cutOff = w => { const m = w.segs.at(-1)?.m.findLast(m => m.r === 'ai' || (m.r === 'you' && !m.btw)); return m?.r === 'ai' && !!m.cut; };
 async function send() {
-  const p = plan(); if (R.v === 'work' && S.busy.includes(R.id)) {
+  const p = plan(), re = redoing(); if (!re && R.v === 'work' && S.busy.includes(R.id)) {
     if (!p.t.trim() && !draft().f.length) return plait.stop(R.id); const key = page();
     try { await plait.send({ id: R.id, ai: p.ai, text: p.t, files: draft().f }); drafts[key] = { t: '', f: [] }; storeDrafts(); if ($('ask') && page() === key) $('ask').value = ''; draw(); $('main').scrollTop = 1e7; } catch (e) { oops(e); } return;
   }
@@ -307,8 +317,8 @@ async function send() {
   document.querySelector('.send').classList.add('fly'); $('slash').classList.remove('open');
   const from = R.v === 'work' ? last(work()) : null, key = page(), sent = draft().f;
   try {
-    const id = await plait.send({ id: R.v === 'work' ? R.id : undefined, sp: p.sp?.id || '', ai: p.ai, text: p.t, files: sent });
-    drafts[key] = { t: '', f: [] }; storeDrafts(); pick = {}; if ($('ask') && page() === key) $('ask').value = ''; if (!works.get(id)?.full) return act.work(id); fresh = from && from !== last(works.get(id)); R = { v: 'work', id }; draw(!from); $('main').scrollTop = 1e7; $('ask')?.focus();
+    const id = await plait.send({ id: R.v === 'work' ? R.id : undefined, sp: p.sp?.id || '', ai: p.ai, text: p.t, files: sent, redo: re?.at });
+    drafts[key] = re ? { t: re.t, f: re.f, at: Date.now() } : { t: '', f: [] }; storeDrafts(); pick = {}; if ($('ask') && page() === key) $('ask').value = drafts[key].t; if (!works.get(id)?.full) return act.work(id); fresh = from && from !== last(works.get(id)); R = { v: 'work', id }; draw(!from); $('main').scrollTop = 1e7; $('ask')?.focus();
   } catch (e) { oops(e); document.querySelector('.send')?.classList.remove('fly'); }
 }
 function editor(id) {
@@ -401,29 +411,13 @@ const act = {
       paint();
     } catch (e) { oops(e); }
   },
-  async recall() {
-    const w = work(); if (!w || w.chat) return;
-    const all = w.segs.flatMap(s => s.m), after = all.slice(all.findLastIndex(m => m.r === 'you' && !m.btw) + 1);
-    if (after.some(m => m.t || m.r === 'files') && !await sure('Take this message back?', `The answer to it is removed from this chat.${after.some(m => m.r === 'files') ? ' Files it changed stay as they are, and can no longer be undone from here.' : ''}`, 'Recall and edit')) return;
-    try {
-      let t;
-      const res = await plait.recall(w.id);
-      if (!res) return;
-      if (res.empty) {
-        pick = { ai: res.ai, ...(res.sp && space(res.sp) ? { sp: res.sp } : {}) };
-        R = res.sp && space(res.sp) ? { v: 'space', id: res.sp } : { v: 'home' };
-        t = putBack(res.text, res.files);
-        draw(1);
-      } else {
-        pick = { ai: res.ai };
-        t = putBack(res.text, res.files);
-        draw();
-      }
-      const box = $('ask');
-      if (box) { box.value = t; box.focus(); box.setSelectionRange(t.length, t.length); }
-      paint();
-    } catch (e) { oops(e); }
+  // The AI stops, so it does not go on with something you are changing. Cancel leaves the chat as it is.
+  recall() {
+    const w = work(), m = w && !w.chat && lastYou(w); if (!m) return; if (redoing()) return $('ask').focus();
+    if ($('ask')) keepDraft(); const { t, f } = draft(); if (S.busy.includes(w.id)) plait.stop(w.id);
+    putDraft({ t: m.t, f: (m.files || []).map(n => w.files.findLast(x => x.name === n)?.path).filter(Boolean), redo: { at: m.at, t, f } });
   },
+  unrecall() { const r = redoing(); if (r) putDraft({ t: r.t, f: r.f }); },
   async unwait(v) { const w = work(), q = w.queue[+v]; try { await plait.edit(w.id, { queue: w.queue.map((_, i) => i).filter(i => i !== +v), error: null }); await plait.send({ id: w.id, ai: q.ai, text: q.text, files: q.files }); } catch (e) { oops(e); } },
   nextai(v) { pick.next = v; draw(); }, wait() { plait.edit(R.id, { limit: null }); }, clearErr() { plait.edit(R.id, { error: null }); },
   async cont(v) { const id = R.id, text = $('brief').value; pick = {}; fresh = true; try { await plait.send({ id, ai: v, text: 'Continue this work.\n\n' + text }); } catch (e) { oops(e); } },
@@ -457,7 +451,7 @@ document.addEventListener('change', e => { if (e.target.id === 'stm') plait.edit
 document.addEventListener('contextmenu', e => { const r = e.target.closest('.row[data-a=work]'), s = e.target.closest('#spaces li'); if (r) { e.preventDefault(); const b = r.getBoundingClientRect(); if ($('find').open) $('find').close(); rowMenu(r.dataset.v, e.clientX || b.left + 20, e.clientY || b.bottom); } else if (s) { e.preventDefault(); act.editsp(s.dataset.id); } });
 document.addEventListener('keydown', e => {
   const menu = $('slash').classList.contains('open');
-  if (e.key === 'Escape') { if (menu) $('slash').classList.remove('open'); else if ($('pop').classList.contains('open')) shut(true); else if (!unfind() && !document.querySelector('dialog[open]') && !view.close() && R.v === 'work' && S.busy.includes(R.id)) plait.stop(R.id); }
+  if (e.key === 'Escape') { if (menu) $('slash').classList.remove('open'); else if ($('pop').classList.contains('open')) shut(true); else if (!unfind() && !document.querySelector('dialog[open]') && !view.close() && R.v === 'work') { if (redoing()) act.unrecall(); else if (S.busy.includes(R.id)) plait.stop(R.id); } }
   if (e.target.id === 'fq' && e.key === 'Enter') { e.preventDefault(); moreAct[e.shiftKey ? 'fprev' : 'fnext'](); }
   if (e.altKey && !e.ctrlKey && ['y', 'n'].includes(e.key.toLowerCase())) { const b = document.querySelector(`.talk .hand [data-a=${e.key.toLowerCase() === 'y' ? 'yes' : 'no'}]`); if (b) { e.preventDefault(); b.click(); } }
   if (e.target.id === 'ask' && !e.isComposing) {
@@ -493,7 +487,7 @@ const here = id => (R.v === 'work' && R.id === id) || R.v !== 'work';
 const alertMap = new Map();
 let chimeCtx;
 function chime(urgent) {
-  if (!document.hasFocus()) return;
+  if (!document.hasFocus() || !S.settings.notifySound) return;
   try {
     const ctx = chimeCtx ||= new AudioContext();
     if (ctx.state === 'suspended') ctx.resume();
@@ -521,7 +515,7 @@ function dropAlert(id) {
   clearTimeout(cur.timer); alertMap.delete(id); renderAlerts();
 }
 function pushAlert(d) {
-  if (!S.settings.notify) return;
+  if (!S.settings.notify || (d.kind === 'reply' && !S.settings.notifyDone)) return;
   if (R.v === 'work' && R.id === d.id && document.hasFocus()) return;
   const prev = alertMap.get(d.id); if (prev) clearTimeout(prev.timer);
   const item = { ...d };
@@ -559,5 +553,5 @@ plait.on((type, d) => {
   if (type === 'autos') { S.autos = d; if (fixed()) nav(); else draw(); return; }
   S[type] = d; stale(); nav();
 });
-plait.state().then(s => { S = s; works = new Map(s.works.map(w => [w.id, w])); Object.assign(act, setAct, toolAct, memory.act, moreAct, autoAct, reading.act); $('main').addEventListener('scroll', () => { if (R.v === 'settings') spy(); }, { passive: true }); applyLook(); composer.setup(askBox); plait.cleanPastes(Object.values(drafts).flatMap(d => d.f)); draw(1); $('ask').focus(); if (S.settings.restored) { delete S.settings.restored; S.settings.restored = false; saveSettings(); sure('Backup restored', 'To be safe, automations and the AIs and servers you added are turned off, and permissions are back to asking. Turn on what you trust in Settings and in Plugins and tools.', 'OK'); } });
+plait.state().then(s => { S = s; works = new Map(s.works.map(w => [w.id, w])); Object.assign(act, setAct, toolAct, memory.act, moreAct, autoAct, reading.act); $('main').addEventListener('scroll', () => { if (R.v === 'settings') spy(); }, { passive: true }); applyLook(); composer.setup(askBox); plait.cleanPastes(Object.values(drafts).flatMap(d => [...d.f, ...(d.redo?.f || [])])); draw(1); $('ask').focus(); if (S.settings.restored) { delete S.settings.restored; S.settings.restored = false; saveSettings(); sure('Backup restored', 'To be safe, automations and the AIs and servers you added are turned off, and permissions are back to asking. Turn on what you trust in Settings and in Plugins and tools.', 'OK'); } });
 setInterval(() => { if (!$('pop').classList.contains('open')) nav(); if (R.v === 'work' && work()?.limit) draw(); else paint(); }, 60000); // reset times pass while the window is open

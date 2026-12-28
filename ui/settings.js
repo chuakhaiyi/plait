@@ -1,6 +1,6 @@
 /* global BUILT, HUE, sure, $, esc, S, plait, AI, I, ic, nm, info, tight, k, clip, connectText, skillList, saveSettings, todayTokens, outUntil, until, clock, draw, nav, toast, oops, reduced, applyLook, works */
 // The settings page. Every control is named by its place in S.settings, for example "load.claude".
-const SECTIONS = [['ais', 'Your AIs'], ['together', 'Working together'], ['skills', 'Skills'], ['ask', 'Permissions'], ['write', 'Writing'], ['look', 'Look'], ['sync', 'Chat sync'], ['data', 'Your data'], ['keys', 'Shortcuts'], ['about', 'About']];
+const SECTIONS = [['ais', 'Your AIs'], ['together', 'Working together'], ['skills', 'Skills'], ['ask', 'Permissions'], ['write', 'Writing'], ['alerts', 'Notifications'], ['look', 'Look'], ['sync', 'Chat sync'], ['data', 'Your data'], ['keys', 'Shortcuts'], ['about', 'About']];
 let spot = 'ais', openAi = '', facts = null;
 
 const read = key => key.split('.').reduce((o, p) => o?.[p], S.settings);
@@ -48,9 +48,12 @@ const PARTS = {
     + line('Seeing your screen', 'An AI can ask for one picture of your main screen. You decide each time, except with No guardrails.', flip('screen', 'Let AIs ask to see the screen'))
     + line('Controlling the computer', 'Not built in, because a page or file could trick an AI into clicking. If you want it, add a server for it.', '<button class="b" data-a="tools">Plugins and tools</button>'),
   write: () => line('Send with', '', seg('enter', [['enter', 'Enter'], ['ctrl', 'Ctrl + Enter']]))
-    + line('Suggest a space while I type', 'Matches your words with work you already have. Runs on this computer.', flip('suggest', 'Suggest a space'))
-    + line('Notifications', 'Alert you when an AI needs permission or finishes a chat you are not viewing.', flip('notify', 'Notifications'))
-    + line('Only the taskbar glows?', 'Then Windows is holding the banner back. Its “do not disturb” turns on by itself while a screen is duplicated or an app fills the screen.', '<button class="b up" data-a="windowsAlerts">Windows settings</button>'),
+    + line('Suggest a space while I type', 'Matches your words with work you already have. Runs on this computer.', flip('suggest', 'Suggest a space')),
+  alerts: () => line('Notifications', 'Tells you when an AI needs you, or finishes a chat you are not looking at.', flip('notify', 'Notifications'))
+    + (S.settings.notify ? line('When a chat is done', 'Off: only when an AI has a question, needs permission or cannot go on.', flip('notifyDone', 'Notify when a chat is done'))
+    + line('Windows banners', 'Shows them over your other apps too. Off: Plait only glows in the taskbar.', flip('notifyWin', 'Windows banners'))
+    + line('Sound', '', flip('notifySound', 'Notification sound'))
+    + (S.settings.notifyWin ? line('No banner, only a glow?', 'Then Windows is holding it back. Its “do not disturb” turns on by itself while a screen is duplicated or an app fills the screen.', '<button class="b up" data-a="windowsAlerts">Windows settings</button>') : '') : ''),
   look: () => group('Colours', line('Theme', '', seg('theme', [['system', 'Windows'], ['light', 'Light'], ['dark', 'Dark']]))
     + line('Background', 'Tints the whole app.', range('tint', 'Background colour'))
     + line('Tint strength', '', seg('tintc', [['0', 'None'], ['1', 'Soft'], ['3', 'Strong']]))
@@ -102,7 +105,7 @@ function spy() {
 function mark(id) { spot = id; document.querySelectorAll('.rail button').forEach(b => b.dataset.v === id ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')); thread2(); }
 function changed(key) {
   saveSettings(); applyLook(); nav(); if (key === 'enter') part('keys');
-  part(({ theme: 'look', zoom: 'look', still: 'look', slim: 'look', tintc: 'look', depth: 'look', relay: 'together', history: 'together', edits: 'ask', web: 'ask', screen: 'ask', startup: 'about', tray: 'about', update: 'about', lean: 'about' })[key] || (/^(enter|suggest|notify)/.test(key) ? 'write' : /^sync/.test(key) ? 'sync' : 'ais'));
+  part(({ theme: 'look', zoom: 'look', still: 'look', slim: 'look', tintc: 'look', depth: 'look', relay: 'together', history: 'together', edits: 'ask', web: 'ask', screen: 'ask', startup: 'about', tray: 'about', update: 'about', lean: 'about' })[key] || (/^notify/.test(key) ? 'alerts' : /^(enter|suggest)/.test(key) ? 'write' : /^sync/.test(key) ? 'sync' : 'ais'));
 }
 const setAct = {
   async set(v) { const i = v.indexOf('='); if (v.startsWith('edits=') && !await allowAll(v.slice(i + 1))) return; put(v.slice(0, i), v.slice(i + 1)); changed(v.slice(0, i)); },

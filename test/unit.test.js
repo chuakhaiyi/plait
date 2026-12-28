@@ -368,33 +368,33 @@ test('the page scripts share one set of names, so none may be used twice', () =>
   const ui = path.join(__dirname, '../ui'), L = [...fs.readFileSync(path.join(ui, 'index.html'), 'utf8').matchAll(/src="([\w-]+\.js)"/g)].map(m => m[1]);
   assert.ok(L.length > 5); assert.doesNotThrow(() => new (require('vm').Script)(L.map(f => fs.readFileSync(path.join(ui, f), 'utf8')).join('\n;')));
 });
-test('recalling the last sent message rewinds it, stops a running answer, and drops an empty work', async () => {
-  let hold, release;
+test('an edited message replaces the last one only when it is sent, stops a running answer, and tells the AI what stayed', async () => {
+  let release; const got = [];
   const s = setup(async (r, on, n) => {
-    on.session(r.ai + '-' + n);
-    if (n === 3) { on.text('partial'); await new Promise(res => { release = res; }); return { ok: false, error: 'Stopped.' }; }
+    got.push(r.text); on.session(r.ai + '-' + n);
+    if (n === 1) { const f = path.join(r.cwd, 'made.txt'); fs.writeFileSync(f, 'one'); on.tool({ name: 'Write', path: f }); on.text('reply 1'); return ok; }
+    if (n === 4) { on.text('partial'); await new Promise(res => { release = res; }); return { ok: false, error: 'Stopped.' }; }
     on.text('reply ' + n); return ok;
   });
-  // First message recalled -> empty work is removed cleanly
-  const first = await s.engine.send({ ai: 'claude', text: 'typo prompt' }); await s.idle();
-  const r0 = await s.engine.recall(first);
-  assert.equal(r0.text, 'typo prompt'); assert.equal(r0.ai, 'claude'); assert.equal(r0.empty, true);
-  assert.equal(s.engine.state().works.length, 0);
-
-  // Second turn recalled while actively running -> stops cleanly and rewinds only the second turn
-  const id = await s.engine.send({ ai: 'claude', text: 'first ok' }); await s.idle();
-  const sending = s.engine.send({ id, ai: 'claude', text: 'second typo' });
-  await new Promise(r => setTimeout(r, 30));
-  assert.ok(s.engine.state().busy.includes(id));
-  const rec = s.engine.recall(id);
-  release();
-  await sending;
-  const r1 = await rec;
-  assert.equal(r1.text, 'second typo'); assert.equal(r1.empty, false);
-  assert.equal(s.engine.state().busy.length, 0);
-  const w = s.one();
-  assert.deepEqual(w.segs[0].m.map(m => [m.r, m.t]), [['you', 'first ok'], ['ai', 'reply 2']]);
-  assert.equal(w.sessions['claude:light'], undefined); // invalidated so next send rebuilds cleanly
+  const you = () => s.one().segs.flatMap(x => x.m).findLast(m => m.r === 'you').at;
+  const id = await s.engine.send({ ai: 'claude', text: 'typo prompt' }); await s.idle();
+  // Refused: nothing is lost
+  const before = JSON.stringify(s.one().segs);
+  await assert.rejects(s.engine.send({ id, ai: 'claude', text: 'x', redo: 1 }), /moved on/);
+  await assert.rejects(s.engine.send({ id, ai: 'claude', text: 'x', files: ['C:/not/there.txt'], redo: you() }), /not there/);
+  assert.equal(JSON.stringify(s.one().segs), before);
+  // The first message: the chat stays, with a new title
+  assert.equal(await s.engine.send({ id, ai: 'claude', text: 'right prompt', redo: you() }), id); await s.idle();
+  assert.equal(s.engine.state().works.length, 1); assert.equal(s.one().t, 'right prompt');
+  const talk = () => s.one().segs.flatMap(x => x.m).filter(m => ['you', 'ai'].includes(m.r)).map(m => m.t);
+  assert.deepEqual(talk(), ['right prompt', 'reply 2']); assert.ok(!got[1].includes('typo prompt') && !got[1].includes('reply 1'));
+  assert.match(got[1], /still there: made\.txt\. It had already used tools/); // it knows what the removed answer left behind
+  // While it runs, and to another AI
+  await s.engine.send({ id, ai: 'claude', text: 'second' }); await s.idle();
+  await s.engine.send({ id, ai: 'claude', text: 'third typo' }); await new Promise(r => setTimeout(r, 30));
+  const again = s.engine.send({ id, ai: 'gemini', text: 'third', redo: you() }); release(); await again; await s.idle();
+  assert.deepEqual(talk(), ['right prompt', 'reply 2', 'second', 'reply 3', 'third', 'reply 5']); assert.equal(s.one().segs.at(-1).ai, 'gemini');
+  assert.ok(!got[4].includes('typo') && !got[4].includes('partial'));
   s.end();
 });
 test('no-guardrails mode allows tools without asking, unblocks pending asks, and still asks clarifying questions', async () => {

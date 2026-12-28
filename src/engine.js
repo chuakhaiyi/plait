@@ -8,7 +8,7 @@ const today = () => new Date().toLocaleDateString('sv'); // local date, YYYY-MM-
 const EMPTY = { state: 'checking', windows: [], commands: [], models: [], mcp: [], plugins: [] };
 const HISTORY = { short: 12000, normal: 24000, long: 60000 }, WARM = 4 * 60000;
 const OLD = ['Research this question. Have at least two different AIs researc', 'Teach me this. Start from what a beginner knows, build up in ', 'Quiz me on this. Ask one question at a time and wait for my a'].map(s => s.slice(0, 60));
-const DEFAULTS = { theme: 'system', slim: false, group: 'label', labels: ['Assignment', 'Research', 'Coding', 'Study'], spaces: [], order: ['claude', 'chatgpt', 'gemini'], models: {}, effort: {}, load: { claude: 'light', chatgpt: 'light', gemini: 'light' }, off: {}, custom: [], skills: [], tiers: {}, mcp: [], web: 'allow', screen: false, keep: [], tint: 240, tintc: '1', accent: 195, depth: '1', hues: {}, about: '', relay: 'ask', history: 'normal', edits: 'ask', enter: 'enter', suggest: true, notify: true, zoom: '1', still: false, startup: false, tray: true, trayed: false, update: true, lean: true, sync: { claude: true, chatgpt: true, gemini: true }, root: '' };
+const DEFAULTS = { theme: 'system', slim: false, group: 'label', labels: ['Assignment', 'Research', 'Coding', 'Study'], spaces: [], order: ['claude', 'chatgpt', 'gemini'], models: {}, effort: {}, load: { claude: 'light', chatgpt: 'light', gemini: 'light' }, off: {}, custom: [], skills: [], tiers: {}, mcp: [], web: 'allow', screen: false, keep: [], tint: 240, tintc: '1', accent: 195, depth: '1', hues: {}, about: '', relay: 'ask', history: 'normal', edits: 'ask', enter: 'enter', suggest: true, notify: true, notifyDone: true, notifyWin: true, notifySound: true, zoom: '1', still: false, startup: false, tray: true, trayed: false, update: true, lean: true, sync: { claude: true, chatgpt: true, gemini: true }, root: '' };
 
 // keys: { get(id), set(id, key) }, kept by main.js so that no key is ever in the settings or a backup.
 // web: { page(url, { look, local }), see(), isLocal(url) }, from browser.js.
@@ -445,14 +445,31 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       waiting.set(h.id, Date.now() + 15 * 60000); send({ id: h.id, ai: h.limit.ai, text: 'Your limit has reset. Continue where you stopped.', self: true }).catch(() => {});
     }
   }
-  async function send({ id, sp = '', ai, text, files: extra = [], self = false, auto, steps }) {
+  // Takes the last message of the user and everything after it out of a copy of the work. Returns what was removed.
+  const asked = w => { for (let i = w.segs.length - 1; i >= 0; i--) { const j = w.segs[i].m.findLastIndex(m => m.r === 'you' && !m.btw); if (j >= 0) return [i, j]; } };
+  function rewind(w) {
+    const [i, j] = asked(w), ai = w.segs[i].ai, off = [...w.segs[i].m.splice(j), ...w.segs.splice(i + 1).flatMap(s => s.m)];
+    while (w.segs.length && !w.segs.at(-1).m.length) w.segs.pop();
+    delete w.error; w.limit = null; delete w.resume; const left = flat(w).length;
+    for (const [k, s] of Object.entries(w.sessions || {})) if (k === ai || k.startsWith(ai + ':') || (s?.seen || 0) > left) delete w.sessions[k]; // these remember what was removed
+    return off;
+  }
+  // redo: when the message being edited was sent. It must still be the last one.
+  async function send({ id, sp = '', ai, text, files: extra = [], self = false, auto, steps, redo }) {
     if (!AIS.includes(ai)) throw new Error('Unknown AI');
     text = String(text).trim();
     if (!text && extra.length) text = extra.length > 1 ? 'Look at the attached files.' : 'Look at the attached file.';
     if (!text) throw new Error('Write a message first.');
     if (id && isChat(id)) id = await adopt(id);
-    let w = id && get(id), cmd = command(text) || teamwork(text, ai, AIS.filter(a => a !== ai && ready(a)));
+    let off;
+    if (redo) {
+      const same = () => { const w = heads.has(id) && get(id), at = w && asked(w); if (!at || w.segs[at[0]].m[at[1]].at !== redo) throw new Error('This chat has moved on, so that message can no longer be edited.'); return w; };
+      same(); const h = running.get(id); if (h) { h.stopped = true; dropAsks(id); h.forEach(c => c.close()); await h.done; }
+      off = structuredClone(same()); // a copy, so that nothing is lost when the message cannot be sent
+    }
+    let w = off || (id && get(id)), cmd = command(text) || teamwork(text, ai, AIS.filter(a => a !== ai && ready(a)));
     if (cmd?.cmd === 'btw') { if (cmd.ai) ai = cmd.ai; if (!w) { text = cmd.text || text; cmd = null; } } // nothing to be beside yet
+    if (off) off = rewind(w);
     const h = w && running.get(w.id);
     if (h && cmd?.cmd === 'btw' && !h.shut) {
       if (!cmd.text) throw new Error('Add your question after the command.'); if (settings.off[ai] || ['signin', 'missing'].includes(info[ai].state)) throw new Error(`${NAME[ai]} is not connected or not available now.`);
@@ -477,6 +494,12 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     const own = !cmd && !skill(text) && text.match(/^\/(\S+)/)?.[1]; if (own && info[ai].commands.some(c => c.name === own)) (w.full ||= {})[ai] = true;
     if (cmd?.missing) throw new Error(`${cmd.missing} is not connected or not available now. Add it in Settings under Your AIs, or leave it out.`);
     const added = attach(w, folderFor(w), extra);
+    if (off) {
+      if (!w.segs.length && !w.named) w.t = title(text);
+      const files = [...new Set(off.filter(m => m.r === 'files' && !m.undone).flatMap(m => m.files.map(f => f.f)))], ran = off.some(m => m.r === 'tool');
+      if (files.length || ran) { if (!w.segs.length) w.segs.push({ ai, m: [] }); w.segs.at(-1).m.push({ r: 'note', at: Date.now(), t: `The user edited their last message, so the answer to its first version was removed from this chat.${files.length ? ` Its changes to these files are still there: ${files.join(', ')}.` : ''}${ran ? ' It had already used tools. Look at how things are now before you repeat a step.' : ''}` }); }
+      for (const m of off) if (m.r === 'files' && m.key) store.del(m.key);
+    }
     if (w.link) { w.origin = { ...w.link, at: Date.now() }; delete w.link; } // from here on it is Plait's own conversation
     delete w.web; full.set(w.id, w);
     const before = flat(w).length;
@@ -486,13 +509,13 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     let finish; helper.done = new Promise(r => { finish = r; });
     seg.m.push({ r: 'you', t: text, at: Date.now(), files: added.map(f => path.basename(f)), ...(cmd?.cmd === 'btw' && { btw: true }) });
     w.at = Date.now(); w.limit = null; if (!self) delete w.resume;
-    running.set(w.id, helper); emit('busy', [...running.keys()]); save(w);
+    running.set(w.id, helper); emit('busy', [...running.keys()]); save(w); if (off) emit('open', { ...w, again: true });
     const cwd = folderFor(w); helper.before = wide(cwd) ? null : changes.look(cwd); helper.cwd = cwd; helper.wrote = new Map(); helper.writes = 0; helper.near = new Set();
     const over = (a, b) => { const x = path.relative(a, b); return !x.startsWith('..') && !path.isAbsolute(x); };
     for (const [k, h] of running) if (k !== w.id && h.near && (over(h.cwd, cwd) || over(cwd, h.cwd))) { h.near.add(helper); helper.near.add(h); }
     go(w, seg, ai, text, cmd, added, before, helper).catch(e => { w.error = e.message; }).then(async () => { helper.shut = true; while (helper.sides.size) await Promise.all(helper.sides); }).finally(() => {
       for (const q of w.queue || []) { delete q.now; delete q.id; } // not read in time: it is sent as the next message
-      if (helper.recalled || dead.has(w)) {
+      if (dead.has(w)) {
         store.del('wip:' + w.id); dropAsks(w.id); if (running.get(w.id) === helper) { running.delete(w.id); emit('busy', [...running.keys()]); } if (full.get(w.id) === w) full.delete(w.id); finish(); return;
       }
       if (heads.has(w.id)) { const list = mine(helper, changes.compare(helper.before, helper.before && changes.look(cwd))), told = flat(w).length, ses = w.sessions[kind(w, ai)], a = list.length && 'undo:' + w.id + ':' + crypto.randomUUID(); if (a) store.set(a, list); store.del('wip:' + w.id);
@@ -714,36 +737,6 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     },
     startSync() { sync?.use(settings.sync); }, focus(yes) { sync?.focus(yes); },
     stop(id) { const h = running.get(id); if (!h) return; h.stopped = true; dropAsks(id); h.forEach(c => c.close()); },
-    async recall(id) {
-      if (isChat(id) || !heads.has(id)) return null;
-      const h = running.get(id);
-      if (h) { h.stopped = true; h.recalled = true; dropAsks(id); h.forEach(c => c.close()); await h.done; }
-      if (!heads.has(id)) return null;
-      const w = get(id);
-      let si = -1, mi = -1;
-      for (let i = w.segs.length - 1; i >= 0; i--) {
-        const j = w.segs[i].m.findLastIndex(m => m.r === 'you' && !m.btw);
-        if (j >= 0) { si = i; mi = j; break; }
-      }
-      if (si < 0) return null;
-      const seg = w.segs[si], msg = seg.m[mi], ai = seg.ai;
-      const files = (msg.files || []).map(name => w.files.findLast(f => f.name === name)?.path).filter(p => p && fs.existsSync(p));
-      seg.m.length = mi;
-      w.segs.length = si + 1;
-      while (w.segs.length && !w.segs.at(-1).m.length) w.segs.pop();
-      delete w.error; w.limit = null; delete w.resume;
-      const left = flat(w).length;
-      for (const [k, ses] of Object.entries(w.sessions || {})) {
-        if (k === ai || k.startsWith(ai + ':') || (ses?.seen || 0) > left) delete w.sessions[k];
-      }
-      if (!w.segs.length) {
-        heads.delete(id); full.delete(id); store.drop(id); emit('gone', id); learn(w.sp);
-        return { text: msg.t, ai, sp: w.sp, files, empty: true };
-      }
-      w.at = w.segs.at(-1).m.at(-1)?.at || w.created;
-      save(w); emit('open', { ...w, again: true }); learn(w.sp);
-      return { text: msg.t, ai, sp: w.sp, files, empty: false };
-    },
     answer(id, a) { asks.get(id)?.resolve({ ok: !!a.ok, always: !!a.always, answers: a.answers || {} }); },
     async edit(id, x) { if (isChat(id)) id = await adopt(id); const w = get(id), was = w.sp; for (const k of ['t', 'label', 'sp', 'due', 'statement']) if (typeof x[k] === 'string') w[k] = x[k]; if (typeof x.t === 'string') w.named = true; if (typeof x.pin === 'boolean') w.pin = x.pin; if (x.limit === null) { w.limit = null; delete w.resume; } if (typeof x.resume === 'boolean') { x.resume ? w.resume = true : delete w.resume; } if (Array.isArray(x.queue)) w.queue = (w.queue || []).filter((_, i) => x.queue.includes(i)); if (x.error === null) delete w.error; if (typeof x.sp === 'string') { learn(was); learn(w.sp); } save(w); return id; },
     remove(id) {
