@@ -1,0 +1,50 @@
+/* How much an AI holds: a folded cord in the message box, and the same cord laid straight in its panel. Loaded last. */
+#ctxB{--u:0;--f:0}#ctxB[hidden]{display:none}
+#ctxB .i{transition:transform .45s var(--spring)}#ctxB path{stroke-width:1.4;opacity:.6}
+#ctxB .on{stroke:var(--ai);stroke-width:3.3;opacity:1;stroke-dasharray:calc(var(--u)*1px) 300px;transition:stroke-dasharray .6s var(--out),stroke-width .45s var(--spring)}
+#ctxB .tie{stroke:var(--accent);stroke-width:7;opacity:0;stroke-dasharray:0 300px;stroke-dashoffset:calc(var(--f)*-1px);transition:opacity .3s}
+/* near the knot the cord is pulled tight, and the knot shows */
+#ctxB.near .i{transform:scaleY(.9)}#ctxB.near .on{stroke-width:4.2}#ctxB.near .tie{opacity:1}
+#ctxB.blind .on{stroke-width:1.8;stroke-dasharray:4px 7px}#ctxB.blind.near .on{stroke-width:3.3}#ctxB.blind .tie{opacity:0}
+
+#pop:has(.ctxp){width:min(376px,calc(100vw - 16px));max-width:none}
+.ctxp{padding:9px 11px 10px;font-size:14px;line-height:1.45;font-variant-numeric:tabular-nums}.ctxp:focus-visible{outline:0}
+.ctxp h2{font-size:16px;font-weight:630;letter-spacing:-.008em}.ctxp h3{font-size:14px;font-weight:600;margin-bottom:2px}
+.ctxp ul{list-style:none}.ctxp em{font-style:normal}.ctxp b{font-weight:600}
+.ctxp p.soft{font-size:13.5px;margin-top:5px;text-wrap:pretty}
+.ctxn{color:var(--soft);margin-top:1px}.ctxn b{color:var(--ink)}.ctxn em{float:right;color:var(--ink);font-weight:600}
+.ctxp section{margin-top:11px;padding-top:11px;border-top:1px solid color-mix(in oklch,var(--soft) 17%,transparent)}
+
+/* the cord: every kind is a strand with slanted ends, all twisted the same way. What is free stays a thin thread */
+.ctxt{position:relative;height:40px;margin:26px 15px 8px}
+.ctxt .str{position:absolute;inset:14px 0 auto}
+.ctxw{position:absolute;left:0;top:11px;height:18px;min-width:12px;display:flex;gap:min(2px,2%);overflow:hidden;border-radius:9px;background:var(--lift)}
+.ctxw i{flex:1 1 0;min-width:0;background:var(--c);transform:skewX(-28deg)}.ctxw i:first-child{margin-left:-6px}.ctxw i:last-child{margin-right:-6px}
+.ctxw::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(118deg,transparent 0 7px,color-mix(in oklab,var(--lift) 24%,transparent) 7px 8.5px),linear-gradient(color-mix(in oklab,var(--lift) 26%,transparent),transparent 45%,color-mix(in oklab,var(--ink) 15%,transparent))}
+.ctxt.blind{-webkit-mask:linear-gradient(90deg,#000 45%,transparent 92%);mask:linear-gradient(90deg,#000 45%,transparent 92%)}
+/* mixed in oklab, so the shades stay between the two colours and never turn into a rainbow */
+.c-messages{--c:var(--ai)}
+.c-tools{--c:color-mix(in oklab,color-mix(in oklab,var(--ai) 72%,var(--soft)) 66%,var(--lift))}
+.c-instructions{--c:color-mix(in oklab,var(--ai) 45%,var(--soft))}
+.c-memory{--c:color-mix(in oklab,var(--ai) 46%,var(--lift))}
+.c-skills{--c:color-mix(in oklab,color-mix(in oklab,var(--ai) 20%,var(--soft)) 74%,var(--lift))}
+.c-agents{--c:color-mix(in oklab,color-mix(in oklab,var(--ai) 60%,var(--soft)) 84%,var(--ink))}
+.c-other{--c:color-mix(in oklab,var(--soft) 52%,var(--lift))}
+
+/* the knot is Plait's, so it has Plait's colour */
+.ctxk{--ai:var(--accent);position:absolute;top:0;width:36px;height:40px;margin-left:-18px;display:grid;place-items:center;border-radius:11px;cursor:grab;touch-action:none;transition:left .38s var(--out)}
+.ctxk svg{width:24px;height:34px;fill:none;stroke-linecap:round;overflow:visible;transition:transform .45s var(--spring)}
+.ctxk path{stroke:var(--lift);stroke-width:8}.ctxk path+path{stroke:var(--accent);stroke-width:4.2;transition:stroke .2s}.ctxk.off path+path{stroke:var(--soft)}
+.ctxk:hover svg{transform:scale(1.08)}.drags .ctxk{cursor:grabbing;transition:none}.drags .ctxk svg{transform:scale(1.16)}.drags .ctxk.snap{transition:left .12s var(--out)}
+.ctxv{position:absolute;bottom:100%;margin-bottom:1px;transform:translateX(calc(var(--p,0)*-1%));font-size:13px;white-space:nowrap;color:var(--soft);pointer-events:none}.drags .ctxv{color:var(--ink);font-weight:600}
+.ctxa,.ctxo{position:absolute;top:33px;width:2px;height:7px;margin-left:-1px;border-radius:2px;background:var(--accent)}.ctxo{background:var(--soft)}.ctxo::before{content:"";position:absolute;inset:-30px -7px -3px}
+.ctxt>[hidden]{display:none}
+
+.ctxl li{display:grid;grid-template-columns:14px minmax(0,1fr) auto 62px;gap:0 9px;align-items:center;padding:3px 0}.ctxl li>i{width:12px;height:7px;border-radius:2px;background:var(--c);transform:skewX(-28deg)}
+.ctxl span{overflow-wrap:anywhere}.ctxl b{font-weight:500}.ctxl em{text-align:right;color:var(--soft)}
+.ctxl .ctxf{color:var(--soft)}.ctxl .ctxf>i{height:1.5px;background:var(--soft);transform:none}
+.ctxr{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:36px}.ctxr>:first-child{min-width:0}.ctxr>:last-child{flex:none}.ctxr .switch{--ai:var(--accent)}
+.ctxp .lk{margin-top:5px;font-size:13.5px}
+.ctxe li{display:grid;grid-template-columns:minmax(0,auto) minmax(48px,1fr) auto;align-items:center;gap:12px;min-height:30px}.ctxe .ai{min-width:0;overflow-wrap:anywhere}.ctxe li>span:last-child{color:var(--soft)}
+
+@media(prefers-contrast:more){#ctxB path,.ctxt .str path,.ctxe .str path{opacity:1}.ctxw,.ctxl li:not(.ctxf)>i{outline:1px solid var(--ink)}.ctxw::after{display:none}.ctxp section{border-color:var(--ink)}}

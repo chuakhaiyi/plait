@@ -37,7 +37,9 @@ function createSync({ ais, own, changed, grew, projects }) {
     },
     async gemini() { const c = await ais.agyOpen(process.cwd()); try { publish('gemini', (await c.call('session/list', {})).sessions.map(s => chat('gemini', s.sessionId, s.title, s.cwd, Date.parse(s.updatedAt)))); } finally { c.close(); } },
   };
+  let held = false; // while Codex is updated, its program must not be open
   async function codexCall() {
+    if (held) throw new Error('Codex is being updated.');
     codexUp ||= ais.codexOpen().then(c => { codex = c; c.child.on('close', () => { codex = codexUp = null; }); return c; }, e => { codexUp = null; throw e; });
     return (await codexUp).call;
   }
@@ -62,6 +64,7 @@ function createSync({ ais, own, changed, grew, projects }) {
       }
       on = { ...next };
     },
+    hold(ai, yes) { if (ai !== 'chatgpt') return; held = yes; if (yes) codex?.close(); },
     focus(yes) { focused = yes; if (yes) { start.back?.(); if (on.chatgpt) quiet(look.chatgpt()); } else setTimeout(() => { if (!focused) codex?.close(); }, 60000).unref(); },
     // The visible text only: what the person wrote and what the AI answered.
     async read(ai, id) {

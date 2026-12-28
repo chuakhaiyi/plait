@@ -228,7 +228,7 @@ dialog::backdrop{background:oklch(.2 .03 250/.34)}
 .md blockquote{margin-left:0;padding:8px 14px;border-radius:12px;background:var(--well)}
 
 .tok{display:flex;align-items:center;gap:10px;min-height:30px;font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}.tok .b{min-height:30px;width:30px;opacity:0}.tok .i{width:16px;height:16px}.seg:hover .tok .b,.tok .b:focus-visible{opacity:1}
-.did{margin:4px 0;font-size:14px}.did p{padding:3px 0 3px 28px;overflow-wrap:anywhere;color:var(--soft)}.did b{font-weight:600;color:var(--ink)}
+.did{margin:4px 0;font-size:14px}p.did>.i{vertical-align:-5px}.did p{padding:3px 0 3px 28px;overflow-wrap:anywhere;color:var(--soft)}.did b{font-weight:600;color:var(--ink)}
 summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;border-radius:10px;padding:5px 0}summary::-webkit-details-marker{display:none}summary .chev{width:14px;height:14px;transition:transform .25s var(--out)}details[open]>summary .chev{transform:rotate(180deg)}summary>.i:first-child{width:18px;height:18px}
 .aside{margin:12px 0;padding:8px 18px 6px;border-radius:18px;background:var(--well)}.aside .q{padding:4px 0 6px;white-space:pre-wrap}.aside .md pre,.aside .md code{background:var(--sheet)}
 .hand pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;margin:12px 0 8px}

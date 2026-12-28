@@ -88,7 +88,7 @@ function connect(o, { open, rpc, kill, nearby, refusal }) {
     return { outcome: choice ? { outcome: 'selected', optionId: choice.optionId } : { outcome: 'cancelled' } };
   };
   const note = (method, p) => {
-    const u = p.update; if (method !== 'session/update' || !u || !cur?.asked || (p.sessionId && p.sessionId !== session)) return; cur.show(u); cur.kids.got(u); if (cur.kids.mine(u) || cur.kids.has(u.toolCallId)) return;
+    const u = p.update; if (method !== 'session/update' || !u || !cur?.asked || (p.sessionId && p.sessionId !== session)) return; cur.show(u); cur.kids.got(u); if (cur.kids.mine(u) || cur.kids.has(u.toolCallId)) return; if (u.sessionUpdate === 'usage_update' && u.used > 0) return cur.on.context?.({ used: u.used, size: u.size || 0 });
     if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') return cur.on.text(u.content.text);
     if (u.sessionUpdate !== 'tool_call_update') return;
     const raw = u.rawInput || {}, id = u.toolCallId;
@@ -136,6 +136,7 @@ function connect(o, { open, rpc, kill, nearby, refusal }) {
 
 async function info(text) {
   const none = { windows: [], commands: [], mcp: [], plugins: [] }, L = readModels(await text('opencode', ['models', '--verbose']));
+  if (!L.length) { const v = (await text('opencode', ['--version'])).match(/(\d+)\.\d+/)?.[1]; if (v >= 2) return { ...none, state: 'error', error: 'This computer has OpenCode 2, which Plait does not work with yet. Press Repair to add version 1 beside it. Yours stays as it is.', models: [] }; }
   if (!L.length) return { ...none, state: 'error', error: 'OpenCode did not list any of its models. Open it once in a terminal, then check again.', models: [] };
   return { ...none, state: 'ready', models: [{ id: '', name: 'Default', cost: 'free', learns: false }, ...L] };
 }

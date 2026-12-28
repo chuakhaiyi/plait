@@ -1,5 +1,5 @@
 /* global S, R, $, esc, sec, group, logo, AI, BUILT, nm, ic, info, order, sure, toast, oops, plait, draw, redraw, serverRow, sw, clip, works, work, connectText, memory */
-/* exported appsPart, connectCard, joinBtn, firstAIs, inFront, appAct */
+/* exported appsPart, connectCard, joinBtn, joinNews, firstAIs, inFront, appAct */
 // Apps a person can sign in to, the card that asks for one in a chat, and signing in to the AIs themselves.
 const GROUPS = { study: ['Study and research', 'papers lectures school'], notes: ['Notes and files', 'documents storage cloud'], design: ['Design and websites', 'slides pictures presentation'], plan: ['Tasks and calendar', 'todo projects meetings'], code: ['Code', 'developer programming git deploy'], more: ['Everything else', ''], own: ['Added by you', ''] };
 const FIRST = ['notion', 'canva', 'consensus', 'dropbox', 'todoist', 'gamma', 'github', 'zapier'];
@@ -36,18 +36,34 @@ function connectCard(a) {
 }
 
 /* ---------- signing in to the AIs ---------- */
-const joining = {};
-const joinBtn = a => { const s = info(a).state; if (!BUILT.includes(a)) return ''; if (joining[a]) return `<span class="soft joinw">${joining[a] === 'install' ? 'Installing. This can take a minute.' : 'Finish signing in in your browser.'}</span><button class="b" data-a="joinStop" data-v="${a}">Stop</button>`; return s === 'missing' ? `<button class="b go ${a}" data-a="joinGet" data-v="${a}">Install</button>` : s === 'signin' ? `<button class="b go ${a}" data-a="signin" data-v="${a}">Sign in</button>` : ''; };
+const joining = {}; // what each one is doing: { how, stage, url, code }
+const putIn = a => BUILT.includes(a) || kindOf(a) === 'opencode', PROG = { claude: 'Claude Code', chatgpt: 'Codex', gemini: 'Antigravity CLI' }, prog = a => PROG[a] || 'OpenCode';
+// What is going on, and what can be done about it. They stand apart where there is room for a line of text.
+function joinSay(a) {
+  const x = joining[a]; if (!x) return '';
+  if (x.how === 'install') return x.stage === 'runtime' ? 'Adding a part of Windows it needs. Windows may ask you to allow it.' : `Getting ${prog(a)} from its makers. This can take a few minutes.`;
+  return x.code ? `Type this code on OpenAI’s page: <b class="ghc">${esc(x.code)}</b>` : 'Finish signing in in your browser. This page notices when you are done.';
+}
+function joinActs(a) {
+  const s = info(a).state, x = joining[a]; if (!putIn(a)) return '';
+  if (x) return `${x.code ? `<button class="b go ${a}" data-a="joinCode" data-v="${a}">Copy and open the page</button>` : x.url ? `${a === 'chatgpt' ? `<button class="b" data-a="joinByCode" data-v="${a}" title="For when the browser says it cannot reach this computer">Use a code</button>` : ''}<button class="b up" data-a="joinPage" data-v="${a}" title="If the page did not open, or you closed it">Open the page again</button>` : ''}<button class="b" data-a="joinStop" data-v="${a}">Stop</button>`;
+  return s === 'missing' ? `<button class="b go ${a}" data-a="joinGet" data-v="${a}">Install</button>` : s === 'signin' && BUILT.includes(a) ? `<button class="b go ${a}" data-a="signin" data-v="${a}">Sign in</button>` : s === 'error' && /Press Repair/.test(info(a).error) ? `<button class="b go ${a}" data-a="joinFix" data-v="${a}" title="Gets ${prog(a)} from its makers again. Your sign-in and chats stay.">Repair</button>` : '';
+}
+const joinBtn = a => `${joining[a] ? `<span class="soft joinw">${joinSay(a)}</span>` : ''}${joinActs(a)}`;
 // Until an AI is ready there is nothing else to do, so this comes first.
 function firstAIs(some) {
   const L = BUILT.filter(a => !S.settings.off[a]), st = a => info(a).state, any = order().some(a => ['ready', 'checking'].includes(st(a))); if (any && (some || !L.some(a => ['missing', 'signin'].includes(st(a))))) return '';
-  return `<div class="sec">Which AIs do you use?</div><p class="soft">Sign in to one or more with the account you already have. You can add others later in Settings.</p><ul class="skl firsts">${L.map(a => `<li class="${a}"><span>${nm(a)}<small>${st(a) === 'ready' ? 'Connected' : st(a) === 'checking' ? 'Checking' : connectText(a)}</small></span>${st(a) === 'ready' ? ic('ok', 'ok') : joinBtn(a)}</li>`).join('')}</ul>`;
+  return `<div class="sec">Which AIs do you use?</div><p class="soft">Sign in to one or more with the account you already have. You can add others later in Settings.</p><ul class="skl firsts">${L.map(a => `<li class="${a}"><span>${nm(a)}<small>${st(a) === 'ready' ? 'Connected' : joining[a] ? joinSay(a) : st(a) === 'checking' ? 'Checking' : connectText(a)}</small></span>${st(a) === 'ready' ? ic('ok', 'ok') : `<span class="joina">${joinActs(a)}</span>`}</li>`).join('')}</ul>`;
 }
 const joinDraw = () => { if (R.v === 'settings') window.part?.('ais'); if (R.v === 'settings' || R.v === 'home' || R.v === 'tools') draw(); };
-async function join(a, how) {
-  if (joining[a]) return; joining[a] = how; joinDraw();
-  try { const s = await (how === 'install' ? plait.install(a) : plait.login(a)); if (s === 'ready') toast(`${AI[a]} is connected.`); else if (how === 'install' && s === 'signin') { delete joining[a]; return join(a, 'login'); } else if (how === 'login') toast(`${AI[a]} is not signed in yet. Try again.`); }
-  catch (e) { if (!/Stopped\.$/.test(e.message)) oops(e); } finally { delete joining[a]; joinDraw(); }
+const joinNews = ({ ai, ...x }) => { const a = joining[ai] ? ai : Object.keys(joining).find(k => kindOf(k) === ai); if (a) { Object.assign(joining[a], x); joinDraw(); } };
+async function join(a, how, extra) {
+  if (joining[a]) return; const me = joining[a] = { how }; joinDraw(); let next = '';
+  try {
+    const s = await (how === 'install' ? plait.install(a, extra) : plait.login(a, extra));
+    if (s === 'ready') toast(`${AI[a]} is connected.`); else if (how === 'install' && s === 'signin') next = 'login'; else if (how === 'login') toast(`${AI[a]} is not signed in yet. Try again.`);
+  } catch (e) { if (!/Stopped\.$/.test(e.message)) oops(e); } finally { if (joining[a] === me) delete joining[a]; joinDraw(); }
+  if (next) return join(a, next);
 }
 // Which space is in front, so that its memory can follow its files.
 let wasFront = null; function inFront() { const sp = ['space', 'vault'].includes(R.v) ? R.id : R.v === 'work' ? work()?.sp || '' : ''; if (sp !== wasFront) plait.front(wasFront = sp); memory.look(); }
@@ -63,5 +79,7 @@ const appAct = {
   async appVia(id) { const s = S.services.find(x => x.id === id); if (await sure(`Connect ${s.name} through Zapier?`, `${s.name} does not let a new app like Plait sign in by itself. Zapier can reach it. You sign in to Zapier, a separate company with its own account and limits, and add ${s.name} there.`, 'Connect Zapier')) appOn('zapier'); },
   async appOff(id) { const s = S.services.find(x => x.id === id); if (await sure(`Disconnect ${s.name}?`, id === 'github' ? 'Your AIs in Plait stop using GitHub this way. GitHub’s own program on this computer stays signed in.' : 'Plait deletes the sign-in. You can connect it again at any time.', 'Disconnect', true)) plait.dropApp(id).catch(oops); },
   ghCode() { const c = Object.values(S.signing).find(x => x.code)?.code; if (!c) return; navigator.clipboard.writeText(c).catch(() => {}); plait.openLink('https://github.com/login/device'); toast('Code copied. Paste it on GitHub’s page.'); },
-  signin: a => join(a, 'login'), joinGet: a => join(a, 'install'), joinStop: a => plait.stopLogin(a),
+  signin: a => join(a, 'login'), joinGet: a => join(a, 'install'), joinFix: a => join(a, 'install', true), joinStop: a => plait.stopLogin(a),
+  joinPage: a => { if (joining[a]?.url) plait.openLink(joining[a].url); }, async joinByCode(a) { await plait.stopLogin(a); delete joining[a]; join(a, 'login', 'code'); },
+  joinCode(a) { const x = joining[a]; if (!x?.code) return; navigator.clipboard.writeText(x.code).catch(() => {}); plait.openLink(x.url); toast('Code copied. Paste it on OpenAI’s page.'); },
 };

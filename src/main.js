@@ -1,5 +1,5 @@
 // Setup, update and removal run instead of the app.
-const setup = require('./setup'), where = require('./where'), { createUpdater } = require('./update');
+const setup = require('./setup'), where = require('./where'), { createUpdater } = require('./update'), { createUpkeep } = require('./upkeep');
 const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, clipboard, safeStorage, Notification, net } = require('electron');
 const path = require('node:path'), fs = require('node:fs'), os = require('node:os');
 const { createStore } = require('./store'), { createHub } = require('./hub'), { createEngine, DEFAULTS } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom'), browser = require('./browser'), programs = require('./programs'), plugins = require('./plugins'), restore = require('./restore'), skills = require('./skills'), { createPastes } = require('./pastes'), viewer = require('./viewer'), { createVault } = require('./vault'), { setTray } = require('./tray'), { createHandsOverlay } = require('./hands-overlay');
@@ -90,18 +90,22 @@ app.whenReady().then(() => {
   const on = (name, fn) => ipcMain.handle(name, (e, ...a) => { if (e.senderFrame !== win.webContents.mainFrame) throw new Error('Refused'); return fn(...a); });
   on('win', v => v === 'close' ? win.close() : v === 'min' ? win.minimize() : win.isMaximized() ? win.unmaximize() : win.maximize());
   on('clip', (v, x) => { const c = win.webContents; if (['cut', 'copy', 'paste'].includes(v)) c[v](); else if (v === 'replace') c.replaceMisspelling(String(x)); else if (v === 'learn') c.session.addWordToSpellCheckerDictionary(String(x)); else if (v === 'link') clipboard.writeText(String(x)); });
+  const upkeep = createUpkeep({ programs, get: (u, o) => net.fetch(u, o), on: () => settings().update && settings().programs !== false && !process.env.PLAIT_DATA, idle: engine.idle, freed: engine.freed, saved: engine.kept(), keep: engine.keepPrograms, tell: x => tell('programs', x), refreshed: ai => engine.refresh(ai) });
+  programs.updating = ai => upkeep.wait(ai); setInterval(() => upkeep.tick().catch(() => {}), 60000); on('checkPrograms', ai => upkeep.check(ai && vendor(ai)));
   updater = createUpdater({ repo: require('../package.json').repo, version: app.getVersion(), dir: path.join(home, 'updates'), get: (url, o) => net.fetch(url, o), tell: x => tell('update', x) });
-  on('state', () => ({ ...engine.state(), update: updater.now }));
+  on('state', () => ({ ...engine.state(), update: updater.now, programs: upkeep.now() }));
   on('checkUpdate', () => updater.check());
   on('installUpdate', () => { if (updater.install()) app.quit(); });
-  for (const f of ['open', 'send', 'takeBack', 'tell', 'endThread', 'stop', 'answer', 'edit', 'remove', 'restore', 'purge', 'preview', 'refresh', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'checkToolUpdates', 'updateTool', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff', 'memory', 'dropNote', 'addNote', 'front', 'connectApp', 'dropApp', 'cancelApp', 'addApp', 'setHands']) on(f, (...a) => engine[f](...a));
+  for (const f of ['open', 'send', 'takeBack', 'tell', 'endThread', 'stop', 'answer', 'edit', 'remove', 'restore', 'purge', 'preview', 'context', 'compact', 'refresh', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'checkToolUpdates', 'updateTool', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff', 'memory', 'dropNote', 'addNote', 'front', 'connectApp', 'dropApp', 'cancelApp', 'addApp', 'setHands']) on(f, (...a) => engine[f](...a));
   on('find', q => engine.find(String(q)));
   on('settings', s => { engine.settings(s); look(settings()); engine.startSync(); });
   // Signing in to an AI, or installing its program. One at a time for each, and it can be stopped.
   const doing = new Map(), once = (key, fn) => { if (doing.has(key)) return doing.get(key).done; const stop = new AbortController(), done = fn(stop.signal).finally(() => doing.delete(key)); doing.set(key, { stop, done }); return done; };
-  on('login', ai => once(vendor(ai), async signal => { if (ai === 'chatgpt') await Promise.race([ais.codexLogin(web), new Promise((_, no) => signal.addEventListener('abort', () => no(new Error('Stopped.'))))]); else await programs.login(ai, signal); await engine.refresh(ai); return engine.state().info[ai].state; }));
-  on('install', ai => once(vendor(ai), async signal => { await programs.install(ai, signal); await engine.refresh(ai); return engine.state().info[ai].state; }));
-  on('stopLogin', ai => { doing.get(ai)?.stop.abort(); });
+  const step = (ai, x) => tell('joining', { ai, ...x }), state = async ai => { await engine.refresh(ai); return engine.state().info[ai].state; };
+  on('login', (ai, how) => once(vendor(ai), async signal => { if (ai === 'chatgpt') await ais.codexLogin(web, { byCode: how === 'code', signal, say: x => step(ai, x) }); else await programs.login(ai, signal, x => step(ai, x)); return state(ai); }));
+  // An AI the user added is named by its own id, and its program by its kind.
+  on('install', (ai, anew) => { const own = settings().custom.find(c => c.id === ai && !c.gone)?.kind; return once(vendor(own || ai), async signal => { await programs.install(own || ai, signal, { anew: anew === true, say: stage => step(ai, { stage }) }); return engine.state().info[ai] ? state(ai) : 'ready'; }); });
+  on('stopLogin', async ai => { const x = doing.get(settings().custom.find(c => c.id === ai)?.kind || ai); x?.stop.abort(); await x?.done.catch(() => {}); });
   // These change the vendor program itself, so its list is read again afterwards.
   const then = fn => async (ai, ...a) => { await fn(vendor(ai), ...a); await engine.refresh(ai); };
   on('catalog', (ai, q) => plugins.catalog(vendor(ai), String(q || ''))); on('plugin', then(plugins.plugin)); on('pluginOptions', n => plugins.options(n)); on('pluginConfigure', (n, v) => plugins.configure(n, v));
@@ -126,7 +130,13 @@ app.whenReady().then(() => {
   on('dataFolder', () => shell.showItemInFolder(path.join(dir, 'plait.db')));
   const size = () => +(['', '-wal'].reduce((n, x) => { try { return n + fs.statSync(path.join(dir, 'plait.db' + x)).size; } catch { return n; } }, 0) / 1e6).toFixed(1);
   on('facts', () => ({ root: settings().root || root, mb: size(), version: app.getVersion() }));
-  on('importChats', async () => { const f = await oneFile({ title: 'Choose your export file', filters: [{ name: 'Export', extensions: ['zip', 'json'] }] }); return f && engine.importChats(require('./import').readExport(f)); });
+  // Chats from the websites come in official export files. Plait looks for one in Downloads only while the person waits for it.
+  const bring = require('./bring').createBring({ dir: app.getPath('downloads'), found: x => tell('bring', x) }); on('bringWatch', yes => bring.watch(!!yes)); app.on('before-quit', () => bring.close());
+  on('importChats', async paths => {
+    const L = Array.isArray(paths) ? paths.map(String).filter(path.isAbsolute) : (await dialog.showOpenDialog(win, { title: 'Choose your export files', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Export', extensions: ['zip', 'json', 'html', 'htm', 'tgz', 'gz'] }] })).filePaths; if (!L.length) return null;
+    const { chats, skipped, bad } = require('./import').readExports(L); if (!chats.length && bad.length) throw new Error(bad[0].error);
+    return { ...engine.importChats(chats), skipped: skipped + bad.length, ais: chats.reduce((n, c) => ({ ...n, [c.ai]: (n[c.ai] || 0) + 1 }), {}) };
+  });
   on('backup', async () => { const { filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), `Plait backup ${new Date().toLocaleDateString('sv')}.plait`), filters: [{ name: 'Plait backup', extensions: ['plait'] }] }); if (!filePath) return false; await engine.backup(filePath); return true; });
   on('restoreBackup', async () => {
     const f = await oneFile({ title: 'Choose a backup', filters: [{ name: 'Plait backup', extensions: ['plait'] }] }); if (!f) return;
@@ -151,6 +161,6 @@ app.whenReady().then(() => {
   win.on('focus', () => engine.focus(true)); win.on('blur', () => engine.focus(false));
   win.webContents.on('did-finish-load', () => look(settings()));
   // The vendor programs are heavy: wait for the first screen, and reuse a check from the last ten minutes.
-  win.webContents.once('did-finish-load', () => setTimeout(() => { engine.startSync(); engine.refresh(undefined, 6e5); if (settings().update) { if (setup.installed) updater.check(true); engine.checkToolUpdates(true); } }, 1200));
+  win.webContents.once('did-finish-load', () => setTimeout(() => { require('./find').nameCodex(); engine.startSync(); engine.refresh(undefined, 6e5); if (settings().update) { if (setup.installed) updater.check(true); engine.checkToolUpdates(true); } }, 1200));
   setInterval(() => { if (settings().update) { if (setup.installed) updater.check(true); engine.checkToolUpdates(true); } }, 864e5); // it can stay open for weeks
 });

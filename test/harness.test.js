@@ -1,6 +1,6 @@
 // What keeps work from being lost: undo, sessions, retries, handoff, checks and teams.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
-const { catchUp } = require('../src/lib'), custom = require('../src/custom'), { createEngine } = require('../src/engine'), { createHub } = require('../src/hub'), { createStore } = require('../src/store');
+const { catchUp } = require('../src/handoff'), custom = require('../src/custom'), { createEngine } = require('../src/engine'), { createHub } = require('../src/hub'), { createStore } = require('../src/store');
 
 const ok = { ok: true, tokens: { in: 1, cached: 0, out: 1 }, model: 'm' };
 function setup(script, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-h-')), more = {}) {

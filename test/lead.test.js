@@ -1,0 +1,86 @@
+// Who does what, when a chat is compacted, and that the AIs' programs are found, installed and kept up to date.
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const route = require('../src/route'), { spark } = require('../src/spark'), fold = require('../src/fold'), { catchUp, gist, point } = require('../src/handoff'), find = require('../src/find'), { createUpkeep } = require('../src/upkeep'), programs = require('../src/programs');
+const custom = require('../src/custom'), { createEngine } = require('../src/engine'), { createHub } = require('../src/hub'), { createStore } = require('../src/store');
+
+const ok = { ok: true, tokens: { in: 1, cached: 0, out: 1 }, model: 'm' }, temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'plait-l-'));
+function setup(script, emit = () => {}) {
+  const dir = temp(), store = createStore(path.join(dir, 't.db')), runs = [], asked = [];
+  const ais = { info: async () => ({ state: 'ready', windows: [], commands: [], models: [], mcp: [], plugins: [] }), connect(ai, o) { const c = { dead: true, turn: async (text, on) => { const r = { ai, ...o, text }; runs.push(r); await null; return script(r, on, runs.length); }, close() {} }; return c; } };
+  const engine = createEngine({ store, ais, custom, createHub, keys: { get: () => '', set() {} }, data: dir, root: path.join(dir, 'files'), emit(t, d) { emit(t, d); if (t === 'asks') d.forEach(a => { asked.push(a); engine.answer(a.id, { ok: true, always: true }); }); } });
+  return { store, runs, asked, engine, one: () => store.get('work:' + engine.state().works[0].id), idle: async () => { for (let i = 0; engine.state().busy.length; i++) { if (i > 1500) throw new Error('stuck'); await new Promise(r => setTimeout(r, 10)); } }, end() { engine.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } };
+}
+const callHub = async (r, name, a) => { const x = await fetch(r.hub.url, { method: 'POST', headers: { authorization: 'Bearer ' + r.hub.token }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: a } }) }); return JSON.parse((await x.text()).match(/data: (.*)/)[1]).result; };
+
+test('a message that several heads do better is seen, a small one is left alone', () => {
+  const of = t => spark(t)?.id;
+  for (const [t, id] of [['Find me five peer reviewed sources on sleep and memory', 'find'], ['Do a literature review about coral bleaching', 'find'], ['Give me some ideas for a science fair project', 'ideas'], ['Can you fact-check this paragraph about the French revolution?', 'check'], ['What are the pros and cons of SQLite for a small shop?', 'choose'], ['Rename this setting across the whole codebase and fix what breaks', 'wide'],
+    ['I want the sign in to be easy, please look into why it fails on a clean computer today.\n\nAlso, I want you to add a page that shows how much is left of every plan and make it pretty.\n\nThen can you change how chats are imported, because it does not work for my friend at all.', 'big']]) assert.equal(of(t), id, t);
+  for (const t of ['hi', 'Thanks, that works', 'What is a mitochondrion?', 'Fix the typo in line 3', 'Just give me one idea for a title', 'Rewrite this paragraph so that it sounds friendlier', 'Find sources on sleep, but do it yourself', 'Explain how photosynthesis works for my exam', '/compare which source is best for this essay', 'Continue where you stopped', 'Why does this function return undefined?']) assert.equal(of(t), undefined, t);
+  assert.equal(spark('Find me five sources on sleep and memory', 'off'), null);
+});
+test('parts are spread over the AIs where other heads are the point, and kept with able ones otherwise', () => {
+  const can = [{ ai: 'claude', web: true, model: l => 'c-' + l }, { ai: 'chatgpt', web: true, model: l => 'g-' + l }, { ai: 'x', web: false, model: l => 'x-' + l }], batch = (kind, n, c = can, rows = []) => { const taken = {}; return Array.from({ length: n }, () => { const p = route.pick({ kind, can: c, lead: 'claude', taken, rows }); taken[p.ai] = (taken[p.ai] || 0) + 1; return p.ai; }); };
+  assert.equal(new Set(batch('ideas', 3)).size, 3); assert.ok(!batch('find', 6).includes('x'), 'it cannot search'); assert.notEqual(batch('check', 1)[0], 'claude', 'someone else checks');
+  assert.equal(batch('code', 1)[0], 'claude'); assert.ok(!batch('ideas', 4, can.map(c => c.ai === 'chatgpt' ? { ...c, left: 2 } : c)).slice(0, 3).includes('chatgpt'), 'almost used up');
+});
+test('a level goes up only when the model was the problem, and down after good results', () => {
+  const row = (l, x) => ({ k: 'code', a: 'claude', l, m: 'm-' + l, ...x }), m = l => 'm-' + l, at = (rows, asked) => route.levelFor(rows, 'code', 'claude', asked, m);
+  assert.equal(at([]), 'standard'); assert.equal(at([row('standard', { ok: false, why: 'model' })]), 'heavy'); assert.equal(at([row('standard', { ok: false, why: 'env' }), row('standard', { ok: false, why: 'brief' })]), 'standard');
+  const good = Array.from({ length: 4 }, () => row('standard', { ok: true })); assert.equal(at(good), 'light'); assert.equal(at([...good, row('light', { ok: false, why: 'model' })]), 'standard'); assert.equal(at(good, 'heavy'), 'heavy'); assert.equal(route.levelFor([], 'hard', 'claude', '', m), 'heavy');
+  assert.deepEqual([route.verdict({ report: 'x\nDONE' }).ok, route.verdict({ report: 'x\nBLOCKED: no file' }).why, route.verdict({ error: 'Claude stopped without a report.' }).why, route.verdict({ error: 'x', limit: true }).why], [true, 'brief', 'model', 'env']);
+});
+test('threads may be left to Plait: it chooses who, and remembers how it went', async () => {
+  const s = setup(async (r, on, n) => { if (!r.hub) { on.text('Found it.\nDONE'); return ok; } on.session('s'); on.text('Lead'); if (n === 1) { const x = await callHub(r, 'run_agents', { tasks: [{ title: 'A', brief: 'Look for a', kind: 'find' }, { title: 'B', brief: 'Look for b', kind: 'find' }] }); on.text(x.content[0].text); } return ok; });
+  await s.engine.refresh(); await s.engine.send({ ai: 'claude', text: 'go' }); await s.idle(); const T = s.one().segs[0].m.filter(m => m.th); assert.equal(T.length, 2); assert.equal(new Set(T.map(t => t.ai)).size, 2); assert.ok(T.every(t => t.kind === 'find' && t.level === 'standard'));
+  assert.equal(s.store.get('routes').length, 2); assert.ok(s.store.get('routes').every(r => r.ok)); assert.equal(s.asked[0].canAlways, true); s.end();
+});
+
+test('Plait compacts early enough, later while warm than after a rest, and never for nothing', () => {
+  const big = { size: 1e6, base: 20000 }; assert.equal(fold.point('auto', big), 200000); assert.equal(fold.point('auto', big, true), 100000); assert.equal(fold.point('auto', { size: 200000, base: 20000 }), 100000); assert.equal(fold.point('off', big), 0); assert.equal(fold.point(150000, big), 150000);
+  assert.ok(fold.point(150000, { size: 32000, base: 5000 }) <= 27200, 'never above what fits'); assert.ok(fold.point('auto', { size: 16000, base: 9000 }) >= 13000, 'its instructions alone are not a long chat');
+  assert.equal(fold.due('auto', { ...big, used: 150000, at: 1 }, 1e9), true); assert.equal(fold.due('auto', { ...big, used: 150000, at: 1e9 }, 1e9), false);
+});
+test('a long chat goes on from notes in a new session, and older messages can be read by number', async () => {
+  let used = 5000; const news = [], s = setup(async (r, on, n) => { on.session(r.session || 's' + n); on.context({ used, size: 200000 }); if (/^look up/m.test(r.text)) on.text((await callHub(r, 'read_work', { id: '#1' })).content[0].text); else on.text('Answer ' + n); return ok; }, (t, d) => { if (t === 'context') news.push(d); });
+  const id = await s.engine.send({ ai: 'claude', text: 'Always write in British English.' }), go = async text => { await s.engine.send({ id, ai: 'claude', text }); await s.idle(); }; await s.idle();
+  assert.equal(s.engine.context(id, 'claude').used, 5000); used = 130000; await go('more'); assert.equal(s.runs[1].session, 's1'); assert.equal(s.engine.context(id, 'claude').fold, 100000);
+  used = 6000; await go('look up the first'); assert.equal(s.runs[2].session, undefined); assert.match(s.runs[2].text, /British English/); const w = s.one(), f = w.segs[0].m.find(m => m.r === 'fold'); assert.equal(f.from, 130000); assert.ok(f.to < 10000); assert.match(w.segs[0].m.at(-1).t, /User: Always write in British English/);
+  await go('and on'); assert.equal(s.runs[3].session, 's3'); assert.ok(!/earlier_conversation/.test(s.runs[3].text)); const c = s.engine.context(id, 'claude'); assert.equal(c.folds.length, 1); assert.equal(c.folds[0].why, 'auto');
+  const h = s.engine.compact(id, 'claude'); assert.ok(h.to <= h.from); assert.equal(s.engine.context(id, 'claude').folds.at(-1).why, 'hand'); assert.throws(() => s.engine.compact(id, 'claude'), /holds nothing/); await go('after'); assert.equal(s.runs[4].session, undefined); assert.match(s.runs[4].text, /British English/);
+  await new Promise(r => setTimeout(r, 450)); assert.ok(news.length); s.end();
+});
+test('when its own program shortened the chat, what you asked for goes along once more', async () => {
+  const s = setup((r, on, n) => { on.session('s1'); if (n === 2) { on.context({ own: true, from: 90000 }); on.context({ used: 20000, size: 1e6 }); } else on.context({ used: 90000, size: 1e6 }); on.text('a' + n); return ok; });
+  const id = await s.engine.send({ ai: 'claude', text: 'Never use tables.' }); await s.idle(); for (const t of ['two', 'three', 'four']) { await s.engine.send({ id, ai: 'claude', text: t }); await s.idle(); }
+  assert.equal(s.runs[2].session, 's1'); assert.match(s.runs[2].text, /Never use tables/); assert.ok(!/Never use tables/.test(s.runs[3].text)); assert.equal(s.engine.context(id, 'claude').folds[0].why, 'own'); s.end();
+});
+test('notes keep what was asked and ruled out, and leave out chatter', () => {
+  const m = []; for (let i = 0; i < 60; i++) m.push({ r: 'you', t: i % 5 ? 'yes' : `Topic ${i}. ${'Some words about it. '.repeat(20)}You must never touch file-${i}.txt.` }, { r: 'ai', t: 'Let me look at that.' }, { r: 'tool', name: 'Bash', t: 'x' + i, ok: false, out: 'boom ' + i }, { r: 'ai', t: `Result ${i} is ready. ${'It went well and here is why. '.repeat(30)}` });
+  const w = { t: 'Long', files: [], sessions: {}, segs: [{ ai: 'claude', m }] }, c = catchUp(w, 'chatgpt', Infinity, 16000, { ask: 'What about file-5.txt?', look: true });
+  assert.ok(c.text.length < 17500, String(c.text.length)); const kept = [...Array(12).keys()].filter(i => c.text.includes(`never touch file-${i * 5}.txt`)).length; assert.ok(kept >= 11, String(kept)); assert.ok(!/User: yes/.test(c.text.split('(The newest')[0])); assert.ok(!/boom 3\b/.test(c.text)); assert.match(c.text, /read_work/);
+  assert.equal(catchUp(w, 'chatgpt', Infinity, 16000).text, catchUp(w, 'chatgpt', Infinity, 16000).text); assert.match(gist(`First thing. ${'Filler here. '.repeat(50)}Do not delete it. ${'Filler there. '.repeat(50)}Last thing.`, 120), /First thing\. .*Do not delete it\..*Last thing\./); assert.ok(!/Let me/.test(point('Let me check.\n\nThe cause is the cache.', 200)));
+});
+
+test('Codex is found by its real name, never by a helper program beside it', () => {
+  const dir = temp(), put = f => fs.writeFileSync(path.join(dir, f), ''); for (const f of ['codex-code-mode-host.exe', 'codex-command-runner.exe', 'codex-windows-sandbox-setup.exe']) put(f); assert.equal(find.codexIn(dir), undefined);
+  put('codex-x86_64-pc-windows-msvc.exe'); assert.equal(path.basename(find.codexIn(dir)), 'codex-x86_64-pc-windows-msvc.exe'); fs.writeFileSync(path.join(dir, 'codex-package.json'), JSON.stringify({ entrypoint: '..\\evil.exe' })); assert.equal(path.basename(find.codexIn(dir)), 'codex-x86_64-pc-windows-msvc.exe'); fs.rmSync(dir, { recursive: true });
+});
+test('an installation is believed only when the program starts, and the next way is tried', async () => {
+  const tried = []; const ways = [['one', async () => { tried.push(1); throw new Error('no network'); }], ['two', async () => { tried.push(2); return 'odd'; }]], was = find.find;
+  const env = { PATH: process.env.PATH, LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: process.env.USERPROFILE, APPDATA: process.env.APPDATA, ProgramFiles: process.env.ProgramFiles }, dir = temp(); try { Object.assign(process.env, { PATH: dir, LOCALAPPDATA: dir, USERPROFILE: dir, APPDATA: dir, ProgramFiles: dir }); await assert.rejects(programs.install('gemini', undefined, { ways }), /Antigravity CLI could not be installed\. one: no network two: odd/); } finally { Object.assign(process.env, env); fs.rmSync(dir, { recursive: true }); } assert.deepEqual(tried, [1, 2]); assert.equal(find.find, was);
+});
+test('the programs update while nothing uses them, and a broken one is put right', async () => {
+  let v = '1.0.0', broken = false, idle = false, inUse = true, now = 1e9; const did = [], did2 = [], P = { has: a => a === 'chatgpt' ? ['C:\\x\\codex.exe'] : null, starts: async () => broken ? { ok: false } : { ok: true, say: 'codex-cli ' + v }, run: async (c, a) => { did.push(a[0]); broken = true; return { code: 1, out: 'locked' }; }, install: async (a, _, o) => { did.push('repair ' + o.anew); broken = false; v = '1.2.0'; } };
+  const u = createUpkeep({ programs: P, get: async () => ({ ok: true, json: async () => ({ version: '1.2.0' }) }), idle: (a, peek) => peek || idle, on: () => true, tell() {}, alive: async () => inUse, clock: () => now, settle: 0, freed: () => did2.push(1) });
+  await u.tick(); assert.deepEqual(did, [], 'not right after the start'); now += 4 * 60000; await u.tick(); assert.equal(u.now().chatgpt.state, 'waiting'); idle = true; await u.tick(); assert.equal(u.now().chatgpt.state, 'waiting', 'open in a terminal'); inUse = false;
+  await u.tick(); assert.deepEqual(did, ['update', 'repair true']); assert.equal(u.now().chatgpt.version, '1.2.0'); assert.equal(u.now().chatgpt.state, 'latest'); assert.equal(u.now().chatgpt.was, '1.0.0'); await u.tick(); assert.equal(did.length, 2, 'once a day'); assert.equal(did2.length, 2, 'what was held is let go again');
+});
+test('a new first number waits for Plait', async () => {
+  const did = [], u = createUpkeep({ programs: { has: a => a === 'claude' ? ['claude'] : null, starts: async () => ({ ok: true, say: '2.1.0' }), run: async () => { did.push(1); return { code: 0, out: '' }; } }, get: async () => ({ ok: true, json: async () => ({ version: '3.0.0' }) }), idle: () => true, on: () => true, tell() {} });
+  await u.check(); assert.equal(u.now().claude.state, 'held'); assert.equal(did.length, 0);
+});
+test('a long message that is shortened says how to read the rest', () => {
+  const w = { t: 'x', files: [], sessions: {}, segs: [{ ai: 'claude', m: [{ r: 'you', t: 'Row. '.repeat(9000) }, { r: 'ai', t: 'ok' }] }] };
+  assert.match(catchUp(w, 'x', Infinity, 16000, { look: true }).text, /left out here\. To read them: read_work with id "#1", and find/); assert.ok(!/read_work/.test(catchUp(w, 'x', Infinity, 16000).text));
+});

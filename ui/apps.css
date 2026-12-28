@@ -19,3 +19,5 @@
 .upnote{color:var(--accent);font-weight:550}.seg3 .b em.up{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-left:6px;vertical-align:middle}
 .logo.ltr{display:grid;font-style:normal;place-items:center;padding:0;font-weight:650;font-size:16px;background:var(--well);color:var(--ink)}
 #prov .found .apps{margin:0}#prov .found .skl li+li{border-top:1px solid color-mix(in oklch,var(--soft) 17%,transparent)}#prov .lbl.own{margin-top:14px;padding-top:14px;border-top:1px solid color-mix(in oklch,var(--soft) 17%,transparent)}#prov .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:10px}
+.joina{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;flex:none}.firsts .ghc,.joinw .ghc{font-size:17px;letter-spacing:.1em;color:var(--ink);user-select:all}
+.progv{display:block;font-weight:400}.progv+.progv{margin-top:6px}

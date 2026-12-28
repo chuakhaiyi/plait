@@ -1,4 +1,4 @@
-/* global modelName, kindOf, BUILT, HUE, sure, $, esc, S, plait, AI, I, ic, nm, info, tight, k, clip, connectText, skillList, saveSettings, todayTokens, outUntil, until, clock, draw, nav, toast, oops, reduced, applyLook, works */
+/* global join, PROG, modelName, kindOf, BUILT, HUE, sure, $, esc, S, plait, AI, I, ic, nm, info, tight, k, clip, connectText, skillList, saveSettings, todayTokens, outUntil, until, clock, draw, nav, toast, oops, reduced, applyLook, works */
 // The settings page. Every control is named by its place in S.settings, for example "load.claude".
 const SECTIONS = [['ais', 'Your AIs'], ['together', 'Working together'], ['skills', 'Skills'], ['ask', 'Permissions'], ['write', 'Writing'], ['alerts', 'Notifications'], ['look', 'Look'], ['sync', 'Chat sync'], ['data', 'Your data'], ['keys', 'Shortcuts'], ['about', 'About']];
 let spot = 'ais', openAi = '', facts = null;
@@ -46,11 +46,16 @@ function aiCard(a, i) {
   <div class="acts">${joinBtn(a)}<button class="b up" data-a="refresh" data-v="${a}">Check connection</button>${added ? `<button class="b" data-a="provider" data-v="${a}">Edit</button><button class="b" data-a="dropai" data-v="${a}">Remove</button>` : `<button class="b" data-a="toolsof" data-v="${a}">See its plugins and tools</button>`}</div>` : ''}</div></div></li>`;
 }
 const updateText = () => { const u = S.update || {}; return ({ checking: 'Looking for a new version.', loading: `Downloading ${esc(u.version || '')}${u.percent ? `, ${u.percent}%` : ''}.`, ready: `${esc(u.version || '')} is ready. It installs when you restart.`, latest: 'You have the newest version.', error: esc(u.error || '') })[u.state] || ''; };
+// Claude Code, Codex and the Antigravity CLI, with their versions.
+const progList = () => { const L = BUILT.filter(a => S.programs?.[a]?.version || S.programs?.[a]?.state), any = L.some(a => ['checking', 'updating'].includes(S.programs[a].state)), tell = p => ({ checking: 'Looking for a new version.', updating: `Updating${p.latest ? ` to ${esc(p.latest)}` : ''}.`, latest: p.was ? `Updated from ${esc(p.was)}.` : 'Newest version.', waiting: `${p.latest ? esc(p.latest) + ' is out' : 'Waiting to look'}. It updates when the program is not in use.`, held: `${esc(p.latest || '')} is a big change. Plait waits until it works with it.`, error: esc(p.error || 'The update did not work.') })[p.state] || (p.at ? `Checked ${clock(p.at)}.` : '');
+  return line(L.length ? L.map(a => `<span class="progv">${nm(a)} <span class="soft">${esc(PROG[a])} ${esc(S.programs[a].version)}. ${tell(S.programs[a])}</span></span>`).join('') : 'Versions', L.length ? '' : 'Look now to see which versions you have.', `<button class="b up" data-a="checkPrograms" ${any ? 'disabled' : ''}>${any ? 'Checking…' : 'Check for updates'}</button>`); };
 const PARTS = {
   ais: () => `<p class="lead">The first one answers new work. When it is out or turned off, the next one is offered. Drag to reorder.</p><ul id="ais" class="sort">${S.settings.order.map(aiCard).join('')}</ul><button class="b up addai" data-a="provider">${ic('plus')}Add another AI</button>
     <div class="set tall"><div><b>What every AI should know about you</b><p>Added to every AI’s instructions, so keep it short.</p></div><textarea class="fld" data-text="about" rows="3" maxlength="2000" placeholder="For example: I study biology. Keep answers short and show your sources." aria-label="What every AI should know about you">${esc(S.settings.about)}</textarea></div>`,
   together: () => line('AIs asking each other', 'One AI can put a question to another. It uses both plans.', seg('relay', [['ask', 'Ask me'], ['allow', 'Always allow'], ['off', 'Off']]))
-    + line('How much the next AI gets', 'When you switch, it receives the messages it has not seen, newest first.', seg('history', [['short', 'Short'], ['normal', 'Normal'], ['long', 'Long']])),
+    + line('How much the next AI gets', 'When you switch, it gets the newest messages whole and short notes on the older ones. It can look up the rest.', seg('history', [['short', 'Short'], ['normal', 'Normal'], ['long', 'Long']]))
+    + line('Open threads by itself', 'For finding sources, ideas, checks and big tasks, an AI splits the work over several helpers. Plait picks the AI and model for each part, and learns which do well.', seg('threads', [['off', 'Off'], ['auto', 'When it helps'], ['more', 'Often']]))
+    + line('Compact long chats', 'When an AI holds a lot of a chat, it goes on from short notes. Answers stay quick and use less of your plan. The chat itself stays complete.', `<button class="switch acc" role="switch" data-a="compactFlip" aria-checked="${S.settings.compact !== 'off'}" aria-label="Compact long chats"><i></i></button>`),
   skills: () => `<p class="lead">Type / and the name in any message. A skill can stay with one AI, or let that AI lead the others.</p>${skillList()}`,
   ask: () => line('Permission mode', 'How much an AI can do without asking first. It applies to every chat, and you can also switch it in the message box.', seg('edits', [['ask', 'Ask me'], ['allow', 'Auto-edit'], ['full', 'No guardrails']]))
     + line('Commands and plugins', 'In Ask me and Auto-edit, Plait shows the exact command first. No guardrails runs them without asking.', `<span class="soft">${S.settings.edits === 'full' ? 'Runs without asking' : 'Always asks'}</span>`)
@@ -76,7 +81,7 @@ const PARTS = {
     + line('Narrow sidebar', '', flip('slim', 'Narrow sidebar'))),
   sync: () => `<p class="lead">Chats you have in these programs appear in Plait while it is open, and you can continue them here.</p>`
     + [['claude', 'Claude Code and the Code tab in the Claude app'], ['chatgpt', 'Codex app, terminal and editor'], ['gemini', 'Antigravity CLI, checked when you open Plait or return to it']].map(([a, t]) => line(nm(a), t, flip('sync.' + a, `Sync ${AI[a]}`))).join('')
-    + line('Chats from claude.ai and chatgpt.com', 'These websites offer no way for an app to sync live. Ask them for your export file, then add it here. Adding a newer file updates the same chats.', '<button class="b up" data-a="import">Add export file</button>'),
+    + line('Chats from claude.ai, chatgpt.com and gemini.google.com', 'These websites offer no way for an app to sync live. Plait shows you how to get your chats as a file, and brings them in.', '<button class="b up" data-a="chats">Bring them in</button>'),
   data: () => group('Where it is kept', line('Folder for files', `<span class="path">${esc(facts?.root || '')}</span>`, '<button class="b up" data-a="root">Change</button>')
     + line('Your conversations', `${works.size.toLocaleString()} saved on this computer only${facts ? `, ${facts.mb} MB` : ''}. Plait has no server.`, '<button class="b up" data-a="dataFolder">Show in folder</button>'))
     + group('Backup and deleting', line('Backup', 'One file with all conversations and settings.', '<button class="b up" data-a="backup">Save backup</button><button class="b" data-a="restoreBackup">Restore</button>')
@@ -84,11 +89,15 @@ const PARTS = {
   keys: () => `<div class="two">${group('Anywhere', keys([['Ctrl N', 'New'], ['Ctrl K', 'Find'], ['Ctrl ,', 'Settings'], ['Esc', 'Close or stop']]))}${group('In a message', keys([['/', 'Commands and skills'], ['@', 'Ask another AI'], ['/swarm', 'Start a team'], [S.settings.enter === 'ctrl' ? 'Ctrl Enter' : 'Enter', 'Send']]))}</div>`,
   about: () => group('Version', line(`Plait ${esc(facts?.version || '')}`, updateText(), S.update?.state === 'ready' ? '<button class="b go acc" data-a="installUpdate">Restart and update</button>' : `<button class="b up" data-a="checkUpdate" ${['checking', 'loading'].includes(S.update?.state) ? 'disabled' : ''}>Check for updates</button>`)
     + line('Update by itself', 'Looks when Plait opens, and once a day. It installs when you quit or restart Plait.', flip('update', 'Update by itself')))
+    + group('The AIs’ own programs', `${progList()}${line('Keep them up to date', S.settings.update ? 'Looks once a day and updates while no AI works. If a new version does not start, Plait puts it right.' : 'Off while “Update by itself” is off.', flip('programs', 'Keep the AI programs up to date'))}`)
     + group('On this computer', line('Keep running when I close the window', 'Plait stays by the clock, so answers and automations carry on. Right-click it there to quit.', flip('tray', 'Keep running when I close the window'))
     + line('Open Plait when Windows starts', S.settings.tray ? 'It waits by the clock, without opening the window.' : '', flip('startup', 'Open when Windows starts'))
     + line('Use less memory', 'Draws without the graphics card. Turn this off if scrolling is not smooth. Changes the next time you open Plait.', flip('lean', 'Use less memory')))
     + group('Help and credits', line('Help', 'Independent app. Not made or endorsed by Anthropic, OpenAI or Google.', '<button class="b up" data-a="copyInfo">Copy details for support</button>')
-    + line('Thanks to', 'Ideas in Plait’s own skills come from pstack by Lauren Tan, which is open source under the MIT licence. The memory of a space takes its idea from graphify and its look from Obsidian.', '<a class="b up" href="https://github.com/cursor/plugins/tree/main/pstack">See pstack</a>')),
+    + line('Thanks to pstack', 'Ideas in Plait’s own skills. By Lauren Tan, open source under the MIT licence.', '<a class="b up" href="https://github.com/cursor/plugins/tree/main/pstack">See pstack</a>')
+    + line('Thanks to Advanced Delegation', 'Choosing the right AI and model for each thread. By Nous Research, open source under the MIT licence.', '<a class="b up" href="https://github.com/NousResearch/hermes-official-plugins/tree/main/advanced-delegation">See Advanced Delegation</a>')
+    + line('Thanks to context-mode', 'What makes compacting good. By Mert Koseoglu.', '<a class="b up" href="https://github.com/mksglu/context-mode">See context-mode</a>')
+    + line('And to', 'graphify for the idea of a memory for each space, and Obsidian for its look.', '')),
 };
 function settingsPage(m) {
   m.innerHTML = `<div class="sets"><div class="rail" role="navigation" aria-label="Settings"><h1>Settings</h1><svg aria-hidden="true"><path/><path class="on"/></svg>${SECTIONS.map(([id, t]) => `<button data-a="jump" data-v="${id}" ${id === spot ? 'aria-current="true"' : ''}>${t}</button>`).join('')}</div><div class="setb">${SECTIONS.map(([id, t]) => `<section id="set-${id}"><h2>${t}${rule}</h2><div>${PARTS[id]()}</div></section>`).join('')}</div></div>`;
@@ -131,7 +140,8 @@ const setAct = {
     const now = Object.keys(MARKS).find(k => MARKS[k] === I[a]), by = k => S.settings.order.find(x => x !== a && AI[x] && I[x] === MARKS[k]), i = BUILT.includes(a) ? a : SPARE[S.settings.custom.findIndex(c => c.id === a) % SPARE.length];
     pop(el, `<p class="lbl">Symbol for ${AI[a]}</p><div class="grid marks ${a}">${Object.entries(MARKS).map(([k, d]) => { const o = by(k), t = BUILT.includes(k) ? `${AI[k]}’s own` : k[0].toUpperCase() + k.slice(1); return `<button class="b ico" data-p="${k}" aria-pressed="${k === now}" aria-label="${t}${o ? `, used by ${AI[o]}` : ''}" title="${t}${o ? ` · used by ${AI[o]}` : ''}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></button>`; }).join('')}</div>`, k => { S.settings.marks = { ...S.settings.marks, [a]: k }; if (k === i) delete S.settings.marks[a]; shut(); applyLook(); saveSettings(); draw(); document.querySelector(`[data-a="mark"][data-v="${a}"]`)?.focus({ preventScroll: true }); });
   },
-  async import() { try { const r = await plait.importChats(); if (r) toast(`${r.added} chats added, ${r.updated} updated.`); } catch (e) { oops(e); } },
+  compactFlip() { S.settings.compact = S.settings.compact === 'off' ? 'auto' : 'off'; saveSettings(); part('together'); },
+  async checkPrograms() { try { S.programs = await plait.checkPrograms(); part('about'); } catch (e) { oops(e); } },
   async root() { const f = await plait.pickFolder(); if (!f) return; S.settings.root = f; await saveSettings(); facts = await plait.facts(); part('data'); toast('New spaces will use this folder. Existing files stay where they are.'); },
   dataFolder() { plait.dataFolder(); },
   async backup() { try { if (await plait.backup()) toast('Backup saved.'); } catch (e) { oops(e); } },
@@ -160,7 +170,7 @@ function provider(id) {
     <label class="lbl" for="pm">Model</label><input class="fld" id="pm" value="${esc(S.settings.models[id] || '')}" placeholder="Leave empty to choose from its list later" spellcheck="false">
     <div class="lbl">Colour</div><div class="grid" id="ph">${dots()}</div><p class="note" id="pe" role="alert"></p>
     <div class="acts"><button class="b go acc" value="yes">${id ? 'Save' : 'Add'}</button>${id ? '' : '<button type="button" class="b" data-back>Back</button>'}<button type="button" class="b" data-close>Cancel</button></div></form>`; (p.name ? $('pk') : $('pn')).focus(); };
-  const own = () => { d.innerHTML = `<form method="dialog"><h2>${id ? `Edit ${esc(p.name)}` : 'Add OpenCode'}</h2>${id ? '' : `<p class="soft">Plait runs the OpenCode program on this computer. If you do not have it, <a href="https://opencode.ai/download">get OpenCode</a> first.</p>
+  const own = () => { d.innerHTML = `<form method="dialog"><h2>${id ? `Edit ${esc(p.name)}` : 'Add OpenCode'}</h2>${id ? '' : `<p class="soft">Plait runs the OpenCode program on this computer. If it is not here yet, Plait gets it for you after you press Add. No account is needed.</p>
     <p class="soft">It starts with a free model that, by OpenCode’s policy, is not trained on what you send. Other free models may be, and each one says so. A model that costs money is used only if you choose it. Free models can change or end at any time, and OpenCode’s do not answer side questions such as /btw.</p>`}
     <label class="lbl" for="pn">Name</label><input class="fld" id="pn" maxlength="30" value="${esc(p.name)}" required>
     <div class="lbl">Colour</div><div class="grid" id="ph">${dots()}</div><p class="note" id="pe" role="alert"></p>
@@ -172,7 +182,7 @@ function provider(id) {
   };
   d.onsubmit = async e => {
     e.preventDefault(); e.stopPropagation();
-    try { const n = await plait.addProvider({ id: id || undefined, name: $('pn').value, hue, ...(p.kind ? { kind: p.kind } : { url: $('pu').value, key: $('pk').value, model: $('pm').value }) }); d.close(); openAi = n; part('ais'); } catch (x) { $('pe').textContent = String(x.message).replace(/^Error invoking remote method '\w+': (Error: )?/, ''); }
+    try { const n = await plait.addProvider({ id: id || undefined, name: $('pn').value, hue, ...(p.kind ? { kind: p.kind } : { url: $('pu').value, key: $('pk').value, model: $('pm').value }) }); d.close(); openAi = n; part('ais'); if (p.kind && !id) { await plait.refresh(n); if (info(n).state === 'missing') join(n, 'install'); } } catch (x) { $('pe').textContent = String(x.message).replace(/^Error invoking remote method '\w+': (Error: )?/, ''); }
   };
   id ? p.kind ? own() : form() : list(); d.showModal();
 }

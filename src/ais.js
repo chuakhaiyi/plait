@@ -1,27 +1,9 @@
 // The three AIs. Each one is the vendor's own program, unmodified, signed in by the user.
 // Plait never sees or stores a password or login token.
 const { spawn, execFile } = require('node:child_process');
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { privateIp } = require('./address'), opencode = require('./opencode'), { steps, view, acpView } = opencode, { claudeHelpers, codexHelpers, geminiHelpers } = require('./helpers');
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { find, PROGRAM } = require('./find'), { privateIp } = require('./address'), opencode = require('./opencode'), { steps, view, acpView } = opencode, { claudeHelpers, codexHelpers, geminiHelpers } = require('./helpers');
 
 const home = os.homedir();
-function find(name) {
-  const dirs = [...(process.env.PATH || '').split(path.delimiter), path.join(home, '.local', 'bin'),
-    path.join(process.env.LOCALAPPDATA || '', 'agy', 'bin'), path.join(process.env.APPDATA || '', 'npm')].filter(path.isAbsolute);
-  for (const d of dirs) {
-    const exe = path.join(d, name + (process.platform === 'win32' ? '.exe' : ''));
-    if (fs.existsSync(exe)) return [exe];
-    const js = path.join(d, 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
-    if (name === 'codex' && fs.existsSync(js)) return ['node', js];
-    const oc = path.join(d, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'); if (name === 'opencode' && fs.existsSync(oc)) return [oc];
-  }
-  // What Plait installed through winget. Windows only adds those folders for programs started later.
-  const kept = path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WinGet'), link = path.join(kept, 'Links', name + '.exe'), pack = { claude: 'Anthropic.ClaudeCode_', codex: 'OpenAI.Codex_', agy: 'Google.AntigravityCLI_' }[name];
-  if (process.platform !== 'win32' || !pack || !path.isAbsolute(kept)) return null; if (fs.existsSync(link)) return [link];
-  try { const all = path.join(kept, 'Packages'), dir = fs.readdirSync(all).find(d => d.startsWith(pack)), L = dir ? fs.readdirSync(path.join(all, dir)) : [], f = L.find(f => f.toLowerCase() === name + '.exe') || L.find(f => f.startsWith(name + '-') && f.endsWith('.exe')); if (f) return [path.join(all, dir, f)]; } catch { /* nothing was installed that way */ }
-  return null;
-}
-const PROGRAM = { claude: 'claude', chatgpt: 'codex', gemini: 'agy', opencode: 'opencode' };
-
 const live = new Set();
 function open(ai, args, opts = {}) {
   const cmd = find(PROGRAM[ai]);
@@ -83,6 +65,7 @@ const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))])
    connect(ai, o) gives { turn(text, on), close(), dead }.
    o: { cwd, session, fork, model, effort, hub, consult, light, system, edits, web, may }. may(paths): whether an agent may write them, null if it only reads. on: { text, tool, ask, session, usage, think, plan, helper }, see helpers.js for the last one.
    think(text): a piece of its visible thinking, a new thought starts with an empty line. plan([{ t, state: done | now | todo }]): the whole plan, each time it changes.
+   context({ used, size, parts, own, from }): how much it holds now, in tokens. own: its program has just shortened the conversation by itself.
    steer(text, heard, id): a message for the turn that is running. Resolves to false when there is none; heard() is called when the AI has it.
    unsteer(id): takes such a message back. Resolves to false when it was read already. hold: how long to wait before steer, where there is no unsteer. patient: also wait until your open questions are answered.
    halt(id): ends one helper. Resolves to false when that is not possible.
@@ -94,6 +77,12 @@ const refusal = e => /model/i.test(e) && /not (supported|available|exist|found|i
 /* ---------- Claude ---------- */
 const claudeWindows = r => r && [['five_hour', '5 hours'], ['seven_day', 'Week'], ['seven_day_opus', 'Opus week'], ['seven_day_sonnet', 'Sonnet week']]
   .filter(([k]) => r[k]).map(([k, name]) => ({ name, left: Math.max(0, Math.round(100 - r[k].utilization)), resets: Date.parse(r[k].resets_at) || null }));
+// Its own list of what fills it. auto: where Claude Code would compact by itself.
+const CLAUDE_PARTS = { system_prompt: 'instructions', messages: 'messages', memory_files: 'memory', skills: 'skills', custom_agents: 'agents', agents: 'agents' };
+function claudeContext(r) {
+  if (!(r?.totalTokens > 0)) return null; const parts = (r.categories || []).filter(c => c.tokens > 0 && (c.kind ? c.kind === 'used' : !/free|buffer/i.test(c.id || c.name || ''))).map(c => ({ id: CLAUDE_PARTS[c.id] || (/tool/i.test(c.id || c.name || '') ? 'tools' : 'other'), name: String(c.name || ''), tokens: c.tokens }));
+  return { used: r.totalTokens, ...(r.maxTokens > 0 && { size: r.maxTokens }), ...(parts.length && { parts }), ...(r.isAutoCompactEnabled !== false && { auto: r.autoWindowAhead || r.autoCompactThreshold || 0 }) };
+}
 function claudeControl(child) {
   let n = 0; const wait = new Map();
   child.on('close', () => wait.forEach(r => r(null)));
@@ -171,6 +160,7 @@ function claude(o) {
     if (!cur) return; const { on } = cur;
     if (j.type === 'user' && j.isReplay) { const i = cur.told.findIndex(x => x.text === j.message?.content); if (i >= 0) { clearTimeout(cur.late); cur.told.splice(i, 1)[0].heard(); } return; } // Claude has read it
     if (j.type === 'system' && j.subtype === 'init') { cur.model = j.model; if (!o.consult) on.session?.(j.session_id); return; }
+    if (j.type === 'system' && j.subtype === 'compact_boundary') on.context?.({ own: true, from: j.compact_metadata?.pre_tokens || 0 });
     if (j.type === 'control_request' && j.request.subtype === 'can_use_tool') {
       const q = j.request, isQ = q.tool_name === 'AskUserQuestion';
       const a = o.consult ? { ok: /^(Write|Edit)$/.test(q.tool_name) && !!o.may?.([q.input.file_path]) } : await on.ask(isQ
@@ -185,7 +175,7 @@ function claude(o) {
     kids.got(j); if (cur.over && (j.type === 'stream_event' || j.type === 'assistant')) { clearTimeout(cur.over); cur.over = null; }
     if (cur.more && !kids.out() && !cur.over && j.type === 'system') cur.over = after(cur, 30000);
     if (j.parent_tool_use_id) return; // helpers' inner chatter
-    show.got(j);
+    show.got(j); if (j.type === 'stream_event' && j.event.type === 'message_start') { const u = j.event.message?.usage; if (u) on.context?.({ used: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) }); }
     if (j.type === 'stream_event' && j.event.type === 'content_block_delta' && j.event.delta.type === 'text_delta') {
       cur.held += j.event.delta.text;
       if (!cur.wrote && cur.held.length < 12) return; // an error is also streamed as text, so wait for the first words
@@ -203,6 +193,7 @@ function claude(o) {
       // A message that came too late for this answer gets one of its own right after it, so the turn is not over.
       if (!j.is_error && cur.told.length) { cur.wrote = false; cur.held = ''; cur.late = after(cur, 20000); return; }
       end({ ok: !j.is_error, limit: j.is_error ? cur.limit : null, model: cur.model, error, refused: refusal(error), tokens: n });
+      if (!o.consult) { const c = claudeContext(await within(ctl.ask('get_context_usage'), 15000)), size = Math.max(0, ...Object.values(j.modelUsage || {}).map(m => m.contextWindow || 0)); if (c || size) on.context?.({ ...(size && { size }), ...c }); }
       const use = await within(ctl.ask('get_usage'), 20000); if (use?.rate_limits) on.usage?.(claudeWindows(use.rate_limits));
     }
   });
@@ -291,7 +282,8 @@ function chatgpt(o) {
     if (!cur) return; const { on } = cur; cur.kids.got(method, p); if (method === 'thread/tokenUsage/updated') { const u = p.tokenUsage.last; cur.tokens.in += u.inputTokens; cur.tokens.cached += u.cachedInputTokens; cur.tokens.out += u.outputTokens; } // a helper's tokens count too
     if (method === 'item/started' && p.item.type === 'fileChange') cur.files.set(p.item.id, p.item.changes); // so that a question about them can show them
     if (p.threadId && p.threadId !== thread) return; // a helper's words, and the end of its turn, are not the answer's
-    cur.show(method, p);
+    cur.show(method, p); if (method === 'thread/tokenUsage/updated') { const u = p.tokenUsage; on.context?.({ used: u.last.totalTokens || u.last.inputTokens + u.last.outputTokens, size: u.modelContextWindow || 0 }); }
+    if (method === 'item/completed' && p.item.type === 'contextCompaction') on.context?.({ own: true });
     if (method === 'item/agentMessage/delta') { if (cur.last && cur.last !== p.itemId) on.text('\n\n'); cur.last = p.itemId; cur.streamed.add(p.itemId); on.text(p.delta); }
     if (method === 'item/completed' && p.item.type === 'agentMessage' && !cur.streamed.has(p.item.id)) on.text(p.item.text);
     if (method === 'item/completed' && p.item.type === 'commandExecution') on.result?.(p.item.id, !p.item.exitCode && p.item.status !== 'failed', p.item.aggregatedOutput || '');
@@ -358,15 +350,19 @@ async function codexInfo(cwd) {
   } finally { kill(c.child); }
 }
 // OpenAI's own browser sign-in. The program keeps the login, Plait only opens the page.
-async function codexLogin(openUrl) {
-  let ended; const result = new Promise(r => { ended = r; });
+// byCode: a page and a short code to type there. It works where the browser cannot reach this computer back: another program holds the port, a firewall, a VPN.
+// say({ url, code }): what the person needs when the page did not open by itself.
+async function codexLogin(openUrl, { byCode, say = () => {}, signal } = {}) {
+  let ended; const result = new Promise(r => { ended = r; }), stop = new Promise((_, no) => signal?.addEventListener('abort', () => no(Object.assign(new Error('Stopped.'), { no: true })), { once: true })); stop.catch(() => {});
   const c = await codexOpen({ note: (m, p) => m === 'account/login/completed' && ended(p) });
+  c.child.on('close', () => ended({ success: false, error: 'Codex closed before the sign-in was finished.' }));
+  const ours = u => { if (!/^https:\/\/([\w-]+\.)*(openai|chatgpt)\.com\//.test(u || '')) throw new Error('Codex gave an unexpected sign-in address.'); return u; };
   try {
-    const r = await c.call('account/login/start', { type: 'chatgpt' });
-    if (!/^https:\/\/([\w-]+\.)*openai\.com\//.test(r.authUrl || '')) throw new Error('Codex gave an unexpected sign-in address.');
-    openUrl(r.authUrl);
-    const p = await within(result, 300000);
-    if (!p?.success) throw new Error(p?.error || 'Sign-in was not finished in five minutes.');
+    let r = null; if (!byCode) try { r = await c.call('account/login/start', { type: 'chatgpt' }); } catch (e) { if (signal?.aborted) throw e; }
+    if (r) { say({ url: ours(r.authUrl) }); openUrl(r.authUrl); }
+    else { r = await c.call('account/login/start', { type: 'chatgptDeviceCode' }); say({ url: ours(r.verificationUrl), code: String(r.userCode || '').slice(0, 20) }); }
+    const p = await Promise.race([within(result, 15 * 60000), stop]);
+    if (!p?.success) throw new Error(p?.error || 'The sign-in was not finished in fifteen minutes.');
   } finally { kill(c.child); }
 }
 
@@ -398,7 +394,7 @@ function gemini(o) {
     return { outcome: choice ? { outcome: 'selected', optionId: choice.optionId } : { outcome: 'cancelled' } };
   };
   const note = (method, p) => {
-    const u = p.update; if (method !== 'session/update' || !u || !cur?.asked || (p.sessionId && p.sessionId !== session)) return; cur.show(u); cur.kids.got(u); if (cur.kids.mine(u)) return;
+    const u = p.update; if (method !== 'session/update' || !u || !cur?.asked || (p.sessionId && p.sessionId !== session)) return; cur.show(u); cur.kids.got(u); if (cur.kids.mine(u)) return; if (u.sessionUpdate === 'usage_update' && u.used > 0) cur.on.context?.({ used: u.used, size: u.size || 0 });
     if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') cur.on.text(u.content.text);
     if (u.sessionUpdate === 'tool_call') cur.on.tool?.({ id: u.toolCallId, name: (u.name || u.kind || 'Tool').replace(/_/g, ' '), detail: (u.title || '').slice(0, 300), path: u.kind === 'edit' ? u.locations?.[0]?.path : undefined }); if (u.sessionUpdate === 'tool_call_update' && u.status === 'failed') cur.on.result?.(u.toolCallId, false, JSON.stringify(u.rawOutput || u.content || ''));
   };
@@ -457,8 +453,10 @@ async function agyInfo(cwd) {
 }
 
 const INFO = { claude: claudeInfo, chatgpt: codexInfo, gemini: agyInfo, opencode: () => { if (!find('opencode')) throw Object.assign(new Error('opencode is not installed on this computer.'), { missing: true }); return opencode.info(text); } };
+// What a program prints when it does not know a command, which says nothing to a person.
+const ODD = /try '?--help'?|unrecognized subcommand|unexpected argument|unknown (command|option|flag)|flag provided but not defined/i;
 async function info(ai, cwd) {
-  try { return await INFO[ai](cwd); } catch (e) { return { state: e.missing ? 'missing' : 'error', error: e.message, windows: [], commands: [], models: [], mcp: [], plugins: [] }; }
+  try { return await INFO[ai](cwd); } catch (e) { return { state: e.missing ? 'missing' : 'error', error: ODD.test(e.message) ? `The ${PROGRAM[ai]} program on this computer is too old or damaged, and does not know what Plait asks for. Press Repair.` : e.message, windows: [], commands: [], models: [], mcp: [], plugins: [] }; }
 }
 
 module.exports = { find, PROGRAM, codexOpen, agyOpen, connect, refusal, info, codexLogin, kill, killAll, claudeWindows, codexWindows, agyWindows, toolLine, claudeView, codexView };

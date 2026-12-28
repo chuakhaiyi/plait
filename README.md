@@ -19,7 +19,7 @@ This repository is the source code. **To use Plait, [download it here](https://g
 
 ### Several AIs, one piece of work
 
-Any AI can carry on where another stopped. It gets what you asked for from the start, the last failures and the newest messages. With `/swarm`, one AI splits a big task and leads the others. You approve the team first, and each agent can write only the files it was given.
+Any AI can carry on where another stopped. It gets the newest messages whole and short notes on the rest, and can look up any older message. Long chats are compacted the same way, for every AI. For research, ideas, checks and big tasks an AI opens threads by itself, and Plait picks the AI and model for each part. With `/swarm`, one AI splits a big task and leads the others. You approve the team first, and each agent can write only the files it was given.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/team-dark.webp">
@@ -150,6 +150,10 @@ Plait's own skills take ideas from [pstack](https://github.com/cursor/plugins/tr
 - `/swarm`: racing several AIs on one task, retrying a part that failed, and asking for proof.
 - `/review`, `/council` and `/compare`: separate opinions first, then checking each claim.
 - `/automation`: runs that are safe to repeat, never blocking on the user for small choices, and showing proof of the result.
+
+Choosing the AI and model for each thread follows ideas from [Advanced Delegation](https://github.com/NousResearch/hermes-official-plugins/tree/main/advanced-delegation) by Nous Research (MIT licence), whose model routing is by Ziad Osama El-Boshy: go by the kind of work, start with the cheapest that does it well, learn from results, and move up only when the model was the problem.
+
+Compacting learned from [context-mode](https://github.com/mksglu/context-mode) by Mert Koseoglu: keep what is open rather than what is recent, and leave a pointer to everything that is left out. Plait uses none of its code.
 
 The memory of a space takes the idea of a linked map for AIs from graphify, and its look from the graph view of Obsidian. Its code is Plait's own.
 

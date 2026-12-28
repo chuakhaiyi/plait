@@ -173,6 +173,7 @@ function run(o, on) {
         un.end();
       } catch (e) { if (stop.signal.aborted) throw new Error('Stopped.'); if (e.message.startsWith(p.name + ':')) x.error = e; un.end(); x.end = ''; }
       if (usage) { tokens.in += usage.prompt_tokens || 0; tokens.out += usage.completion_tokens || 0; tokens.cached += usage.prompt_tokens_details?.cached_tokens || 0; }
+      if (say) on.context?.({ used: usage?.prompt_tokens ? usage.prompt_tokens + (usage.completion_tokens || 0) : Math.ceil((size(messages) + heavy) / 3.5), size: holds });
       if (stop.signal.aborted) throw new Error('Stopped.'); return x;
     };
     // When removing old results is not enough, the model writes notes for itself and goes on from those.
@@ -181,7 +182,7 @@ function run(o, on) {
       let from = messages.length; while (from > 1 && size(messages.slice(from - 1)) < room() * .3) from--; while (from < messages.length && messages[from].role === 'tool') from++;
       if (from > 3 && messages.length > 5) {
         let notes = ''; squeeze(.85); try { notes = (await hear(await post(true, { role: 'user', content: 'Room is running out. Write notes so that you can go on without the messages above: what the user asked for with every rule they gave, what is done with file names, what you found, what failed, and what is left. Only the notes.' }))).said.trim(); } catch (e) { if (stop.signal.aborted) throw e; }
-        if (notes) { const at = messages.indexOf(mine), keep = at > 0 && at < from ? [{ role: 'user', content: cut(mine.content, Math.floor(room() * .15)) }] : [], tail = messages.slice(from); messages.splice(1, messages.length, ...keep, { role: keep.length ? 'assistant' : 'user', content: `Notes on the work so far:\n${cut(notes, Math.floor(room() * .25))}` }, ...(keep.length && tail[0]?.role !== 'user' ? [{ role: 'user', content: 'Go on from your notes.' }] : []), ...tail); read.clear(); }
+        if (notes) { const at = messages.indexOf(mine), keep = at > 0 && at < from ? [{ role: 'user', content: cut(mine.content, Math.floor(room() * .15)) }] : [], tail = messages.slice(from); messages.splice(1, messages.length, ...keep, { role: keep.length ? 'assistant' : 'user', content: `Notes on the work so far:\n${cut(notes, Math.floor(room() * .25))}` }, ...(keep.length && tail[0]?.role !== 'user' ? [{ role: 'user', content: 'Go on from your notes.' }] : []), ...tail); read.clear(); on.context?.({ own: true }); }
       }
       squeeze();
     };

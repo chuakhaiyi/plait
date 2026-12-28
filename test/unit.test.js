@@ -1,5 +1,5 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-const { catchUp, compose, command, brief, title, register } = require('../src/lib');
+const { compose, command, brief, title, register } = require('../src/lib'), { catchUp } = require('../src/handoff');
 const { createEngine } = require('../src/engine'), { createHub, tools } = require('../src/hub'), { createStore } = require('../src/store');
 const custom = require('../src/custom');
 const { refusal, claudeWindows, codexWindows, agyWindows } = require('../src/ais');
