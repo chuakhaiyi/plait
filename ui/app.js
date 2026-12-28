@@ -1,4 +1,4 @@
-/* global autosPage, autoCard, autoAct, tidy, again, md, filesCard, diffView, patch, about, finder, unfind, unlook, land, jump:writable, rowMenu, rich, moreAct, exportMenu, sources, $, esc, plait, marked, DOMPurify, I, SP, HUE, ic, LOGO, AI, lanes, cord, pop, shut, op, toast */
+/* global autosPage, autoCard, autoAct, tidy, again, md, filesCard, diffView, patch, about, finder, unfind, unlook, land, jump:writable, rowMenu, rich, moreAct, exportMenu, sources, $, esc, plait, marked, DOMPurify, I, SP, HUE, ic, LOGO, AI, lanes, ribbon, bend, cord, pop, shut, op, toast */
 const reduced = matchMedia('(prefers-reduced-motion:reduce)'), dark = matchMedia('(prefers-color-scheme:dark)');
 let S, works, R = { v: 'home' }, pick = {}, fresh = false, from = '', many = 60, cost = { key: '', n: 0, count: 0 };
 
@@ -152,7 +152,7 @@ function status(w) {
   if (w.limit) return `${AI[w.limit.ai]} reached its limit. Ready to continue.`;
   return (w.due ? `Due ${due(w.due)}. ` : '') + (w.last || names(w));
 }
-const row = (w, spot) => { const live = !w.chat && S.busy.includes(w.id), c = live ? cord(w).replace(/^(.*)(<path class="a"[^>]*d="([^"]+)"\/>)/s, '$1$2<path class="flow" d="$3"/>') : cord(w); return `<button class="row ${held.has(w.id) ? 'held' : ''} ${live ? `running ${last(w)}` : ''}" data-a="work" data-v="${esc(w.id)}"><span><strong>${w.pin ? ic('up', 'pin') : ''}${esc(w.t)}</strong><small>${spot?.t ? lit(spot.t) : esc(status(w))}</small></span>${c}<time>${when(w.at || w.created)}</time></button>`; };
+const row = (w, spot) => { const live = !w.chat && S.busy.includes(w.id), c = cord(w, live); return `<button class="row ${held.has(w.id) ? 'held' : ''} ${live ? `running ${last(w)}` : ''}" data-a="work" data-v="${esc(w.id)}"><span><strong>${w.pin ? ic('up', 'pin') : ''}${esc(w.t)}</strong><small>${spot?.t ? lit(spot.t) : esc(status(w))}</small></span>${c}<time>${when(w.at || w.created)}</time></button>`; };
 const words = () => $('q').value.toLowerCase().split(/\s+/).filter(x => /[\p{L}\p{N}]/u.test(x));
 const lit = t => { const ws = words().map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')); return ws.length ? t.split(new RegExp(`(${ws.join('|')})`, 'gi')).map((x, i) => i % 2 ? `<mark>${esc(x)}</mark>` : esc(x)).join('') : esc(t); };
 function groups(L) {
@@ -192,9 +192,9 @@ function thread(w) {
     let h;
     if (i) {
       const ks = Object.keys(L[i]).sort((a, b) => (L[i][a] === 0) - (L[i][b] === 0));
-      h = `<div class="cross ${s.ai} ${fresh && i === w.segs.length - 1 ? 'new' : ''}"><svg viewBox="0 0 44 72" aria-hidden="true">${ks.map(a => { const p = L[i - 1][a], q = L[i][a]; return `<path class="cross-p" pathLength="1" stroke="var(--${a})" stroke-width="${p === q ? 2 : q === 0 ? 5 : 3.5}" opacity="${p === q ? .4 : 1}" d="M${x(p)} 0C${x(p)} 40 ${x(q)} 32 ${x(q)} 72"/>`; }).join('')}</svg><p>${nm(s.ai)} <span class="soft">continued from ${AI[w.segs[i - 1].ai]}</span></p></div>`;
+      h = `<div class="cross ${s.ai} ${fresh && i === w.segs.length - 1 ? 'new' : ''}"><svg viewBox="0 0 44 72" aria-hidden="true">${ks.map(a => { const p = L[i - 1][a], q = L[i][a], wd = v => v ? 2 : 5; return ribbon(p === q ? [[0, x(p), wd(p)], [72, x(p), wd(p)]] : bend(0, 72, x(p), x(q), wd(p), wd(q)), { ai: a, down: true, cls: 'cross-p' }); }).join('')}</svg><p>${nm(s.ai)} <span class="soft">continued from ${AI[w.segs[i - 1].ai]}</span></p></div>`;
     } else h = `<div class="cross"><span></span><p style="padding:8px 0">${nm(s.ai)} <span class="soft">started this</span></p></div>`;
-    return h + `<section class="seg" aria-label="${AI[s.ai]}"><div class="lane" aria-hidden="true">${Object.keys(L[i]).map(a => `<i class="${a} ${L[i][a] === 0 ? 'a' : ''} ${i === w.segs.length - 1 ? 'end' : ''}" style="left:${x(L[i][a])}px"></i>`).join('')}</div><div class="says"></div></section>`;
+    return h + `<section class="seg" aria-label="${AI[s.ai]}"><div class="lane" aria-hidden="true"><svg>${Object.keys(L[i]).map(a => { const v = L[i][a] ? 2 : 5; return `<rect fill="var(--${a})" x="${x(L[i][a]) - v / 2}" width="${v}" height="100%"/>${i === w.segs.length - 1 ? `<circle fill="var(--${a})" cx="${x(L[i][a])}" cy="100%" r="${v / 2}"/>` : ''}`; }).join('')}</svg></div><div class="says"></div></section>`;
   });
 }
 const notes = m => m.note ? `<span>${esc(m.note)}</span>` : '';
