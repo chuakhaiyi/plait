@@ -33,7 +33,7 @@ test('is never stale: changed, new, renamed and deleted files', async t => {
 });
 
 test('secrets, ignored files, links and other people\'s folders stay out', async t => {
-  const key = 'sk-ant-api03-abcdefghijklmnopqrstuvwx', { v, cwd, dir, put, space, hits, raw } = make(t, { '.env': 'KEY=zebrafish1', 'passwords.txt': 'zebrafish', 'id_rsa': 'zebrafish', 'node_modules/x/i.js': 'zebrafish', '.gitignore': 'private/\n*.tmp.md\n!keep.tmp.md\n', 'private/a.md': 'zebrafish', 'b.tmp.md': 'zebrafish', 'keep.tmp.md': 'zebrafish yes',
+  const key = 'sk-ant-api03-abcdefghijklmnopqrstuvwx', { v, cwd, dir, put, space, hits, raw } = make(t, { '.env': 'KEY=zebrafish1', 'passwords.txt': 'zebrafish', 'id_rsa': 'zebrafish', 'node_modules/x/i.js': 'zebrafish', 'graphify-out/graph.json': '{"n":"zebrafish"}', '.gitignore': 'private/\n*.tmp.md\n!keep.tmp.md\n', 'private/a.md': 'zebrafish', 'b.tmp.md': 'zebrafish', 'keep.tmp.md': 'zebrafish yes',
     'conf.js': `const token = "${key}";\nconst db = 'postgres://me:hunter2pass@host/x';\nlet password = "correcthorse";\nconst token2 = makeToken(user.id);\n` });
   const out = path.join(dir, '..', 'outside'); fs.mkdirSync(out); fs.writeFileSync(path.join(out, 'o.md'), 'zebrafish'); fs.symlinkSync(out, path.join(cwd, 'link'), 'junction');
   await v.update(space); assert.deepEqual((await hits('zebrafish')).map(x => x.path), ['keep.tmp.md']);

@@ -96,7 +96,7 @@ const PROMISE = /(?:^|[\n.!?:]\s*)(?:now,? |next,? |first,? |okay,? |ok,? )?(?:I
 
 const CODE = /\.(m?[jt]sx?|cjs|py|rb|php|java|kt|cs|cpp|cc?|h|go|rs|swift|ps1|sh|html|css|json|sql|r|lua)$/i;
 const quirks = new Map(), kept = new Map(); // what each model turned out not to take, and the open conversations
-const QUIET = /^(ask_user|page|open_page|recall|run_check|read_skill_file|ask_ai)$/;
+const QUIET = /^(ask_user|page|open_page|apps|install_skill|recall|run_check|read_skill_file|ask_ai)$/;
 
 function run(o, on) {
   const stop = new AbortController(), p = o.provider, tokens = { in: 0, cached: 0, out: 0 }, mail = []; let ended = false, halt = null, model = o.model;

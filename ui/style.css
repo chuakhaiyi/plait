@@ -196,6 +196,8 @@ dialog::backdrop{background:oklch(.2 .03 250/.34)}
 #nav,#stage{z-index:1}.brand button{-webkit-app-region:no-drag}
 .brand{margin-bottom:12px}
 .nl em{margin-left:auto;width:9px;height:9px;border-radius:50%;background:var(--chatgpt)}
+.nl em.up{background:var(--accent)}
+.slim .nl em.up{display:block;position:absolute;top:7px;right:7px;width:7px;height:7px}
 #spaces li:hover .nl em{display:none}
 .room{padding-top:10px}
 .meter:hover{background:var(--hover)}.meter:active{transform:scale(.98)}

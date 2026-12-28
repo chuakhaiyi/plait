@@ -1,5 +1,5 @@
 // The user's own MCP servers. Plait talks to them once and offers their tools to every AI, also to those that have no MCP of their own.
-const { spawn, execFile } = require('node:child_process'), fs = require('node:fs'), path = require('node:path'), { reach, why } = require('./reach');
+const { spawn, execFile } = require('node:child_process'), fs = require('node:fs'), path = require('node:path'), { reach, why } = require('./reach'), { compactTool, compactResult } = require('./hands');
 
 const words = s => [...s.matchAll(/"((?:\\"|[^"])*)"|'([^']*)'|(\S+)/g)].map(m => m[1]?.replace(/\\"/g, '"') ?? m[2] ?? m[3]);
 const pairs = text => Object.fromEntries(String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/^([\w-]+)\s*[=:]\s*(.*)$/); if (!m) throw new Error(`Write each key as NAME=value. This line does not fit: ${l.slice(0, 20)}`); return [m[1], m[2]]; }));
@@ -67,17 +67,17 @@ function remote(s, secret) {
 const IDLE = 5 * 60000, soon = (p, ms, name) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(`${name} did not answer in time.`)), ms); })]).finally(() => clearTimeout(t)); };
 // Started on first use and stopped when idle, so that a server you rarely need costs no memory.
 function createServers({ secret, cwd }) {
-  const open = new Map();
+  const open = new Map(), snaps = new Map();
   async function get(s) {
     const old = open.get(s.id); if (old) { const c = await old.ready; if (!c.dead) return old; open.delete(s.id); }
     const x = {}; x.ready = (async () => { const c = s.url ? remote(s, secret(s)) : local(s, secret(s), cwd); x.conn = c; await soon(c.call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'plait', version: '1' } }), s.hands ? 420000 : 90000, s.name); await c.tell('notifications/initialized'); return c; })();
     open.set(s.id, x); try { await x.ready; } catch (e) { x.conn?.close(); open.delete(s.id); throw e; } return x;
   }
-  const stop = id => { const x = open.get(id); clearTimeout(x?.timer); x?.conn?.close(); open.delete(id); };
+  const stop = id => { const x = open.get(id); clearTimeout(x?.timer); x?.conn?.close(); open.delete(id); snaps.delete(id); };
   async function use(s, method, params, ms) { const x = await get(s); clearTimeout(x.timer); x.busy = (x.busy || 0) + 1; try { return await soon((await x.ready).call(method, params), ms, s.name); } finally { if (!--x.busy) { x.timer = setTimeout(() => stop(s.id), IDLE); x.timer.unref?.(); } } }
   return {
-    async tools(s) { const out = []; let cursor; do { const r = await use(s, 'tools/list', cursor ? { cursor } : {}, 60000); out.push(...(r.tools || [])); cursor = r.nextCursor; } while (cursor && out.length < 500); return out.filter(t => !s.hide?.includes(t.name)).map(t => ({ name: t.name, description: String(t.description || '').slice(0, 1000), inputSchema: t.inputSchema || { type: 'object' } })); },
-    call: (s, name, args) => use(s, 'tools/call', { name, arguments: args }, 600000), stop, close: () => { for (const id of [...open.keys()]) stop(id); },
+    async tools(s) { const out = []; let cursor; do { const r = await use(s, 'tools/list', cursor ? { cursor } : {}, 60000); out.push(...(r.tools || [])); cursor = r.nextCursor; } while (cursor && out.length < 500); return out.filter(t => !s.hide?.includes(t.name)).map(t => s.hands ? compactTool(t) : ({ name: t.name, description: String(t.description || '').slice(0, 1000), inputSchema: t.inputSchema || { type: 'object' } })); },
+    async call(s, name, args) { const r = await use(s, 'tools/call', { name, arguments: args }, 600000); if (!s.hands) return r; const st = snaps.get(s.id) || snaps.set(s.id, {}).get(s.id); return compactResult(s.hands, r, st); }, stop, close: () => { for (const id of [...open.keys()]) stop(id); },
   };
 }
 module.exports = { read, line, createServers, where };

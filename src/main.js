@@ -2,7 +2,7 @@
 const setup = require('./setup'), where = require('./where'), { createUpdater } = require('./update');
 const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, clipboard, safeStorage, Notification, net } = require('electron');
 const path = require('node:path'), fs = require('node:fs'), os = require('node:os');
-const { createStore } = require('./store'), { createHub } = require('./hub'), { createEngine, DEFAULTS } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom'), browser = require('./browser'), programs = require('./programs'), plugins = require('./plugins'), restore = require('./restore'), skills = require('./skills'), { createPastes } = require('./pastes'), viewer = require('./viewer'), { createVault } = require('./vault'), { setTray } = require('./tray');
+const { createStore } = require('./store'), { createHub } = require('./hub'), { createEngine, DEFAULTS } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom'), browser = require('./browser'), programs = require('./programs'), plugins = require('./plugins'), restore = require('./restore'), skills = require('./skills'), { createPastes } = require('./pastes'), viewer = require('./viewer'), { createVault } = require('./vault'), { setTray } = require('./tray'), { createHandsOverlay } = require('./hands-overlay');
 
 if (process.env.PLAIT_DATA) app.setPath('userData', process.env.PLAIT_DATA);
 app.setAppUserModelId(app.isPackaged ? 'app.plait.desktop' : 'app.plait.dev'); // Windows lists one shortcut per ID, so a test run must not take the installed app's place in search
@@ -12,7 +12,7 @@ viewer.scheme();
 // Drawing without the graphics card saves about 50 MB. The choice is a file, because it is needed before the settings can be read.
 const GPU = path.join(app.getPath('userData'), 'use-gpu'); if (!fs.existsSync(GPU)) app.disableHardwareAcceleration();
 
-let win, engine, updater, quitting = false; const HIDDEN = '--hidden'; // Windows starts Plait with this, so that it waits by the clock
+let win, engine, updater, overlay, quitting = false; const HIDDEN = '--hidden'; // Windows starts Plait with this, so that it waits by the clock
 // Electron points the Start menu shortcut at whichever copy shows a notification, so a test run stays silent.
 const notify = (o, click) => { if (process.env.PLAIT_DATA) return; const n = new Notification({ silent: true, icon: path.join(__dirname, '../ui/icon.png'), ...o }); n.on('click', click); n.show(); };
 const show = () => { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); };
@@ -24,8 +24,8 @@ function createWindow() {
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#10151a' : '#e2e8ec', icon: path.join(__dirname, '../ui/icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true, webviewTag: true } });
   viewer.guard(win.webContents, { web, tell });
-  win.webContents.setWindowOpenHandler(({ url }) => { web(url); return { action: 'deny' }; });
-  win.webContents.on('will-navigate', (e, url) => { e.preventDefault(); web(url); });
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//i.test(url)) tell('view', { web: url }); else web(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e, url) => { e.preventDefault(); if (/^https?:\/\//i.test(url)) tell('view', { web: url }); else web(url); });
   win.webContents.session.setPermissionRequestHandler((_, p, done) => done(p === 'clipboard-sanitized-write'));
   for (const [name, big] of [['maximize', true], ['unmaximize', false]]) win.on(name, () => win.webContents.send('event', 'big', big));
   win.on('focus', () => win.flashFrame(false));
@@ -41,7 +41,7 @@ function createWindow() {
 app.on('second-instance', (_, _argv, _cwd, x) => { if (x?.quit) return app.quit(); show(); });
 app.on('before-quit', () => { quitting = true; });
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => { const s = engine?.state().settings; engine?.close(); if (s?.update && setup.installed) updater?.install(true); });
+app.on('will-quit', () => { const s = engine?.state().settings; overlay?.close(); engine?.close(); if (s?.update && setup.installed) updater?.install(true); });
 
 const oneFile = async o => (await dialog.showOpenDialog(win, { properties: ['openFile'], ...o })).filePaths[0];
 
@@ -52,8 +52,9 @@ app.whenReady().then(() => {
   fs.mkdirSync(dir, { recursive: true });
   let store; try {
     restore.swapIn(dir); store = createStore(path.join(dir, 'plait.db'));
-    engine = createEngine({ store, ais, custom, createHub, createSync, createVault, keys: createKeys(path.join(home, 'keys.json'), safeStorage), data: dir, root, programs, web: { open: web, page: browser.page, isLocal: browser.isLocal, see: () => browser.see(win), pdf: viewer.toPdf },
+    engine = createEngine({ store, ais, custom, createHub, createSync, createVault, keys: createKeys(path.join(home, 'keys.json'), safeStorage), data: dir, root, programs, web: { open: web, page: browser.page, fetch: browser.fetchFile, pdfText: browser.extractPdfBuffer, netFetch: (u, o) => net.fetch(u, o), isLocal: browser.isLocal, see: () => browser.see(win), pdf: viewer.toPdf },
       emit: (type, d) => {
+        if (type === 'hands') { d?.on ? overlay?.show(d) : overlay?.hide(d?.delay || 0); return; }
         tell(type, d);
         if (type !== 'done') return;
         const s = settings(); if (!s.notify || (d.kind === 'reply' && !s.notifyDone) || !win || win.isFocused()) return;
@@ -64,6 +65,7 @@ app.whenReady().then(() => {
       } });
   } catch (e) { try { store?.close(); } catch { /* already closed */ } return setup.problem('Plait could not open its data', `Your data is in ${dir}. Nothing was changed. The reason given: ${e.message}`, dir, restore.earlier(dir) && (() => { restore.goBack(dir); app.relaunch(); app.exit(0); })); }
   const settings = () => engine.state().settings;
+  overlay = createHandsOverlay({ getSettings: settings, onStop: id => engine.stop(id) });
   if (chose.first) { engine.settings({ startup: !!chose.first.startup, update: chose.first.update !== false }); where.write(home, { app: chose.app, data: chose.data, files: chose.files }); } // asked in setup, used once
 
   Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'editMenu' }, ...(app.isPackaged ? [] : [{ role: 'viewMenu' }]), { role: 'windowMenu' }]));
@@ -92,7 +94,7 @@ app.whenReady().then(() => {
   on('state', () => ({ ...engine.state(), update: updater.now }));
   on('checkUpdate', () => updater.check());
   on('installUpdate', () => { if (updater.install()) app.quit(); });
-  for (const f of ['open', 'send', 'takeBack', 'tell', 'endThread', 'stop', 'answer', 'edit', 'remove', 'restore', 'purge', 'preview', 'refresh', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff', 'memory', 'dropNote', 'addNote', 'front', 'connectApp', 'dropApp', 'cancelApp', 'addApp', 'setHands']) on(f, (...a) => engine[f](...a));
+  for (const f of ['open', 'send', 'takeBack', 'tell', 'endThread', 'stop', 'answer', 'edit', 'remove', 'restore', 'purge', 'preview', 'refresh', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'checkToolUpdates', 'updateTool', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff', 'memory', 'dropNote', 'addNote', 'front', 'connectApp', 'dropApp', 'cancelApp', 'addApp', 'setHands']) on(f, (...a) => engine[f](...a));
   on('find', q => engine.find(String(q)));
   on('settings', s => { engine.settings(s); look(settings()); engine.startSync(); });
   // Signing in to an AI, or installing its program. One at a time for each, and it can be stopped.
@@ -149,6 +151,6 @@ app.whenReady().then(() => {
   win.on('focus', () => engine.focus(true)); win.on('blur', () => engine.focus(false));
   win.webContents.on('did-finish-load', () => look(settings()));
   // The vendor programs are heavy: wait for the first screen, and reuse a check from the last ten minutes.
-  win.webContents.once('did-finish-load', () => setTimeout(() => { engine.startSync(); engine.refresh(undefined, 6e5); if (settings().update && setup.installed) updater.check(true); }, 1200));
-  setInterval(() => { if (settings().update && setup.installed) updater.check(true); }, 864e5); // it can stay open for weeks
+  win.webContents.once('did-finish-load', () => setTimeout(() => { engine.startSync(); engine.refresh(undefined, 6e5); if (settings().update) { if (setup.installed) updater.check(true); engine.checkToolUpdates(true); } }, 1200));
+  setInterval(() => { if (settings().update) { if (setup.installed) updater.check(true); engine.checkToolUpdates(true); } }, 864e5); // it can stay open for weeks
 });

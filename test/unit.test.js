@@ -86,7 +86,7 @@ test('one AI can ask another through Plait, only with a yes, and a bad token get
   await s.engine.refresh();
   setup.onAsk = (e, a) => { assert.equal(a.kind, 'relay'); e.answer(a.id, { ok: true }); };
   const id = await s.engine.send({ ai: 'claude', text: 'ask gemini' }); await s.idle();
-  assert.equal(said[0], 401); assert.equal(said[1], 6); assert.equal(said[2].content[0].text, '42');
+  assert.equal(said[0], 401); assert.equal(said[1], 7); assert.equal(said[2].content[0].text, '42');
   const m = s.one().segs[0].m; assert.deepEqual(m.map(x => x.r), ['you', 'aside', 'ai']); assert.equal(m[1].by, 'claude'); assert.equal(s.runs[1].hub, null);
   setup.onAsk = (e, a) => e.answer(a.id, { ok: false });
   await s.engine.send({ id, ai: 'claude', text: 'again' }); await s.idle(); assert.equal(said[5].isError, true);

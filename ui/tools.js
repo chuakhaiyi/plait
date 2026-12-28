@@ -1,6 +1,7 @@
 /* global BUILT, sure, sec, group, order, $, esc, S, plait, AI, ic, nm, info, clip, slug, connectText, saveSettings, toast, part, R, draw, stale */
 // Skills, MCP servers and plugins: what your AIs can use, and how you add more.
-let tab = 'all', filter = '', working = '';
+let tab = 'all', filter = '', working = ''; const toolUpdating = {};
+const toolUpFor = id => S.toolUpdates?.items?.[id];
 const said = e => String(e?.message || e).replace(/^Error invoking remote method '\w+': (Error: )?/, '');
 const bad = e => toast(said(e));
 const sw = (a, v, on, name) => `<button class="switch acc" role="switch" data-a="${a}" data-v="${esc(v)}" aria-checked="${!!on}" aria-label="${esc(name)}" ${working ? 'disabled' : ''}><i></i></button>`;
@@ -18,18 +19,21 @@ const skillGroups = edit => { const L = allSkills(), own = L.filter(k => k.tag =
 const skillList = () => `${skillGroups()}
   <div class="acts"><button class="b up" data-a="skill" data-v="">${ic('plus')}Write a skill</button><button class="b up" data-a="skillFolder">Add from a folder</button><button class="b up" data-a="skillLink">Add from GitHub</button></div>`;
 function serverRow(s) {
-  const x = S.servers[s.id] || {}, n = x.tools?.length || 0;
-  return item(s.name, !s.on ? 'Off' : x.state === 'error' ? `<span class="warn">${esc(x.error)}</span>` : x.state === 'checking' ? 'Starting. The first time can take a minute.' : `${n} ${n === 1 ? 'tool' : 'tools'}${n ? `: ${esc(clip(x.tools.join(', ').replace(/_/g, ' '), 90))}` : ''}`,
-    `${x.state === 'error' && s.on ? `<button class="b" data-a="mcpTry" data-v="${s.id}">Try again</button>` : ''}<button class="b" data-a="mcpEdit" data-v="${s.id}" aria-label="Edit ${esc(s.name)}">Edit</button>${sw('mcpFlip', s.id, s.on, s.name)}`);
+  const x = S.servers[s.id] || {}, n = x.tools?.length || 0, u = toolUpFor(s.id), up = !!toolUpdating[s.id];
+  const note = up ? `Updating to v${esc(u?.latest || '')}…` : !s.on ? 'Off' : x.state === 'error' ? `<span class="warn">${esc(x.error)}</span>` : x.state === 'checking' ? 'Starting. The first time can take a minute.' : `${n} ${n === 1 ? 'tool' : 'tools'}${n ? `: ${esc(clip(x.tools.join(', ').replace(/_/g, ' '), 90))}` : ''}${u?.hasUpdate ? ` · <span class="upnote">Update v${esc(u.current)} → v${esc(u.latest)}</span>` : ''}`;
+  return item(s.name, note,
+    `${u?.hasUpdate && !up ? `<button class="b go acc" data-a="updateTool" data-v="${esc(s.id)}">Update</button>` : ''}${x.state === 'error' && s.on && !up ? `<button class="b" data-a="mcpTry" data-v="${s.id}">Try again</button>` : ''}<button class="b" data-a="mcpEdit" data-v="${s.id}" aria-label="Edit ${esc(s.name)}" ${up ? 'disabled' : ''}>Edit</button>${sw('mcpFlip', s.id, s.on, s.name)}`);
 }
 // Every word typed has to be somewhere in what is searched.
 const wanted = () => { const L = filter.toLowerCase().split(/\s+/).filter(Boolean); return (...t) => { const x = t.filter(Boolean).join(' ').toLowerCase(); return L.every(w => x.includes(w)); }; };
 const toolTabs = () => ['all', ...BUILT, ...S.settings.custom.filter(p => !p.gone).map(p => p.id)]; // a removed AI is kept only for its name in old chats
 function toolsPage(m) {
-  if (!toolTabs().includes(tab)) tab = 'all'; const own = BUILT.includes(tab);
-  m.innerHTML = `<div class="page parts ${tab === 'all' ? '' : tab}"><div class="ph"><h1>Plugins and tools</h1><div class="r">${own ? `<button class="b up" data-a="refresh" data-v="${tab}" ${working ? 'disabled' : ''}>Check again</button>` : ''}</div></div>
+  if (!toolTabs().includes(tab)) tab = 'all'; const own = BUILT.includes(tab), u = S.toolUpdates || {}, checking = u.state === 'checking', upCount = u.count || 0;
+  const right = own ? `<button class="b up" data-a="refresh" data-v="${tab}" ${working ? 'disabled' : ''}>Check again</button>`
+    : tab === 'all' ? `<button class="b up" data-a="checkToolUpdates" ${checking ? 'disabled' : ''}>${checking ? 'Checking…' : 'Check for updates'}</button>` : '';
+  m.innerHTML = `<div class="page parts ${tab === 'all' ? '' : tab}"><div class="ph"><h1>Plugins and tools</h1><div class="r">${right}</div></div>
   <label class="ask1 tfind">${ic('find')}<input class="bare" id="tf" placeholder="${tab === 'all' ? 'Search apps, skills, plugins and servers' : `Search what ${esc(AI[tab])} can use`}" value="${esc(filter)}" aria-label="Search plugins and tools" spellcheck="false"><button class="b ico" data-a="tclear" aria-label="Clear the search" title="Clear" ${filter ? '' : 'hidden'}>${ic('shut')}</button></label>
-  <div class="seg3" role="group" aria-label="For which AI">${toolTabs().map(a => `<button class="b" data-a="tab" data-v="${a}" aria-pressed="${a === tab}">${a === 'all' ? 'All AIs' : nm(a)}</button>`).join('')}</div><div id="tc">${toolsFound()}</div></div>`;
+  <div class="seg3" role="group" aria-label="For which AI">${toolTabs().map(a => `<button class="b" data-a="tab" data-v="${a}" aria-pressed="${a === tab}">${a === 'all' ? `All AIs${upCount ? '<em class="up" aria-label="Updates available"></em>' : ''}` : nm(a)}</button>`).join('')}</div><div id="tc">${toolsFound()}</div></div>`;
 }
 // Typing changes only what is below the search field, so the caret stays where it is.
 function toolsFind(v) { filter = v; $('tc').innerHTML = toolsFound(); const b = document.querySelector('.tfind button'); if (b) b.hidden = !v; }
@@ -127,6 +131,20 @@ const toolAct = {
   tab(v, b) { tab = v; if (!b?.closest('.empty')) filter = ''; draw(); }, tabKeep(v) { tab = v; draw(1); }, tclear() { filter = ''; draw(); $('tf').focus(); }, toSet(v) { setTimeout(() => document.querySelector(`.rail [data-v="${v}"]`)?.click(), 60); document.querySelector('[data-a="settings"]').click(); },
   skill: v => skillForm(v), mcpEdit: v => serverForm({ id: v }), srvAdd: () => serverForm({ ai: tab }), plugAdd: plugForm, plugSet: plugOptions,
   mcpFlip(v) { const s = S.settings.mcp.find(x => x.id === v); s.on = !s.on; saveSettings(); redraw(); if (s.on) plait.checkServer(v); }, mcpTry(v) { plait.checkServer(v); },
+  async checkToolUpdates() {
+    try {
+      const r = await plait.checkToolUpdates(false);
+      if (r.state === 'error') toast(r.error || 'Could not check for tool updates.');
+      else if (r.count) toast(`${r.count} tool ${r.count === 1 ? 'update' : 'updates'} available.`);
+      else toast('All external tools are up to date.');
+    } catch (e) { bad(e); }
+  },
+  async updateTool(id) {
+    if (toolUpdating[id]) return;
+    toolUpdating[id] = true; redraw();
+    try { const r = await plait.updateTool(id); toast(`Updated to v${r.version}.`); }
+    catch (e) { bad(e); } finally { delete toolUpdating[id]; redraw(); }
+  },
   async skillFolder() { try { const s = await plait.skillFrom(); if (s) skillForm('', s); } catch (e) { bad(e); } },
   skillLink() { dialog(`<h2>Add a skill from GitHub</h2><label class="lbl" for="gl">Link to the skill’s folder</label><input class="fld" id="gl" placeholder="https://github.com/owner/repository/tree/main/skills/name" spellcheck="false" required><p class="soft hintx">The folder must hold a SKILL.md. You can read it before it is added.</p>${foot('Get it')}`, async () => { const s = await plait.skillFrom($('gl').value); setTimeout(() => skillForm('', s), 0); }); },
   plugFlip(v) { const p = info(tab).plugins.find(x => (x.id || x.name) === v), ai = tab; busy(p.on ? `Turning ${p.name} off.` : `Turning ${p.name} on.`, () => plait.plugin(ai, p.on ? 'off' : 'on', v)); },

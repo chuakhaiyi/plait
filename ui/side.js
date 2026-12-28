@@ -59,7 +59,7 @@ const side = (() => {
     button, fit, soon, leave() { stage.classList.remove('who'); box.inert = true; }, draw: fit,
     act: {
       side() { if (wanted()) { mem.on = false; auto.delete(R.id); closed.add(R.id); } else { view.close(); mem.on = true; closed.delete(R.id); } keep(); fit(); },
-      sideAll(v) { all.add(v); fill(); }, sideUrl(v) { plait.openLink(v); }, sideMemory() { const w = work(); act.space(w.sp); act.vault(); },
+      sideAll(v) { all.add(v); fill(); }, sideUrl(v) { view.web(v); }, sideMemory() { const w = work(); act.space(w.sp); act.vault(); },
       sideRules() { const w = work(); act.space(w.sp); const d = document.querySelector('.abt'); if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); $('sab')?.focus(); } },
       sideCite() { const L = sources([work()]); paper(`${L.length} source${L.length > 1 ? 's' : ''}`, 'In BibTeX, for Zotero, Overleaf and others. Open each page before you cite it: an AI can name a page that does not say what it claims.', bib(L)); },
     },

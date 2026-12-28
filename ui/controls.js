@@ -92,10 +92,10 @@ async function rightClick(d) {
   const sel = getSelection(), quote = !d.editable && d.selected && work()?.full && !work().chat && document.querySelector('.talk')?.contains(sel.anchorNode) ? sel.toString().trim() : '';
   const swap = wordAt(from, d.word, d.x, d.y);
   const L = [...d.suggestions.map((s, i) => op('s' + i, ic('pen'), esc(s))), ...(d.word ? [op('learn', ic('plus'), 'Add to dictionary')] : []),
-    ...(d.editable && d.selected ? [op('cut', ic('clip'), 'Cut')] : []), ...(d.selected ? [op('copy', ic('copy'), 'Copy')] : []), ...(quote ? [op('keep', ic('book'), 'Save this passage')] : []), ...(d.editable && d.canPaste ? [op('paste', ic('tray'), 'Paste')] : []), ...(to ? [op('open', ic('globe'), 'Open link')] : []), ...(d.link && (to || !file) ? [op('link', ic('copy'), 'Copy link')] : [])];
+    ...(d.editable && d.selected ? [op('cut', ic('clip'), 'Cut')] : []), ...(d.selected ? [op('copy', ic('copy'), 'Copy')] : []), ...(quote ? [op('keep', ic('book'), 'Save this passage')] : []), ...(d.editable && d.canPaste ? [op('paste', ic('tray'), 'Paste')] : []), ...(to ? [op('open', ic('globe'), 'Open here'), op('openOut', ic('out'), 'Open in default browser')] : []), ...(d.link && (to || !file) ? [op('link', ic('copy'), 'Copy link')] : [])];
   if (file) L.push(`${L.length ? '<hr>' : ''}${fileOps(file)}`);
   if (!L.length) return;
-  pop(spot, L.join(''), v => { shut(); if (/^f-/.test(v)) return fileDo(v, file, spot); from?.focus?.({ preventScroll: true }); if (v === 'keep') return keepPassage(quote); if (v === 'open') return plait.openLink(to); if (/^s\d/.test(v)) { const s = d.suggestions[+v.slice(1)]; swap ? swap(s) : plait.clip('replace', s); } else if (v === 'learn') plait.clip('learn', d.word); else if (v === 'link') plait.clip('link', d.link); else plait.clip(v); });
+  pop(spot, L.join(''), v => { shut(); if (/^f-/.test(v)) return fileDo(v, file, spot); from?.focus?.({ preventScroll: true }); if (v === 'keep') return keepPassage(quote); if (v === 'open') return view.web(to); if (v === 'openOut') return plait.openLink(to); if (/^s\d/.test(v)) { const s = d.suggestions[+v.slice(1)]; swap ? swap(s) : plait.clip('replace', s); } else if (v === 'learn') plait.clip('learn', d.word); else if (v === 'link') plait.clip('link', d.link); else plait.clip(v); });
 }
 
 // A picture that cannot be loaded becomes its description, not a broken icon.

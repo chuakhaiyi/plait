@@ -71,3 +71,21 @@
 @media(max-width:900px){#stage.who{grid-template-columns:0 minmax(0,1fr) 0}}
 /* the chat's own bar has less room while something stands beside it */
 #stage.vr .top .t{display:none}#stage.vr .top [data-a=who]{width:36px;padding:0;justify-content:center;gap:0;font-size:0}
+
+/* built-in browser address bar inside the viewer */
+.vs.vweb{position:relative;gap:6px;padding:0 12px 9px 14px}
+.wnav{display:flex;align-items:center;gap:1px;flex:none}
+.vurl{flex:1;min-width:0;display:flex;align-items:center;gap:7px;height:34px;padding:0 3px 0 11px;border-radius:12px;background:var(--well);box-shadow:inset 0 0 0 1px color-mix(in oklch,var(--soft) 14%,transparent);transition:background .16s,box-shadow .2s}
+.vurl:focus-within{background:var(--lift);box-shadow:var(--edge),var(--s1),0 0 0 2px color-mix(in oklch,var(--accent) 45%,transparent)}
+.vlock{display:flex;color:var(--soft);flex:none}.vlock .i{width:15px;height:15px}
+.vaddr-wrap{position:relative;flex:1;min-width:0;height:100%;display:flex;align-items:center}
+.vshow{position:absolute;inset:0;display:flex;align-items:center;overflow:hidden;white-space:nowrap;pointer-events:none;font-size:13.5px;transition:opacity .12s}
+.vshow b{font-weight:580;color:var(--ink);flex:none}.vshow span{color:var(--soft);overflow:hidden;text-overflow:ellipsis}
+.vaddr{width:100%;height:100%;font-size:13.5px;color:var(--ink);opacity:0;cursor:text}
+.vurl:focus-within .vshow{opacity:0}.vurl:focus-within .vaddr{opacity:1}
+.vout{width:28px!important;min-height:28px!important;border-radius:9px;color:var(--soft)}.vout .i{width:15px!important;height:15px!important}.vout:hover{color:var(--accent);background:var(--hover)}.vout:hover .i{transform:translate(1.5px,-1.5px)}
+.vload{position:absolute;left:0;right:0;bottom:-1px;height:2px;overflow:hidden;opacity:0;pointer-events:none;transition:opacity .25s}
+.vload::after{content:"";position:absolute;inset:0 auto 0 0;width:36%;border-radius:2px;background:var(--accent);transform:translateX(-100%)}
+.vs.vweb.loading .vload{opacity:1}.vs.vweb.loading .vload::after{animation:vload 1.15s var(--out) infinite}
+@keyframes vload{0%{transform:translateX(-100%)}100%{transform:translateX(380%)}}
+.still .vload::after{animation:none;width:100%;transform:none}@media(prefers-reduced-motion:reduce){.vload::after{animation:none!important;width:100%;transform:none}}

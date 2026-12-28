@@ -14,7 +14,7 @@ const memory = (() => {
   const old = new Set(), look = () => { if (old.has(R.id) && shown(R.id)) { old.delete(R.id); load(R.id); } }; document.addEventListener('visibilitychange', look);
   const say = (id, t) => { const d = drafts['s:' + id] ||= { t: '', f: [] }; d.t = `${t} ${d.t}`.trimEnd() + ' '; act.space(id); const a = $('ask'); a.focus(); a.setSelectionRange(a.value.length, a.value.length); };
   const does = id => ({
-    open(n) { const r = n.ref || {}; if (r.url) plait.openLink(r.url); else if (r.work && works.has(r.work)) act.work(r.work); else if (r.path) view.file('space:' + id, r.path); else toast('There is nothing more to open here.'); },
+    open(n) { const r = n.ref || {}; if (r.url) view.web(r.url); else if (r.work && works.has(r.work)) act.work(r.work); else if (r.path) view.file('space:' + id, r.path); else toast('There is nothing more to open here.'); },
     ask(n) { const r = n.ref || {}; say(id, r.path ? `About ${r.path}${n.kind === 'symbol' || n.kind === 'part' ? ` (${n.label})` : ''}:` : `About "${n.label}":`); },
     async forget(n) { try { const x = await plait.dropNote(id, n.ref.note); if (x) toast('Forgotten.', () => plait.addNote(id, x).catch(oops)); } catch (e) { oops(e); } },
   });

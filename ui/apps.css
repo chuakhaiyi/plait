@@ -16,5 +16,6 @@
 .hands .hact{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 .setb .hands li{padding:12px 0}.setb .hands li+li{border-top:1px solid color-mix(in oklch,var(--soft) 17%,transparent)}
 .hdn{margin:2px 0 8px}.still .hands .hdi .i{animation:none}@media(prefers-reduced-motion:reduce){.hands .hdi .i{animation:none!important}}
+.upnote{color:var(--accent);font-weight:550}.seg3 .b em.up{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-left:6px;vertical-align:middle}
 .logo.ltr{display:grid;font-style:normal;place-items:center;padding:0;font-weight:650;font-size:16px;background:var(--well);color:var(--ink)}
 #prov .found .apps{margin:0}#prov .found .skl li+li{border-top:1px solid color-mix(in oklch,var(--soft) 17%,transparent)}#prov .lbl.own{margin-top:14px;padding-top:14px;border-top:1px solid color-mix(in oklch,var(--soft) 17%,transparent)}#prov .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:10px}

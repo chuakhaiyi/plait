@@ -1,6 +1,6 @@
 /* global threads, $, I, S, R, AI, ic, esc, op, pop, shut, toast, oops, sure, md, lines, rich, clock, work, draw, plait, reduced, codeHtml, langOf, DOMPurify */
 // The viewer beside the chat: pages the AIs write, and files of the work. Files come through src/viewer.js.
-Object.assign(I, { page: 'M6 14V6c0-1.500 1-2.500 2.500-2.500H14l4 4V18c0 1.500-1 2.500-2.500 2.500h-7C7 20.500 6 19.500 6 18M9.500 11h5M9.500 14.500h3.500', less: 'M5 12h14',
+Object.assign(I, { page: 'M6 14V6c0-1.500 1-2.500 2.500-2.500H14l4 4V18c0 1.500-1 2.500-2.500 2.500h-7C7 20.500 6 19.500 6 18M9.500 11h5M9.500 14.500h3.500', less: 'M5 12h14', out: 'M14 5h5v5M19 5 10 14M17 13v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h4', reload: 'M19 12a7 7 0 1 1-2-4.9M19 4.5v3.5h-3.5', lock: 'M7 11h10a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H7a1.5 1.5 0 0 1-1.5-1.5v-6A1.5 1.5 0 0 1 7 11M9 11V8a3 3 0 0 1 6 0v3',
   vright: 'M4 17V7c0-1.500 1-2.500 2.500-2.500h11C19 4.500 20 5.500 20 7v10c0 1.500-1 2.500-2.500 2.500h-11C5 19.500 4 18.500 4 17M14.500 8v8', vbottom: 'M4 17V7c0-1.500 1-2.500 2.500-2.500h11C19 4.500 20 5.500 20 7v10c0 1.500-1 2.500-2.500 2.500h-11C5 19.500 4 18.500 4 17M8 14.500h8', vfull: 'M9 4.500H6.500C5 4.500 4 5.500 4 7v2.500M15 4.500h2.500C19 4.500 20 5.500 20 7v2.500M9 19.500H6.500C5 19.500 4 18.500 4 17v-2.500M15 19.500h2.500c1.500 0 2.500-1 2.500-2.500v-2.500' });
 
 const view = (() => {
@@ -30,10 +30,12 @@ const view = (() => {
   const TYPE = { pdf: 'PDF', word: 'Word', html: 'Web page', md: 'Markdown', table: 'Table', json: 'JSON', image: 'Picture', text: 'Text', other: '' };
   function clean() { if (edit?.changed()) edit.tab.draft = edit.text(); now?.shut?.(); now = null; edit = null; // unsaved writing waits in its tab
     unseek(); box.replaceChildren(); box.className = 'vb'; }
-  const tabs = () => { const s = set(), title = t => t.th ? threads.title(t.th) : t.page ? versions(t.page).at(-1)?.title || 'Page' : name(t.file); return `<div class="vt ${s.tabs.length > 1 ? 'many' : ''}" role="tablist" aria-label="Open here">${s.tabs.map((t, i) => `<span class="${i === s.at ? 'here' : ''}"><button role="tab" aria-selected="${i === s.at}" tabindex="${i === s.at ? 0 : -1}" data-view="tab" data-v="${i}" ${t.file ? `data-path="${esc(t.file)}"` : ''} title="${esc(t.file || title(t))}">${t.th ? `<span class="ai ${threads.ai(t.th) || ''}">${ic(threads.ai(t.th) || 'who')}</span>` : ic(t.page ? 'page' : 'file')}<b>${esc(title(t))}</b></button>${s.tabs.length > 1 ? `<button class="x" data-view="untab" data-v="${i}" aria-label="Close ${esc(title(t))}">${ic('shut')}</button>` : ''}</span>`).join('')}</div>`; };
+  const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+  const tabs = () => { const s = set(), title = t => t.web ? t.title || hostOf(t.web) : t.th ? threads.title(t.th) : t.page ? versions(t.page).at(-1)?.title || 'Page' : name(t.file); return `<div class="vt ${s.tabs.length > 1 ? 'many' : ''}" role="tablist" aria-label="Open here">${s.tabs.map((t, i) => `<span class="${i === s.at ? 'here' : ''}"><button role="tab" aria-selected="${i === s.at}" tabindex="${i === s.at ? 0 : -1}" data-view="tab" data-v="${i}" ${t.file ? `data-path="${esc(t.file)}"` : ''} title="${esc(t.web || t.file || title(t))}">${t.th ? `<span class="ai ${threads.ai(t.th) || ''}">${ic(threads.ai(t.th) || 'who')}</span>` : ic(t.web ? 'globe' : t.page ? 'page' : 'file')}<b>${esc(title(t))}</b></button>${s.tabs.length > 1 ? `<button class="x" data-view="untab" data-v="${i}" aria-label="Close ${esc(title(t))}">${ic('shut')}</button>` : ''}</span>`).join('')}</div>`; };
   function chrome() {
-    if (!cur()) return; const s = scrollOf(head.querySelector('.vt')); head.innerHTML = `${tabs()}<div class="r">${now?.text || now?.rich ? b('copy', 'copy', 'Copy') : ''}${cur().th ? '' : b('save', 'down', 'Save as a file', 'aria-haspopup="true"')}${b('more', 'more', 'More', 'aria-haspopup="true"')}${b('shut', 'shut', 'Close', 'data-key="Esc"')}</div>`; if (s) head.querySelector('.vt').scrollLeft = s.x; const h = head.querySelector('.here'); if (h && !h.isSameNode(chrome.was)) h.scrollIntoView({ inline: 'nearest', block: 'nearest' });
-    const x = now?.bar?.() || ['', '']; bar.innerHTML = `<p class="soft">${x[0]}</p><div class="r">${x[1]}</div>`;
+    if (!cur()) return; const s = scrollOf(head.querySelector('.vt')); head.innerHTML = `${tabs()}<div class="r">${now?.text || now?.rich ? b('copy', 'copy', cur().web ? 'Copy link' : 'Copy') : ''}${cur().th || cur().web ? '' : b('save', 'down', 'Save as a file', 'aria-haspopup="true"')}${b('more', 'more', 'More', 'aria-haspopup="true"')}${b('shut', 'shut', 'Close', 'data-key="Esc"')}</div>`; if (s) head.querySelector('.vt').scrollLeft = s.x; const h = head.querySelector('.here'); if (h && !h.isSameNode(chrome.was)) h.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    const x = now?.bar?.() || ['', '']; bar.classList.toggle('vweb', !!cur().web); bar.classList.toggle('loading', !!now?.loading?.());
+    if (cur().web) bar.innerHTML = x[0]; else bar.innerHTML = `<p class="soft">${x[0]}</p><div class="r">${x[1]}</div>`;
   }
   const scrollOf = e => e && { x: e.scrollLeft, y: e.scrollTop };
   // Long texts go in as blocks of 100 lines, so that only the ones on screen are laid out.
@@ -142,16 +144,59 @@ const view = (() => {
   function seeker() { if (!canFind()) return; if (!seek.classList.contains('on')) { seek.innerHTML = `<input class="bare" placeholder="Find here" aria-label="Find here"><span class="soft vfn" aria-live="polite"></span>${b('fprev', 'up', 'Previous', 'data-key="Shift Enter"')}${b('fnext', 'down', 'Next', 'data-key="Enter"')}${b('funseek', 'shut', 'Close', 'data-key="Esc"')}`; seek.classList.add('on'); let k; seek.querySelector('input').oninput = () => { clearTimeout(k); k = setTimeout(find, 120, 1); }; } const f = seek.querySelector('input'); f.focus(); f.select(); }
   function unseek() { if (!seek.classList.contains('on')) return false; if (now?.w) now.find('', 1); else if (box.querySelector('webview')) box.querySelector('webview').stopFindInPage?.('clearSelection'); seek.classList.remove('on'); seek.innerHTML = ''; inText.q = null; CSS.highlights.delete('vfound'); CSS.highlights.delete('vnow'); return true; }
 
+  // Built-in browser tab: sandboxed live webview with an address bar and one-click handoff to the user's default browser.
+  function webTab(t) {
+    const w = document.createElement('webview'); w.setAttribute('partition', 'plait-web'); w.setAttribute('src', t.web);
+    const st = { url: t.web, loading: true, back: false, fwd: false, err: '' };
+    const cleanUrl = u => { try { const x = new URL(u), p = (x.pathname === '/' ? '' : x.pathname) + x.search + x.hash; return [x.hostname.replace(/^www\./, ''), p]; } catch { return [u, '']; } };
+    const syncNav = () => { try { st.back = w.canGoBack(); st.fwd = w.canGoForward(); } catch { /* not ready yet */ } };
+    const paintBar = () => {
+      if (now?.web !== w) return;
+      const inp = bar.querySelector('.vaddr'), focused = document.activeElement === inp;
+      const b1 = bar.querySelector('[data-view=wback]'), b2 = bar.querySelector('[data-view=wfwd]'), b3 = bar.querySelector('[data-view=wgo]');
+      if (b1) b1.disabled = !st.back; if (b2) b2.disabled = !st.fwd;
+      if (b3) { b3.innerHTML = ic(st.loading ? 'shut' : 'reload'); b3.title = st.loading ? 'Stop loading' : 'Reload'; b3.setAttribute('aria-label', b3.title); }
+      bar.classList.toggle('loading', st.loading);
+      if (!focused && inp) inp.value = st.url;
+      const show = bar.querySelector('.vshow'); if (show) { const [h, p] = cleanUrl(st.url); show.innerHTML = `<b>${esc(h)}</b>${p ? `<span>${esc(p)}</span>` : ''}`; }
+      const lock = bar.querySelector('.vlock'); if (lock) lock.innerHTML = ic(/^https:/i.test(st.url) ? 'lock' : 'globe');
+    };
+    const updateUrl = u => { if (!u || !/^https?:\/\//i.test(u)) return; st.url = t.web = u; st.err = ''; syncNav(); paintBar(); };
+    w.addEventListener('did-start-loading', () => { st.loading = true; paintBar(); });
+    w.addEventListener('did-stop-loading', () => { st.loading = false; syncNav(); paintBar(); });
+    w.addEventListener('did-navigate', e => updateUrl(e.url));
+    w.addEventListener('did-navigate-in-page', e => { if (e.isMainFrame) updateUrl(e.url); });
+    w.addEventListener('page-title-updated', e => { if (e.title) { t.title = e.title; if (now?.web === w) { const tabEl = head.querySelector('.vt .here b'); if (tabEl) tabEl.textContent = e.title; } } });
+    w.addEventListener('did-fail-load', e => { if (e.isMainFrame && e.errorCode !== -3) { st.loading = false; st.err = e.errorDescription || 'Page could not load'; paintBar(); } });
+    const go = raw => { let u = String(raw || '').trim(); if (!u) return; if (!/^https?:\/\//i.test(u)) u = 'https://' + u; try { new URL(u); } catch { return toast('Enter a valid web address.'); } st.url = t.web = u; w.loadURL(u); paintBar(); };
+    box.append(w);
+    return {
+      web: w, loading: () => st.loading, text: () => st.url, find: (q, by) => inRoom(q, by), go,
+      bar: () => {
+        const [h, p] = cleanUrl(st.url);
+        return [`<div class="wnav">${b('wback', 'back', 'Back', st.back ? '' : 'disabled')}${b('wfwd', 'back', 'Forward', st.fwd ? '' : 'disabled').replace('b ico', 'b ico turn')}${b('wgo', st.loading ? 'shut' : 'reload', st.loading ? 'Stop loading' : 'Reload')}</div><div class="vurl"><span class="vlock" aria-hidden="true">${ic(/^https:/i.test(st.url) ? 'lock' : 'globe')}</span><div class="vaddr-wrap"><span class="vshow" aria-hidden="true"><b>${esc(h)}</b>${p ? `<span>${esc(p)}</span>` : ''}</span><input class="bare vaddr" type="url" value="${esc(st.url)}" aria-label="Address" spellcheck="false" autocomplete="off"></div><button class="b ico vout" data-view="openOut" aria-label="Open in default browser" title="Open in default browser">${ic('out')}</button></div><i class="vload" aria-hidden="true"></i>`, ''];
+      },
+      act: {
+        wback() { if (w.canGoBack()) w.goBack(); },
+        wfwd() { if (w.canGoForward()) w.goForward(); },
+        wgo() { st.loading ? w.stop() : w.reload(); },
+        openOut() { plait.openLink(st.url); },
+      },
+    };
+  }
+
   /* ---------- opening and closing ---------- */
   async function show(keepAt) {
     const t = cur(), my = ++turn; if (!t) return hide(); let f = null; const at = keepAt && { ...scrollOf(box), was: now?.was?.(), y: now?.scroll ? await now.scroll() : box.scrollTop };
     if (t.file) { chrome(); try { f = await plait.viewOpen(on, t.file); } catch (e) { f = { kind: 'other', name: name(t.file), size: 0, why: '', bad: String(e.message).replace(/^.*?Error: /, '') }; } if (my !== turn) return; }
-    clean(); if (t.draft) return write(); if (f?.bad) { box.innerHTML = `<div class="vo">${ic('file')}<h2>${esc(f.name)}</h2><p class="soft">${esc(f.bad)}</p></div>`; now = { find: null }; } else { now = f ? DRAW[f.kind](f, at) : t.th ? threads.page(t, box) : page(t); if (f) { now.f = f; now.bar ||= () => [about(f), '']; } }
-    chrome(); if (at && !now.w) { box.scrollLeft = at.x; box.scrollTop = at.y; } else if (!at) box.scrollTop = t.th && threads.find(t.th)?.live ? 1e7 : 0; if (!t.file) plait.viewRest();
+    clean(); if (t.draft) return write(); if (f?.bad) { box.innerHTML = `<div class="vo">${ic('file')}<h2>${esc(f.name)}</h2><p class="soft">${esc(f.bad)}</p></div>`; now = { find: null }; } else { now = f ? DRAW[f.kind](f, at) : t.web ? webTab(t) : t.th ? threads.page(t, box) : page(t); if (f) { now.f = f; now.bar ||= () => [about(f), '']; } }
+    chrome(); if (at && !now.w && !now.web) { box.scrollLeft = at.x; box.scrollTop = at.y; } else if (!at) box.scrollTop = t.th && threads.find(t.th)?.live ? 1e7 : 0; if (!t.file) plait.viewRest();
   }
+  const activeSetId = () => R.v === 'work' && work()?.full ? R.id : R.v === 'vault' ? 'space:' + R.id : 'web';
   function open(id, t, focus = true) {
-    const s = sets.get(id) || sets.set(id, { tabs: [], at: 0, open: false }).get(id), i = s.tabs.findIndex(x => t.th ? x.th === t.th : t.page ? x.page === t.page : !!t.file && x.file === t.file); if (i < 0) { if (s.tabs.length >= 12) s.tabs.shift(); s.tabs.push(t); s.at = s.tabs.length - 1; } else { s.at = i; if (t.page) { delete s.tabs[i].n; Object.assign(s.tabs[i], t); } }
-    s.open = true; if (id !== on) return; if (focus) back = document.activeElement; reveal(); show(); if (focus) box.focus({ preventScroll: true });
+    id ||= activeSetId(); if (!on) on = id;
+    const s = sets.get(id) || sets.set(id, { tabs: [], at: 0, open: false }).get(id), i = s.tabs.findIndex(x => t.web ? x.web === t.web : t.th ? x.th === t.th : t.page ? x.page === t.page : !!t.file && x.file === t.file); if (i < 0) { if (s.tabs.length >= 12) s.tabs.shift(); s.tabs.push(t); s.at = s.tabs.length - 1; } else { s.at = i; if (t.page) { delete s.tabs[i].n; Object.assign(s.tabs[i], t); } }
+    s.open = true; if (id !== on) return; if (focus) back = document.activeElement; reveal(); show(); if (focus && !t.web) box.focus({ preventScroll: true });
   }
   function reveal() { el.classList.add('on'); el.inert = false; place(); side.fit(); }
   function hide(quiet) { if (!isOpen()) return; const had = el.contains(document.activeElement); turn++; el.classList.remove('on'); el.inert = true; place(); side.fit(); plait.viewRest(); setTimeout(() => { if (!isOpen()) { clean(); head.innerHTML = bar.innerHTML = ''; } }, reduced.matches || S.settings.still ? 0 : 420); if (had && !quiet) (back?.isConnected ? back : $('ask'))?.focus({ preventScroll: true }); }
@@ -169,33 +214,42 @@ const view = (() => {
   async function keepAs(what, how, id = on) { try { const f = await plait.viewSave(id, what, how); if (f) toast(`Saved ${f}.`, () => plait.showSaved(), 'Show'); } catch (e) { oops(e); } }
 
   document.addEventListener('click', e => {
-    const x = e.target.closest?.('[data-view]'); if (x) { const f = DO[x.dataset.view] || now?.act?.[x.dataset.view]; f?.(x.dataset.v || '', x); if (now?.act?.[x.dataset.view] && x.isConnected && bar.contains(x) && !edit) chrome(); return; }
+    const x = e.target.closest?.('[data-view]'); if (x) { const f = DO[x.dataset.view] || now?.act?.[x.dataset.view]; f?.(x.dataset.v || '', x); if (now?.act?.[x.dataset.view] && x.isConnected && bar.contains(x) && !edit && !cur()?.web) chrome(); return; }
+    const a = e.target.closest?.('a[href]'), h = a?.getAttribute('href'); if (!h) return;
+    // An external web link opens in Plait's built-in browser.
+    if (/^https?:\/\//i.test(h)) { e.preventDefault(); open(activeSetId(), { web: h }); return; }
     // A link to a file next to the work opens here.
-    const a = e.target.closest?.('.talk a[href],.vb .doc a[href]'), h = a?.getAttribute('href'); if (h && !/^([a-z][\w+.-]*:|#|\/\/)/i.test(h) && R.v === 'work') { e.preventDefault(); let f = h.split('#')[0].replace(/^plait-file\//, ''); try { f = decodeURI(f); } catch { /* as written */ } const near = el.contains(a) && cur()?.file; open(R.id, { file: near && /[\\/]/.test(near) && !/^(\/|[a-z]:)/i.test(f) ? near.replace(/[^\\/]*$/, '') + f : f }); }
+    if ((a.closest('.talk,.vb .doc')) && !/^([a-z][\w+.-]*:|#|\/\/)/i.test(h) && R.v === 'work') { e.preventDefault(); let f = h.split('#')[0].replace(/^plait-file\//, ''); try { f = decodeURI(f); } catch { /* as written */ } const near = el.contains(a) && cur()?.file; open(R.id, { file: near && /[\\/]/.test(near) && !/^(\/|[a-z]:)/i.test(f) ? near.replace(/[^\\/]*$/, '') + f : f }); }
   });
+  el.addEventListener('focusin', e => { if (e.target.matches('.vaddr')) e.target.select(); });
   el.addEventListener('keydown', e => {
     const ctrl = e.ctrlKey && !e.altKey, k = e.key.toLowerCase();
-    if (e.key === 'Escape' && !$('pop').classList.contains('open')) { e.preventDefault(); e.stopPropagation(); if (!unseek()) close(); else box.focus(); }
-    else if (ctrl && k === 'f') { e.preventDefault(); e.stopPropagation(); seeker(); } else if (edit && ctrl && (k === 's' || k === 'enter')) { e.preventDefault(); e.stopPropagation(); edit.save(); }
-    else if (e.key === 'Enter' && seek.contains(e.target) && e.target.tagName === 'INPUT') { e.preventDefault(); find(e.shiftKey ? -1 : 1); } else if (e.key === 'Enter' && e.target.matches('.pn')) { now.go(e.target.value); e.target.blur(); }
+    if (e.key === 'Escape' && !$('pop').classList.contains('open')) { e.preventDefault(); e.stopPropagation(); if (e.target.matches('.vaddr')) { e.target.value = cur()?.web || ''; e.target.blur(); } else if (!unseek()) close(); else box.focus(); }
+    else if (ctrl && k === 'f') { e.preventDefault(); e.stopPropagation(); seeker(); } else if (ctrl && k === 'l' && cur()?.web) { e.preventDefault(); bar.querySelector('.vaddr')?.focus(); } else if (edit && ctrl && (k === 's' || k === 'enter')) { e.preventDefault(); e.stopPropagation(); edit.save(); }
+    else if (e.key === 'Enter' && seek.contains(e.target) && e.target.tagName === 'INPUT') { e.preventDefault(); find(e.shiftKey ? -1 : 1); } else if (e.key === 'Enter' && e.target.matches('.pn')) { now.go(e.target.value); e.target.blur(); } else if (e.key === 'Enter' && e.target.matches('.vaddr')) { e.preventDefault(); now.go(e.target.value); e.target.blur(); }
     else if (e.target.matches('[role=tab]') && ['ArrowLeft', 'ArrowRight'].includes(e.key)) { const s = set(), n = (s.at + (e.key === 'ArrowRight' ? 1 : -1) + s.tabs.length) % s.tabs.length; DO.tab(n).then(() => { head.querySelector('[aria-selected=true]')?.focus(); }); }
   });
   new MutationObserver(() => now?.tone?.()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] });
 
   return {
     isOpen, pages: () => all(),
-    file: (id, f) => open(id, { file: f }), page: (id, p, n) => open(id, { page: p, ...(n && { n }) }), close,
+    file: (id, f) => open(id, { file: f }), page: (id, p, n) => open(id, { page: p, ...(n && { n }) }), web: url => { if (/^https?:\/\//i.test(url)) open(activeSetId(), { web: url }); }, close,
     // from: the thread on screen, whose tab the next one takes over.
     thread(id, ref, from) { const s = sets.get(id); if (from && s && !s.tabs.some(x => x.th === ref)) from.th = ref; open(id, { th: ref }); }, saveAs: (p, spot) => DO.card(p, spot), showing: ref => isOpen() && cur()?.th === ref, refresh() { if (isOpen()) chrome(); }, tick(ref) { if (isOpen() && cur()?.th === ref) now?.tick?.(); },
     // After every draw of the app: follows the work on screen, and shows what the AIs did to a page.
     draw() {
-      const id = R.v === 'work' && work()?.full ? R.id : R.v === 'vault' ? 'space:' + R.id : '', s = sets.get(id);
+      const id = activeSetId(), s = sets.get(id);
       if (id !== on) { if (isOpen()) { clean(); hide(true); } on = id; if (s?.open) { reveal(); show(); } }
-      if (!id) return; const L = all(), old = met.get(id), fresh = L.at(-1); met.set(id, new Set(L.map(m => m.id)));
+      if (R.v !== 'work' || !work()?.full) return; const L = all(), old = met.get(id), fresh = L.at(-1); met.set(id, new Set(L.map(m => m.id)));
       if (old && fresh && !old.has(fresh.id) && fresh.by !== 'you' && !covers() && !edit) return open(id, { page: fresh.id }, false); // a new page opens by itself, as long as it does not cover the chat
       const t = cur(); if (isOpen() && t?.th) now?.tick?.(); if (!isOpen() || !t?.page) return; const v = versions(t.page); if (edit) { const e = bar.querySelector('.wl'), text = v.length > edit.n ? `${who(v.at(-1))} changed this page meanwhile. Both versions are kept.` : ''; if (e && e.textContent !== text) e.textContent = text; } else if (now?.m && t.n === undefined && now.m !== v.at(-1) && (now.m.t !== v.at(-1)?.t || now.m.at !== v.at(-1)?.at)) show(true);
     },
-    on(d) { if (d.key) { if (!isOpen()) return; if (d.key === 'find') seeker(); else if (!unseek()) close(); return; } if (d.id === on && isOpen() && cur()?.file === d.file) { if (d.gone) bar.querySelector('p').textContent = 'This file was deleted or moved.'; else show(true); } },
+    on(d) {
+      if (d.web) return open(activeSetId(), { web: d.web });
+      if (d.download) return toast('Open in your browser to download this file.', () => plait.openLink(d.download), 'Open');
+      if (d.key) { if (!isOpen()) return; if (d.key === 'find') seeker(); else if (!unseek()) close(); return; }
+      if (d.id === on && isOpen() && cur()?.file === d.file) { if (d.gone) bar.querySelector('p').textContent = 'This file was deleted or moved.'; else show(true); }
+    },
     // In the chat: the newest version is a card, the last one of each earlier answer is a quiet line.
     card(m, key) {
       const L = versions(m.id), i = L.indexOf(m), n = i + 1, all = work().segs.flatMap(s => s.m), next = L[n] && !all.slice(all.indexOf(m), all.indexOf(L[n])).some(x => x.r === 'you'); if (next) return '';

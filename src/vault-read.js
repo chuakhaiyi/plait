@@ -2,7 +2,7 @@
 const fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib'), crypto = require('node:crypto');
 
 /* ---------- what is never read ---------- */
-const NEVER = /^(node_modules|bower_components|\.?venv|__pycache__|site-packages|dist|coverage|Pods|DerivedData|\$RECYCLE\.BIN|System Volume Information)$/i;
+const NEVER = /^(node_modules|bower_components|\.?venv|__pycache__|site-packages|dist|coverage|Pods|DerivedData|graphify-out|\$RECYCLE\.BIN|System Volume Information)$/i;
 // These are usually output, but some people keep sources there. A .gitignore that does not name them says so.
 const OUTPUT = /^(build|out|target|obj|bin|vendor)$/i;
 const MADE = /(\.min\.(js|css|mjs)|\.map|\.lock|-lock\.(json|yaml)|\.lockb|\.snap|\.log)$/i;

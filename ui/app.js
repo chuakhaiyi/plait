@@ -22,6 +22,7 @@ const APP = { claude: 'Claude Code', chatgpt: 'Codex', gemini: 'Antigravity' }, 
 const until = l => l?.resets ? `until ${clock(l.resets)}` : 'for now';
 // Cached input is re-read text that costs far less, so it is shown apart from the total.
 const used = t => t ? t.in - t.cached + t.out : 0, todayTokens = a => used(S.spent[a]);
+const liveAI = a => BUILT.includes(a) || S.settings.custom.some(p => p.id === a && !p.gone);
 const sum = ms => ms.reduce((n, m) => n + used(m.tokens), 0), spent = w => sum(w.segs.flatMap(s => s.m));
 const spIcon = s => s ? `<span class="sp" style="--h:${s.h};display:flex">${ic(s.icon)}</span>` : `<span class="soft" style="display:flex">${ic('tray')}</span>`;
 const saveSettings = () => { stale(); return plait.settings(S.settings); };
@@ -119,7 +120,7 @@ function meter(a) {
 const WAVE = 'M0 6C10 1 15 1 25 6S40 11 50 6 65 1 75 6 90 11 100 6', strand = (parts, bead) => `<span class="str" aria-hidden="true"><svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d="${WAVE}"/>${parts.map(([a, from, to]) => `<path class="on" style="stroke:var(--${a});clip-path:inset(-4px ${100 - to}% -4px ${from}%)" d="${WAVE}"/>`).join('')}</svg>${bead > 0 && bead < 100 ? `<i style="left:${bead}%"></i>` : ''}</span>`;
 // Today's tokens as one cord: each AI's share in its own colour.
 function today() {
-  const L = [...new Set([...order(), ...Object.keys(S.spent)])].map(a => [a, todayTokens(a)]).filter(x => x[1] && AI[x[0]]), all = L.reduce((n, x) => n + x[1], 0); let at = 0;
+  const L = [...new Set([...order(), ...Object.keys(S.spent)])].filter(a => liveAI(a) && AI[a]).map(a => [a, todayTokens(a)]).filter(x => x[1]), all = L.reduce((n, x) => n + x[1], 0); let at = 0;
   return `<button class="today w" data-a="today" title="Tokens your AIs used through Plait today"><span>Used today</span><b>${k(all)} tokens</b>${strand(L.map(([a, n]) => [a, at, at += n / all * 100]))}</button>`;
 }
 // The chats of a space, unfolded below it. Which ones are open is kept for next time.
@@ -139,10 +140,11 @@ function nav() {
   };
   const unRun = all().filter(w => loose(w) && away(w));
   const autoRun = S.autos.map(a => works.get(a.last?.work)).filter(w => w && away(w));
+  const toolUp = S.toolUpdates?.count || 0;
   document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light'; document.body.classList.toggle('slim', st.slim || narrow.matches);
   const down = $('spaces')?.scrollTop; $('nav').innerHTML = `<div class="brand">${LOGO}<b>Plait</b><button class="b ico" data-a="slim" aria-label="Toggle sidebar" title="Toggle sidebar">${ic('side')}</button></div>
   <button class="nl" data-a="home" title="New"${cur(R.v === 'home')}>${ic('pen')}<span>New</span></button><button class="nl" data-a="find" title="Find">${ic('find')}<span>Find</span><kbd>Ctrl K</kbd></button>
-  <button class="nl" data-a="tools" title="Plugins and tools"${cur(R.v === 'tools')}>${ic('plug')}<span>Plugins and tools</span></button>
+  <button class="nl" data-a="tools" title="${toolUp ? `Plugins and tools — ${toolUp} ${toolUp === 1 ? 'update' : 'updates'} available` : 'Plugins and tools'}"${cur(R.v === 'tools')}>${ic('plug')}<span>Plugins and tools</span>${toolUp ? '<em class="up" title="Updates available"></em>' : ''}</button>
   <button class="nl" data-a="autos" title="${autoRun.length ? `Automations — ${autoRun.length} running` : 'Automations'}"${cur(R.v === 'autos')}>${ic('auto')}<span>Automations</span>${S.autos.some(a => needs.has(a.last?.work)) ? '<em title="Needs your answer"></em>' : autoRun.length ? weave(autoRun) : ''}</button>
   ${un || (lift && !lift.web) ? `<button class="nl" data-drop="" data-a="space" data-v="" title="${unRun.length ? `Unfiled — ${unRun.length === 1 ? `${AI[last(unRun[0])]} is working` : `${unRun.length} chats running`}` : 'Unfiled'}"${cur(R.v === 'space' && !R.id)}>${ic('tray')}<span>Unfiled</span>${unRun.length ? weave(unRun) : `<kbd>${un || ''}</kbd>`}</button>` : ''}
   ${out ? `<button class="nl" ${lift?.web ? 'data-drop=""' : ''} data-a="chats" title="Synced chats"${cur(R.v === 'chats' || (R.v === 'work' && work()?.chat))}>${ic('sync')}<span>Synced chats</span><kbd>${out}</kbd></button>` : ''}
@@ -297,7 +299,7 @@ function statement(w) {
 /* ---------- what the message box asks for ---------- */
 const askBox = {
   known: n => plaitCmds().some(([x]) => x === n.toLowerCase()) || info(plan().ai).commands.some(c => c.name === n),
-  openLink: url => plait.openLink(url), note: text => toast(text), enterSends: () => S.settings.enter !== 'ctrl',
+  openLink: url => view.web(url), note: text => toast(text), enterSends: () => S.settings.enter !== 'ctrl',
   async onLongPaste(x) { const d = draft(); d.f.push(await plait.keepPaste(x)); d.at = Date.now(); storeDrafts(); paint(); },
   peek: p => plait.peekPaste(p), read: p => plait.readPaste(p), drop: p => { const d = draft(); d.f = d.f.filter(f => f !== p); storeDrafts(); paint(); },
 };
@@ -408,7 +410,7 @@ const act = {
   first(v) { const [n, i, h] = v.split('|'); R = { v: 'space', id: addSpace(n, i, +h) }; draw(1); $('ask').focus(); },
   editsp(v) { if (S.settings.slim && !(R.v === 'space' && R.id === v)) { R = { v: 'space', id: v }; draw(1); } openEditor(v); },
   today(v, el) {
-    const L = [...new Set([...order(), ...Object.keys(S.spent)])].filter(a => AI[a]);
+    const L = [...new Set([...order(), ...Object.keys(S.spent)])].filter(a => liveAI(a) && AI[a]);
     pop(el, `<div class="use"><p><b>Tokens used today</b></p>${L.map(a => `<div class="win"><span>${nm(a)}</span><b>${todayTokens(a).toLocaleString()}</b></div>`).join('')}<p class="soft" style="font-size:13.5px">Only what went through Plait. Text an AI had already read is not counted. Plans report what is left as a percentage, so tokens do not add up to it.</p></div>`, () => {});
   },
   usage(v, el) {
@@ -565,6 +567,7 @@ plait.on((type, d) => {
   if (type === 'works') { works = new Map(d.map(w => [w.id, w])); stale(); if (fixed()) nav(); else draw(); return; }
   if (type === 'settings') { S.settings = d; applyLook(); stale(); if (R.v === 'settings') { nav(); part('ais'); } else draw(); return; }
   if (type === 'update') { S.update = d; if (R.v === 'settings') part('about'); if (d.state === 'ready') toast(`Plait ${d.version} is ready.`, () => plait.installUpdate(), 'Restart now'); return; }
+  if (type === 'toolUpdates') { S.toolUpdates = d; nav(); redraw(); return; }
   if (type === 'go') return act.work(d);
   if (type === 'gone') { works.delete(d); dropAlert(d); stale(); return; }
   if (type === 'info') { S.info[d.ai] = d.info; nav(); if (R.v === 'settings') part('ais'); else if (R.v === 'tools') redraw(); else if (R.v === 'home' && !$('ask')?.value) draw(); else paint(); return; }

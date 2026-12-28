@@ -2,7 +2,7 @@
 // PDF files and web pages are drawn. That room is a <webview> with a session of its own: another process, no Node, no way to Plait, no network.
 const fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib'), crypto = require('node:crypto'), os = require('node:os'), { Readable } = require('node:stream'), { inside } = require('./custom');
 
-const ROOM = 'plait-view', MB = 1e6;
+const ROOM = 'plait-view', WEB = 'plait-web', MB = 1e6;
 const MOST = { text: 2 * MB, table: 20 * MB, html: 10 * MB, image: 30 * MB, word: 30 * MB, pdf: 500 * MB }, ROWS = 200000;
 const PICTURE = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', ico: 'image/x-icon', avif: 'image/avif', svg: 'image/svg+xml' };
 const KIND = { pdf: 'pdf', docx: 'word', html: 'html', htm: 'html', md: 'md', markdown: 'md', csv: 'table', tsv: 'table', xlsx: 'table', json: 'json', ...Object.fromEntries(Object.keys(PICTURE).map(x => [x, 'image'])) };
@@ -116,17 +116,35 @@ const PDFJS = '../node_modules/pdfjs-dist/', PARTS = { '/': ['../ui/view-pdf.htm
 
 // Must run before Electron is ready.
 const scheme = () => require('electron').protocol.registerSchemesAsPrivileged([{ scheme: ROOM, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
-// Whatever the window asks for, a <webview> in it can only ever be this room.
+// Whatever the window asks for, a <webview> in it can only ever be the offline room or the sandboxed built-in browser.
 function guard(contents, { web, tell }) {
+  const { session } = require('electron'); let webSes;
+  function webRoom() {
+    if (webSes) return webSes; webSes = session.fromPartition(WEB);
+    webSes.setPermissionRequestHandler((_, p, done) => done(p === 'clipboard-sanitized-write'));
+    webSes.setPermissionCheckHandler((_, p) => p === 'clipboard-sanitized-write');
+    webSes.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(https?|wss?|data|blob|about):/i.test(d.url) }));
+    webSes.on('will-download', (e, item) => { e.preventDefault(); const u = item.getURL(); if (/^https?:/i.test(u)) tell('view', { download: u }); });
+    return webSes;
+  }
   contents.on('will-attach-webview', (e, prefs, params) => {
-    if (!String(params.src).startsWith(ROOM + '://') || params.partition !== ROOM) return e.preventDefault();
-    delete prefs.preload; delete prefs.session; Object.assign(prefs, { partition: ROOM, nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, plugins: false, disableDialogs: true, navigateOnDragDrop: false, spellcheck: false });
+    const isWeb = params.partition === WEB && /^https?:\/\//i.test(String(params.src)), isRoom = params.partition === ROOM && String(params.src).startsWith(ROOM + '://');
+    if (!isWeb && !isRoom) return e.preventDefault();
+    if (isWeb) webRoom();
+    delete prefs.preload; delete prefs.session; Object.assign(prefs, { partition: isWeb ? WEB : ROOM, nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, plugins: false, disableDialogs: true, navigateOnDragDrop: false, spellcheck: isWeb });
   });
   contents.on('did-attach-webview', (_, c) => {
-    const pdf = () => c.getURL().startsWith(ROOM + '://pdf/'), stay = e => { if (e.url !== c.getURL()) e.preventDefault(); };
-    c.setWindowOpenHandler(({ url }) => { if (pdf()) web(url); return { action: 'deny' }; }); // a link the user pressed in a PDF. A web page could send data out this way
-    for (const n of ['will-navigate', 'will-frame-navigate', 'will-redirect']) c.on(n, stay); c.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
+    const isWeb = webSes && c.session === webSes;
+    c.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     c.on('before-input-event', (e, i) => { const key = i.type === 'keyDown' && (i.key === 'Escape' ? 'Escape' : i.control && i.key.toLowerCase() === 'f' ? 'find' : ''); if (key) { e.preventDefault(); tell('view', { key }); } });
+    if (isWeb) {
+      c.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//i.test(url)) tell('view', { web: url }); return { action: 'deny' }; });
+      c.on('will-navigate', (e, url) => { if (!/^https?:\/\//i.test(url)) e.preventDefault(); });
+      return;
+    }
+    const pdf = () => c.getURL().startsWith(ROOM + '://pdf/'), stay = e => { if (e.url !== c.getURL()) e.preventDefault(); };
+    c.setWindowOpenHandler(({ url }) => { if (pdf()) { if (/^https?:\/\//i.test(url)) tell('view', { web: url }); else web(url); } return { action: 'deny' }; }); // a link the user pressed in a PDF. A web page could send data out this way
+    for (const n of ['will-navigate', 'will-frame-navigate', 'will-redirect']) c.on(n, stay);
   });
 }
 function bytes(real, size, type, rules, range) {

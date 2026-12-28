@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<style>
+:root{
+  --th:240;--tc:1;--ah:195;--ai:oklch(.485 .1 195);
+  --lift:oklch(1 0 0/.92);--ink:oklch(.25 .025 250);--soft:oklch(.47 .022 250);--hover:oklch(.25 .03 250/.08);
+  --edge:inset 0 1px 0 oklch(1 0 0/.9);--s3:0 4px 12px oklch(.2 .04 250/.14),0 14px 30px -8px oklch(.2 .04 250/.26);
+  --claude:oklch(.53 .16 355);--chatgpt:oklch(.505 .105 68);--gemini:oklch(.485 .08 195);
+}
+:root[data-theme=dark]{
+  --lift:oklch(.24 .016 var(--th)/.92);--ink:oklch(.94 .008 240);--soft:oklch(.73 .018 240);--hover:oklch(.9 .02 240/.1);
+  --edge:inset 0 1px 0 oklch(1 0 0/.11);--s3:0 4px 12px oklch(0 0 0/.45),0 14px 32px -8px oklch(0 0 0/.68);
+  --claude:oklch(.75 .13 355);--chatgpt:oklch(.8 .12 78);--gemini:oklch(.77 .09 192);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:transparent;font:13.5px/1.3 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:var(--ink);user-select:none}
+/* Top-edge mode: delicate woven AI-coloured light strand along the top of the screen */
+body.strand{display:block}
+.line{position:fixed;inset:0 0 auto 0;height:4px;background:linear-gradient(90deg,transparent 0%,color-mix(in oklch,var(--ai) 65%,transparent) 16%,var(--ai) 50%,color-mix(in oklch,var(--ai) 65%,transparent) 84%,transparent 100%);box-shadow:0 2px 14px color-mix(in oklch,var(--ai) 55%,transparent);animation:breathe 2.4s ease-in-out infinite}
+@keyframes breathe{0%,100%{opacity:.78}50%{opacity:1}}
+/* Pill mode: floating Plait glass card with living braid + Stop button */
+body.pill{display:flex;justify-content:center;align-items:flex-start;padding:6px 12px 12px}
+.card{display:flex;align-items:center;gap:10px;max-width:360px;height:40px;padding:0 6px 0 13px;border-radius:20px;background:var(--lift);backdrop-filter:blur(22px) saturate(1.4);box-shadow:var(--edge),var(--s3),0 0 0 1px color-mix(in oklch,var(--ai) 26%,transparent);animation:popin .26s cubic-bezier(.2,.8,.2,1)}
+@keyframes popin{from{opacity:0;transform:translateY(-8px) scale(.96)}}
+.braid{flex:none;width:26px;height:14px;overflow:hidden;-webkit-mask:linear-gradient(90deg,transparent,#000 18% 82%,transparent);mask:linear-gradient(90deg,transparent,#000 18% 82%,transparent)}
+.braid svg{width:26px;height:14px;fill:none;stroke-linecap:round;overflow:visible}
+.braid .wb{animation:weave 1.35s linear infinite}
+.braid .s1{stroke:var(--ai);stroke-width:2.2}.braid .s2{stroke:color-mix(in oklch,var(--ai) 45%,var(--soft));stroke-width:1.5}
+@keyframes weave{to{transform:translateX(-28px)}}
+.txt{flex:1;min-width:0;display:flex;align-items:baseline;gap:6px;white-space:nowrap;overflow:hidden}
+.txt b{font-weight:620;color:var(--ai);flex:none}
+.txt span{color:var(--soft);overflow:hidden;text-overflow:ellipsis}
+.stop{flex:none;display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 11px;border:0;border-radius:14px;background:color-mix(in oklch,var(--ai) 14%,transparent);color:var(--ink);font:600 12.5px/1 inherit;cursor:pointer;transition:background .15s,transform .2s}
+.stop:hover{background:color-mix(in oklch,var(--ai) 24%,transparent)}.stop:active{transform:scale(.94)}
+.stop i{width:8px;height:8px;border-radius:2px;background:var(--ai);display:block}
+.still .line,.still .braid .wb,.still .card{animation:none!important}
+@media(prefers-reduced-motion:reduce){.line,.braid .wb,.card{animation:none!important}}
+</style>
+</head>
+<body>
+<script>
+const mode = location.hash.slice(1) || 'pill';
+document.body.className = mode;
+if (mode === 'strand') {
+  document.body.innerHTML = '<div class="line"></div>';
+} else {
+  document.body.innerHTML = '<div class="card"><span class="braid" aria-hidden="true"><svg viewBox="0 0 28 14"><g class="wb"><path class="s2" d="M-14 10C-7 10-7 4 0 4S7 10 14 10 21 4 28 4 35 10 42 10 49 4 56 4"/><path class="s1" d="M-14 4C-7 4-7 10 0 10S7 4 14 4 21 10 28 10 35 4 42 4 49 10 56 10"/></g></svg></span><div class="txt"><b id="who">AI</b><span id="what">Using computer</span></div><button class="stop" id="stop" type="button" title="Stop AI control"><i></i>Stop</button></div>';
+  document.getElementById('stop').onclick = () => window.handsStop?.();
+}
+window.updateOverlay = d => {
+  const r = document.documentElement;
+  r.dataset.theme = d.dark ? 'dark' : 'light';
+  r.classList.toggle('still', !!d.still);
+  if (d.tint != null) r.style.setProperty('--th', d.tint);
+  if (d.tintc != null) r.style.setProperty('--tc', d.tintc);
+  if (d.aiColor) r.style.setProperty('--ai', d.aiColor);
+  const w = document.getElementById('who'), s = document.getElementById('what');
+  if (w && d.aiName) w.textContent = d.aiName;
+  if (s && d.detail) s.textContent = d.detail;
+};
+</script>
+</body>
+</html>
