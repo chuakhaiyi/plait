@@ -53,7 +53,7 @@ function slips(a, b, max) {
 const NUM = new Map(), numOf = t => { let n = NUM.get(t); if (n === undefined) NUM.set(t, n = NUM.size); return n; };
 function numbers(text) { const out = []; for (const w of words(text)) { let first = 1; for (const t of terms(w)) { out.push(numOf(t) << 1 | first); first = 0; } } return Uint32Array.from(out); }
 const NAMES = new Map(); // names come back in every question
-function spell(label) { let L = NAMES.get(label); if (!L) { if (NAMES.size > 20000) NAMES.clear(); NAMES.set(label, L = words(label).map(w => terms(w)).filter(T => T.length)); } return L; }
+function spell(label) { let s = NAMES.get(label); if (!s) { if (NAMES.size > 20000) NAMES.clear(); let all = 0; const seen = new Set(); for (const w of words(label)) { const T = terms(w); if (!T.length) continue; all++; for (const t of T) seen.add(t); } NAMES.set(label, s = { all, T: [...seen] }); } return s; }
 // Said to an AI in any conversation, so no sign that the message is about this space.
 const TALK = new Set('again hello hi now ok say word words please thanks english french german spanish chinese malay answer ask better bit bye check chat correct detail details easier first hope idea joke last less little long longer lot message nicer poem point questions question quick quickly quiz reason recommend reply rewrite second short shorten shorter simple simpler simply sorry start stop story sure talk tell third today tomorrow translate try wrong yesterday'.split(' '));
 function question(S, ix, text, strict) {
@@ -85,7 +85,7 @@ function question(S, ix, text, strict) {
     if (k) { const join = stem(fold(W[k - 1]) + low); if (low.length > 1 && fold(W[k - 1]).length > 1 && df(join) && !had.has(join)) group(join, .9, { only: true, free: true }); }
   }
   for (const f of text.match(/[\w-]+\.[a-z]{1,6}\b/gi) || []) if (df(f.toLowerCase())) group(f.toLowerCase(), 1.6, { only: true, free: true });
-  const use = G.filter(g => !g.none).sort((a, b) => b.w * b.idf - a.w * a.idf).slice(0, strict ? 18 : 28), of = new Map(); use.forEach((g, i) => { g.i = i; for (const [t, k] of g.alts) { const L = of.get(t) || of.set(t, []).get(t); L.push([i, k]); } }); for (const g of use) if (g.prev && !use.includes(g.prev)) g.prev = null;
+  const use = G.filter(g => !g.none).sort((a, b) => b.w * b.idf - a.w * a.idf).slice(0, strict ? 18 : 28), of = new Map(); use.forEach((g, i) => { g.i = i; g.wi = g.w * g.idf; let best = 0; for (const [t, k] of g.alts) { if (k > best) best = k; const L = of.get(t) || of.set(t, []).get(t); L.push([i, k]); } g.best = best || 1; }); for (const g of use) if (g.prev && !use.includes(g.prev)) g.prev = null;
   const mark = new Map([...of].map(([t, L]) => [numOf(t), L])), has = new Uint8Array(NUM.size); for (const n of mark.keys()) has[n] = 1;
   const sum = G.filter(g => !g.free).sort((a, b) => b.w * b.idf - a.w * a.idf).slice(0, strict ? 18 : 28).reduce((n, g) => n + g.w * g.idf, 0) || use.reduce((n, g) => n + g.w * g.idf, 0) || 1;
   return { text, G: use, of, mark, has, said: new Map(), like: new Map(), sum, names, legal: /\b(licen[cs]e|copyright|changelog|release notes?|authors?|changed in)\b/i.test(text), test: /\b(tests?|specs?|fixtures?)\b/i.test(text), quotes: [...text.matchAll(/["“]([^"”]{3,80})["”]/g)].map(m => m[1].toLowerCase()) };
@@ -94,11 +94,13 @@ function question(S, ix, text, strict) {
 /* ---------- the best places ---------- */
 // Weights, found on questions with known answers. The result changes little when one of them moves by half.
 const K = 1.2, X = { lead: .8, body: .3, label: 1.5, up: .3, file: 1.2, head: 1.1, focus: 1.2, pair: .35, cov: .65, s1: .5, name: 2, span: 40, test: .6, hub: .02, b: .75, cap: 4 };
+let RS = new Float32Array(0), RP = new Float32Array(0), RO = new Uint8Array(0), RY = new Float32Array(0);
 function rough(S, ix, q, { only, work, skip, strict } = {}) {
-  const sum = new Float32Array(ix.B), part = new Float32Array(ix.B), own = strict && new Uint8Array(ix.B), says = strict && new Float32Array(ix.B), touched = [];
+  if (RS.length < ix.B) { RS = new Float32Array(ix.B); RP = new Float32Array(ix.B); RO = new Uint8Array(ix.B); RY = new Float32Array(ix.B); }
+  const sum = RS, part = RP, own = strict && RO, says = strict && RY, touched = [];
   for (const g of q.G) {
     const hit = []; for (const [t, k] of g.alts) { const id = S.dict.get(t); for (let i = ix.at[id]; i < ix.at[id + 1]; i++) { const b = ix.post[i] >>> 3, tf = TF[ix.post[i] & 7], v = k * tf * (K + 1) / (tf + K * (.45 + .55 * ix.len[b] / ix.avg)); if (!part[b]) hit.push(b); if (v > part[b]) part[b] = v; } }
-    for (const b of hit) { if (!sum[b]) touched.push(b); sum[b] += part[b] * g.idf * g.w; part[b] = 0; if (strict && !g.free) { own[b]++; says[b] += g.w * g.idf; } }
+    for (const b of hit) { if (!sum[b]) touched.push(b); sum[b] += part[b] * g.wi; part[b] = 0; if (strict && !g.free) { own[b]++; says[b] += g.wi; } }
   }
   const now = Date.now(), mine = work && S.docs.get('c:' + work), used = new Map(); if (mine?.n !== undefined) for (const [n, e] of ix.near[mine.n]) used.set(n, e.kind === 'changed' ? 1.25 : 1.12);
   for (const n of [...used.keys()]) if (used.get(n) === 1.25) for (const m of ix.near[n].keys()) if (!used.has(m)) used.set(m, 1.05);
@@ -107,7 +109,12 @@ function rough(S, ix, q, { only, work, skip, strict } = {}) {
       v *= 1 + .08 * Math.exp(-(now - (d.t === 'f' ? d.m : d.at)) / 12e8); v *= used.get(d.n) || 1; if (shelf.has(d.p)) v *= 1.12; if (d.t === 'n') v *= 1.35; else if (d.t === 'k') v *= 1.1; else if (d.t === 'c') v *= .9; else if (!q.test && TEST.test(d.p)) v *= X.test; if (!q.legal && d.t === 'f' && LEGAL.test(d.p)) v *= .5; v *= 1 + X.hub * Math.min(6, Math.log2(1 + ix.into[d.n])); }
     d.lift = { q, v }; return v;
   };
-  const best = new Map(); let L = []; for (const b of touched) { if (strict && !(own[b] > 1 ? says[b] >= .3 * q.sum : own[b] && says[b] >= .6 * q.sum)) continue; const d = ix.docs[ix.doc[b]], v = sum[b] * score(d); if (v > 0) { L.push([b, v]); if (v > (best.get(d.n) || 0)) best.set(d.n, v); } }
+  const best = new Map(); let L = [];
+  for (const b of touched) {
+    const sb = sum[b]; sum[b] = 0;
+    if (strict) { const ob = own[b], yb = says[b]; own[b] = 0; says[b] = 0; if (!(ob > 1 ? yb >= .3 * q.sum : ob && yb >= .6 * q.sum)) continue; }
+    const d = ix.docs[ix.doc[b]], v = sb * score(d); if (v > 0) { L.push([b, v]); if (v > (best.get(d.n) || 0)) best.set(d.n, v); }
+  }
   // What is linked to a good place is a little more likely too.
   const top = [...best].sort((a, b) => b[1] - a[1]).slice(0, 25), more = new Map(); for (const [n, v] of top) { const near = ix.near[n]; if (near.size > 80) continue; for (const m of near.keys()) if (best.has(m)) more.set(m, Math.max(more.get(m) || 0, .1 * v / Math.sqrt(1 + near.size / 4))); }
   for (const x of L) x[1] += more.get(ix.doc[x[0]]) || 0;
@@ -115,59 +122,99 @@ function rough(S, ix, q, { only, work, skip, strict } = {}) {
 }
 
 // Reads one part word by word. Words that stand close together say more than the same words spread over a page.
+const NONE = [], NOTHING = { v: 0, hit: NONE };
+const W_TF = new Float32Array(32), W_LAST = new Int32Array(32), W_PAIR = new Uint8Array(32), W_NOW = new Float32Array(32), W_TIMES = new Uint16Array(32), N_HIT = new Float32Array(32), R_MASK = new Uint8Array(32), W_SEEN = [];
 function weigh(q, p, text, len = 160) {
-  const n = q.G.length, tf = new Float32Array(n), last = new Int32Array(n).fill(-99), pair = new Uint8Array(n), seen = [], from = p.src || p, N = from.nums ||= numbers(text), has = q.has; let pos = 0;
+  const n = q.G.length, tf = W_TF, last = W_LAST, pair = W_PAIR, from = p.src || p, N = from.nums ||= numbers(text), has = q.has;
+  tf.fill(0, 0, n); last.fill(-99, 0, n); pair.fill(0, 0, n); let pos = 0, sLen = 0, any = false;
   for (let a = 0; a < N.length; a++) {
-    if (N[a] & 1) pos++; if (!has[N[a] >>> 1]) continue; let z = a; do { const L = q.mark.get(N[z] >>> 1); if (L) for (const [i, k] of L) { tf[i] += k; last[i] = pos; seen.push(pos, i, k); } z++; } while (z < N.length && !(N[z] & 1));
-    for (let x = a; x < z; x++) { const L = q.mark.get(N[x] >>> 1); if (L) for (const [i] of L) { const p = q.G[i].prev; if (p && last[p.i] > 0 && pos - last[p.i] < 4) pair[i] = 1; } } a = z - 1;
+    if (N[a] & 1) pos++; if (!has[N[a] >>> 1]) continue; any = true; let z = a;
+    do { const L = q.mark.get(N[z] >>> 1); if (L) for (let j = 0; j < L.length; j++) { const i = L[j][0], k = L[j][1]; tf[i] += k; last[i] = pos; W_SEEN[sLen++] = pos; W_SEEN[sLen++] = i; W_SEEN[sLen++] = k; } z++; } while (z < N.length && !(N[z] & 1));
+    for (let x = a; x < z; x++) { const L = q.mark.get(N[x] >>> 1); if (L) for (let j = 0; j < L.length; j++) { const i = L[j][0], pr = q.G[i].prev; if (pr && last[pr.i] > 0 && pos - last[pr.i] < 4) pair[i] = 1; } } a = z - 1;
   }
-  for (const g of q.G) if (g.t.includes('.') && text.toLowerCase().includes(g.t)) tf[g.i] += 1;
-  let v = 0; const hit = []; for (const g of q.G) { const x = tf[g.i]; if (!x) continue; hit.push(g); const best = Math.max(...g.alts.values()); v += X.body * g.w * g.idf * Math.min(1, x / best + .25) * x * (K + 1) / (x + K * (1 - X.b + X.b * Math.min(X.cap, pos / len))); if (pair[g.i]) v += X.pair * g.w * (g.idf + g.prev.idf); }
-  let focus = 0; const now = new Float32Array(n), times = new Uint16Array(n); let sum = 0; for (let a = 0, b = 0; b < seen.length; b += 3) { const i = seen[b + 1]; if (!times[i]++) { now[i] = q.G[i].w * q.G[i].idf * seen[b + 2]; sum += now[i]; } while (seen[b] - seen[a] > X.span) { const j = seen[a + 1]; if (!--times[j]) { sum -= now[j]; now[j] = 0; } a += 3; } if (sum > focus) focus = sum; }
+  for (let i = 0; i < n; i++) { const g = q.G[i]; if (g.t.includes('.') && text.toLowerCase().includes(g.t)) { tf[i] += 1; any = true; } }
+  if (!any) return NOTHING;
+  let v = 0; const hit = [];
+  for (let i = 0; i < n; i++) { const x = tf[i]; if (!x) continue; const g = q.G[i]; hit.push(i); v += X.body * g.wi * Math.min(1, x / g.best + .25) * x * (K + 1) / (x + K * (1 - X.b + X.b * Math.min(X.cap, pos / len))); if (pair[i]) v += X.pair * g.w * (g.idf + g.prev.idf); }
+  let focus = 0;
+  if (sLen === 3) focus = q.G[W_SEEN[1]].wi * W_SEEN[2];
+  else if (sLen > 3) {
+    const now = W_NOW, times = W_TIMES; now.fill(0, 0, n); times.fill(0, 0, n); let sum = 0;
+    for (let a = 0, b = 0; b < sLen; b += 3) {
+      const i = W_SEEN[b + 1]; if (!times[i]++) { now[i] = q.G[i].wi * W_SEEN[b + 2]; sum += now[i]; }
+      while (W_SEEN[b] - W_SEEN[a] > X.span) { const j = W_SEEN[a + 1]; if (!--times[j]) { sum -= now[j]; now[j] = 0; } a += 3; }
+      if (sum > focus) focus = sum;
+    }
+  }
+  if (W_SEEN.length > 4096) W_SEEN.length = 0;
   return { v: v + X.focus * focus, hit };
 }
 // How much of a name (a heading, a function, a path) the question says.
-const NOTHING = { v: 0, hit: [] };
 function named(q, label) { if (!label) return NOTHING; let x = q.said.get(label); if (!x) q.said.set(label, x = name1(q, label)); return x; } // many parts share a file and a heading
 // What one word of a name has to do with the question: [which of its words, how much].
 function like(q, t) {
-  let L = q.of.get(t); if (!L) { L = []; if (t.length > 3) for (const g of q.G) if (g.t.startsWith(t)) L.push([g.i, .6]); else if (t.length > 5 && g.t.length > 2 && g.t.length < t.length && (t.startsWith(g.t) || t.endsWith(g.t))) L.push([g.i, Math.min(.8, .3 + g.t.length / t.length)]); }
+  let L = q.of.get(t);
+  if (!L) {
+    L = NONE;
+    if (t.length > 3) for (let j = 0; j < q.G.length; j++) { const g = q.G[j]; if (g.t.startsWith(t)) { if (L === NONE) L = []; L.push([g.i, .6]); } else if (t.length > 5 && g.t.length > 2 && g.t.length < t.length && (t.startsWith(g.t) || t.endsWith(g.t))) { if (L === NONE) L = []; L.push([g.i, Math.min(.8, .3 + g.t.length / t.length)]); } }
+  }
   q.like.set(t, L); return L;
 }
-function name1(q, label) { const hit = new Map(); let all = 0; for (const T of spell(label)) { all++; for (const t of T) for (const [i, k] of q.like.get(t) || like(q, t)) hit.set(i, Math.max(hit.get(i) || 0, k)); }
-  if (!hit.size) return NOTHING; let v = 0; for (const [i, k] of hit) v += q.G[i].w * q.G[i].idf * k; return { v: v * (.5 + .5 * Math.min(1, hit.size / (all || 1))), hit: [...hit.keys()].map(i => q.G[i]) };
+function name1(q, label) {
+  const s = spell(label), T = s.T, n = q.G.length; if (!T.length) return NOTHING;
+  let count = 0;
+  for (let j = 0; j < T.length; j++) {
+    const t = T[j], L = q.like.get(t) || like(q, t); if (!L.length) continue;
+    for (let m = 0; m < L.length; m++) { const i = L[m][0], k = L[m][1]; if (!N_HIT[i]) count++; if (k > N_HIT[i]) N_HIT[i] = k; }
+  }
+  if (!count) return NOTHING;
+  let v = 0; const hit = [];
+  for (let i = 0; i < n; i++) { const k = N_HIT[i]; if (!k) continue; N_HIT[i] = 0; hit.push(i); v += q.G[i].wi * k; }
+  return { v: v * (.5 + .5 * Math.min(1, count / (s.all || 1))), hit };
 }
 // The first words of the comment on a function say what it is for.
 const lead = text => { for (const l of text.split('\n', 12)) { const m = /^\s*(?:\/\/+|\/\*+|\*|#|--|[rub]?"""|''')\s*(.*)/i.exec(l), t = m ? m[1] : /^\s*[A-Z][^(){}=;]*\.$/.test(l) ? l.trim() : ''; if (/\w+\W+\w+/.test(t)) return t.slice(0, 160); } return ''; };
 // parts: [{ d, a, b, label, up, kind, first, text, s1 }]
 function rank(S, q, parts, keep = 12) {
-  const whole = new Map(q.G.filter(g => q.names.includes(g.t)).map(g => [g.t, g]));
+  const whole = new Map(q.G.filter(g => q.names.includes(g.t)).map(g => [g.t, g])), n = q.G.length, L = [];
   for (const p of parts) {
-    const body = weigh(q, p, p.text || p.known || ''), label = named(q, p.also?.length ? `${p.label} ${p.also.join(' ')}` : p.label), up = named(q, p.up), file = named(q, p.d.t === 'f' ? p.d.path1 ??= p.d.p.replace(/\.\w+$/, '') : p.d.title || ''), head = named(q, p.head), said = named(q, p.kind === 'symbol' && p.first !== false ? (p.src || p).lead ??= lead(p.text) : ''), hit = new Set([...body.hit, ...label.hit, ...up.hit, ...file.hit]);
-    let cov = 0; for (const g of hit) if (!g.free) cov += g.w * g.idf; cov = Math.min(1, cov / q.sum);
+    const body = weigh(q, p, p.text || p.known || ''), label = named(q, p.also?.length ? `${p.label} ${p.also.join(' ')}` : p.label), up = named(q, p.up), file = named(q, p.d.t === 'f' ? p.d.path1 ??= p.d.p.replace(/\.\w+$/, '') : p.d.title || ''), head = named(q, p.head), said = named(q, p.kind === 'symbol' && p.first !== false ? (p.src || p).lead ??= lead(p.text) : '');
+    if (!body.hit.length && !label.hit.length && !up.hit.length && !file.hit.length) continue;
+    R_MASK.fill(0, 0, n);
+    for (let j = 0; j < body.hit.length; j++) R_MASK[body.hit[j]] |= 1;
+    for (let j = 0; j < label.hit.length; j++) R_MASK[label.hit[j]] |= 3;
+    for (let j = 0; j < up.hit.length; j++) R_MASK[up.hit[j]] |= 3;
+    for (let j = 0; j < file.hit.length; j++) R_MASK[file.hit[j]] |= 3;
+    let cov = 0, mask = 0;
+    for (let i = 0; i < n; i++) if (R_MASK[i]) { mask |= 1 << i; if (!q.G[i].free) cov += q.G[i].wi; }
+    cov = Math.min(1, cov / q.sum);
     let v = body.v + X.label * label.v * (p.first === false ? .6 : 1) + X.up * up.v + X.file * file.v + X.head * head.v + X.lead * said.v; if (p.kind === 'symbol' && p.first !== false && whole.has(stem(fold(p.label.slice(p.label.lastIndexOf('.') + 1)).replace(/_/g, '')))) v += X.name * q.sum;
     if (!body.hit.length && !label.hit.length && p.text) v *= .25; // only its file has the name
     for (const x of q.quotes) if (p.text.toLowerCase().includes(x)) v += q.sum;
-    p.names = new Set([...label.hit, ...up.hit, ...file.hit]); p.hit = [...hit].sort((a, b) => b.w * b.idf - a.w * a.idf); p.cov = cov; p.v = v * (1 - X.cov + X.cov * cov) * (p.d.lift?.q === q ? p.d.lift.v : 1) + X.s1 * p.s1;
+    let nmask = 0; for (let i = 0; i < n; i++) if (R_MASK[i] & 2) nmask |= 1 << i;
+    p._m = mask; p._nm = nmask; p.cov = cov; p.v = v * (1 - X.cov + X.cov * cov) * (p.d.lift?.q === q ? p.d.lift.v : 1) + X.s1 * p.s1;
+    L.push(p);
   }
-  const L = parts.filter(p => p.hit.length).sort((a, b) => b.v - a.v), out = [], times = new Map();
+  L.sort((a, b) => b.v - a.v); const out = [], times = new Map();
   // Not the same place twice: copies of one document in several forms, windows of one long function, and many parts of one file make room for others.
-  const code = p => p.d.t !== 'f' ? 2 : +!!LANG[path.extname(p.d.p).slice(1).toLowerCase()], kinds = [0, 0, 0], alike = (a, b) => { const A = a.set ||= new Set(words(a.text).map(w => w.toLowerCase())), B = b.set ||= new Set(words(b.text).map(w => w.toLowerCase())); let n = 0; for (const w of A) if (B.has(w)) n++; return n > .5 * Math.min(A.size, B.size); };
+  const code = p => p.d.t !== 'f' ? 2 : +!!LANG[path.extname(p.d.p).slice(1).toLowerCase()], kinds = [0, 0, 0], alike = (a, b) => { const A = a.set ||= new Set(words(a.text).map(w => w.toLowerCase())), B = b.set ||= new Set(words(b.text).map(w => w.toLowerCase())); let c = 0; for (const w of A) if (B.has(w)) c++; return c > .5 * Math.min(A.size, B.size); };
   while (out.length < keep && L.length) {
-    let at = 0, top = -1; for (let i = 0; i < Math.min(L.length, 60); i++) { const v = L[i].v * .8 ** (times.get(L[i].d) || 0) * .95 ** kinds[code(L[i])]; if (v > top) { top = v; at = i; } }
-    const [p] = L.splice(at, 1); p.v = top; times.set(p.d, (times.get(p.d) || 0) + 1); kinds[code(p)]++; out.push(p);
+    let at = 0, top = -1; for (let i = 0; i < Math.min(L.length, 48); i++) { const v = L[i].v * .8 ** (times.get(L[i].d) || 0) * .95 ** kinds[code(L[i])]; if (v > top) { top = v; at = i; } }
+    const [p] = L.splice(at, 1); p.v = top; times.set(p.d, (times.get(p.d) || 0) + 1); kinds[code(p)]++;
+    p.hit = []; p.names = new Set(); for (let i = 0; i < n; i++) { if (p._m & (1 << i)) p.hit.push(q.G[i]); if (p._nm & (1 << i)) p.names.add(q.G[i]); }
+    out.push(p);
     for (const x of L) if (x.d === p.d) { if (p.all && x.all?.[0] === p.all[0]) x.v *= .5; } else if (x.text && p.text && x.d.t === 'f' && p.d.t === 'f' && (x.d.bare1 ??= bare(x.d.p)) === (p.d.bare1 ??= bare(p.d.p)) && alike(x, p)) x.v *= .3;
   }
   return out;
 }
 // The few lines of a part that answer: [first, last] of its own lines.
 function lines(q, p, most) {
-  const L = p.text.split('\n'), from1 = p.src || p, hits = (from1.rows ||= L.map(numbers)).map(N => { const s = new Set(); for (const x of N) if (q.has[x >>> 1]) for (const [i] of q.mark.get(x >>> 1)) s.add(i); return s; }); let best = -1, from = 0, to = 0;
-  for (let a = 0; a < L.length; a++) { if (!L[a].trim()) continue; const seen = new Set(); let v = 0, n = 0, chars = 0; for (let b = a; b < L.length && n < most && (n === 0 || chars < 700); b++) { if (!L[b].trim()) continue; n++; chars += Math.min(L[b].length, 260); for (const i of hits[b]) if (!seen.has(i)) { seen.add(i); v += q.G[i].w * q.G[i].idf; } const s = v / (1 + .06 * n); if (s > best) { best = s; from = a; to = b; } } }
+  const L = p.text.split('\n'), from1 = p.src || p, cap = Math.min(700, most * 170), hits = (from1.rows ||= L.map(numbers)).map(N => { const s = new Set(); for (const x of N) if (q.has[x >>> 1]) for (const [i] of q.mark.get(x >>> 1)) s.add(i); return s; }); let best = -1, from = 0, to = 0;
+  for (let a = 0; a < L.length; a++) { if (!L[a].trim()) continue; const seen = new Set(); let v = 0, n = 0, chars = 0; for (let b = a; b < L.length && n < most && (n === 0 || chars < cap); b++) { if (!L[b].trim()) continue; n++; chars += Math.min(L[b].length, 220); for (const i of hits[b]) if (!seen.has(i)) { seen.add(i); v += q.G[i].wi; } const s = v / (1 + .06 * n); if (s > best) { best = s; from = a; to = b; } } }
   if (from === to && most < 2 && p.label && L[from]?.length < p.label.length + 9) { while (to < L.length - 1 && !L[++to].trim()); from = to; } // a heading is in the title already
   // Room left goes to the lines that follow, then to those before.
-  const full = i => L[i]?.trim(); let n = 0, chars = 0; for (let i = from; i <= to; i++) if (full(i)) { n++; chars += Math.min(L[i].length, 260); }
-  while (n < most && chars < 700 && to < L.length - 1) if (full(++to)) { n++; chars += Math.min(L[to].length, 260); } while (n < most && chars < 700 && from > 0) if (full(--from)) { n++; chars += Math.min(L[from].length, 260); }
+  const full = i => L[i]?.trim(); let n = 0, chars = 0; for (let i = from; i <= to; i++) if (full(i)) { n++; chars += Math.min(L[i].length, 220); }
+  while (n < most && chars < cap && to < L.length - 1) if (full(++to)) { n++; chars += Math.min(L[to].length, 220); } while (n < most && chars < cap && from > 0) if (full(--from)) { n++; chars += Math.min(L[from].length, 220); }
   return { L, from, to };
 }
 module.exports = { pack, build, question, rough, rank, lines, base, TF };

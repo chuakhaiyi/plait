@@ -12,7 +12,9 @@
 .tfind .b[hidden]{display:none}
 
 /* using the computer */
-.hands .hdi{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--well);color:var(--soft);transition:color .2s,background .2s}.hands .hdi .i{width:19px;height:19px}.hands .on .hdi{color:var(--accent)}.hands .busy .hdi .i{animation:hdbusy 1.4s ease-in-out infinite}@keyframes hdbusy{50%{opacity:.35;transform:translateY(2px)}}
+.hands .hdi{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:9px;background:var(--well);color:var(--soft);box-shadow:inset 0 0 0 1px color-mix(in oklch,var(--soft) 18%,transparent);transition:color .2s,background .2s,box-shadow .2s}.hands .hdi .i{width:19px;height:19px}.hands .on .hdi{background:color-mix(in oklch,var(--accent) 13%,transparent);color:var(--accent);box-shadow:inset 0 0 0 1px color-mix(in oklch,var(--accent) 26%,transparent)}.hands .busy .hdi .i{animation:hdbusy 1.4s ease-in-out infinite}@keyframes hdbusy{50%{opacity:.35;transform:translateY(2px)}}
+.hands .hact{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.setb .hands li{padding:12px 0}.setb .hands li+li{border-top:1px solid color-mix(in oklch,var(--soft) 17%,transparent)}
 .hdn{margin:2px 0 8px}.still .hands .hdi .i{animation:none}@media(prefers-reduced-motion:reduce){.hands .hdi .i{animation:none!important}}
 .logo.ltr{display:grid;font-style:normal;place-items:center;padding:0;font-weight:650;font-size:16px;background:var(--well);color:var(--ink)}
-#prov .found .apps{margin:0}#prov .lbl.own{margin-top:18px}#prov .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:10px}
+#prov .found .apps{margin:0}#prov .found .skl li+li{border-top:1px solid color-mix(in oklch,var(--soft) 17%,transparent)}#prov .lbl.own{margin-top:14px;padding-top:14px;border-top:1px solid color-mix(in oklch,var(--soft) 17%,transparent)}#prov .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:10px}

@@ -26,7 +26,7 @@ function appsPart(q, hit) {
   const keys = Object.keys(GROUPS).sort((a, b) => coder() ? (b === 'code') - (a === 'code') : 0);
   return `${sec('Apps', on.length ? `${on.length} connected` : '')}${on.length ? `<ul class="skl apps mine">${on.map(appRow).join('')}</ul>` : '<p class="soft appsay">Sign in once, and all your AIs can work with it. They ask before each use, unless you turned the guardrails off.</p>'}
     ${allApps ? keys.map(g => { const G = off.filter(s => s.group === g); return G.length ? group(GROUPS[g][0], rows(G)) : ''; }).join('') : `${on.length ? '<p class="lbl2">You can also connect</p>' : ''}${rows([...busy, ...first])}`}
-    <div class="acts"><button class="b up" data-a="appAll" aria-expanded="${allApps}">${allApps ? 'Show fewer' : `Show all ${L.length} apps`}</button></div>`.replace('<div class="acts">', `<div class="acts"><button class="b up" data-a="appAdd">${ic('plus')}Add an app</button>`);
+    <div class="acts"><button class="b up" data-a="appAdd">${ic('plus')}Add an app</button><button class="b up" data-a="appAll" aria-expanded="${allApps}">${allApps ? 'Show fewer' : `Show all ${L.length} apps`}</button></div>`;
 }
 // In the chat: only when the work needs the app. The AI waits and goes on afterwards.
 function connectCard(a) {

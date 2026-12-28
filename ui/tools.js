@@ -72,7 +72,7 @@ function forOwn(q, hit) {
   <p class="soft note">${S.settings.load[tab] === 'full' ? '' : `Plain messages leave these out to save tokens. Typing one of ${AI[tab]}’s / skills loads them, or choose Full in Settings.`}</p>`}
   ${cmds.length || !q ? sec('Skills and commands', cmds.length) + cmdList(cmds) : ''}`}`;
 }
-const redraw = () => { if (R.v === 'tools') document.activeElement?.id === 'tf' ? toolsFind(filter) : draw(); else if (R.v === 'settings') part('skills'); };
+const redraw = () => { if (R.v === 'tools') document.activeElement?.id === 'tf' ? toolsFind(filter) : draw(); else if (R.v === 'settings') { part('skills'); part('ask'); } };
 async function busy(text, fn, done) { if (working) return; working = text; redraw(); try { await fn(); if (done) toast(done); return true; } catch (e) { bad(e); } finally { working = ''; redraw(); } }
 
 /* ---------- dialogs ---------- */
@@ -126,7 +126,7 @@ async function plugOptions(name) {
 const toolAct = {
   tab(v, b) { tab = v; if (!b?.closest('.empty')) filter = ''; draw(); }, tabKeep(v) { tab = v; draw(1); }, tclear() { filter = ''; draw(); $('tf').focus(); }, toSet(v) { setTimeout(() => document.querySelector(`.rail [data-v="${v}"]`)?.click(), 60); document.querySelector('[data-a="settings"]').click(); },
   skill: v => skillForm(v), mcpEdit: v => serverForm({ id: v }), srvAdd: () => serverForm({ ai: tab }), plugAdd: plugForm, plugSet: plugOptions,
-  mcpFlip(v) { const s = S.settings.mcp.find(x => x.id === v); s.on = !s.on; saveSettings(); draw(); if (s.on) plait.checkServer(v); }, mcpTry(v) { plait.checkServer(v); },
+  mcpFlip(v) { const s = S.settings.mcp.find(x => x.id === v); s.on = !s.on; saveSettings(); redraw(); if (s.on) plait.checkServer(v); }, mcpTry(v) { plait.checkServer(v); },
   async skillFolder() { try { const s = await plait.skillFrom(); if (s) skillForm('', s); } catch (e) { bad(e); } },
   skillLink() { dialog(`<h2>Add a skill from GitHub</h2><label class="lbl" for="gl">Link to the skill’s folder</label><input class="fld" id="gl" placeholder="https://github.com/owner/repository/tree/main/skills/name" spellcheck="false" required><p class="soft hintx">The folder must hold a SKILL.md. You can read it before it is added.</p>${foot('Get it')}`, async () => { const s = await plait.skillFrom($('gl').value); setTimeout(() => skillForm('', s), 0); }); },
   plugFlip(v) { const p = info(tab).plugins.find(x => (x.id || x.name) === v), ai = tab; busy(p.on ? `Turning ${p.name} off.` : `Turning ${p.name} on.`, () => plait.plugin(ai, p.on ? 'off' : 'on', v)); },
