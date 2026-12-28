@@ -1,14 +1,14 @@
 {
   "name": "plait",
   "productName": "Plait",
-  "version": "1.10.0",
+  "version": "1.10.1",
   "description": "One desktop app for your own AIs.",
   "private": true,
   "license": "MIT",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test --test-force-exit test/unit.test.js test/viewer.test.js test/opencode.test.js test/vault.test.js test/vaultmap.test.js test/composer.test.js test/reading.test.js test/sync.test.js test/where.test.js test/export.test.js test/harness.test.js test/site.test.js test/custom.test.js test/helpers.test.js test/apps.test.js test/doing.test.js",
+    "test": "node --test --test-force-exit test/unit.test.js test/viewer.test.js test/opencode.test.js test/vault.test.js test/vaultmap.test.js test/composer.test.js test/reading.test.js test/sync.test.js test/where.test.js test/export.test.js test/harness.test.js test/site.test.js test/custom.test.js test/helpers.test.js test/apps.test.js test/reach.test.js test/doing.test.js",
     "build": "node build/build.js"
   },
   "dependencies": {

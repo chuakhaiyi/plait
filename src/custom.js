@@ -1,7 +1,7 @@
 // Any AI that speaks the OpenAI chat format: local model programs and most providers.
 // Such an AI is only a model, so this file is its harness: it keeps the conversation, runs the tools, fits the work into the
 // model's room and speed limit, and gets past the small differences between providers. The tools themselves are in tools.js.
-const net = require('node:net'), crypto = require('node:crypto'), { cut } = require('./lib'), T = require('./tools');
+const net = require('node:net'), crypto = require('node:crypto'), { cut } = require('./lib'), T = require('./tools'), { reach, why } = require('./reach');
 
 const local = h => h === 'localhost' || h.endsWith('.local') || h === '[::1]' || (net.isIPv4(h) && /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h));
 function address(url) {
@@ -15,8 +15,8 @@ const headers = p => ({ 'content-type': 'application/json', ...(p.key && { autho
 async function call(p, route, init = {}) {
   let r;
   // No redirects: the key must only ever reach the address the user typed.
-  try { r = await fetch(address(p.url) + route, { redirect: 'error', ...init, headers: headers(p) }); }
-  catch (e) { if (e.name === 'AbortError' || e.name === 'TimeoutError') throw e; const code = e.cause?.code; if (/TIMEOUT/.test(code)) throw new Error(`${p.name} did not answer for five minutes.`); throw Object.assign(new Error(local(new URL(p.url).hostname) ? `${p.name} is not running.` : `${p.name} cannot be reached.`), { again: code !== 'ECONNREFUSED' && code !== 'ENOTFOUND' }); }
+  try { r = await reach(address(p.url) + route, { redirect: 'error', ...init, headers: headers(p) }, true); }
+  catch (e) { if (e.name === 'AbortError' || e.name === 'TimeoutError') throw e; const code = e.cause?.code; if (/TIMEOUT/.test(code)) throw new Error(`${p.name} did not answer for five minutes.`); throw Object.assign(new Error(local(new URL(p.url).hostname) ? `${p.name} is not running.` : `${p.name} could not be reached. ${why(e, p.url)}`), { again: code !== 'ECONNREFUSED' && code !== 'ENOTFOUND' }); }
   if (r.ok) return r;
   let m = await r.text(), code = ''; try { const j = JSON.parse(m); code = j.error?.code || j.code || ''; m = j.error?.message || j.message || j.error || m; } catch { /* plain text */ }
   if (typeof m !== 'string') m = JSON.stringify(m);

@@ -12,12 +12,12 @@ const kill = c => { if (!c.pid || c.exitCode !== null) return; process.platform 
 function run(cmd, args, { ms = 5 * 60000, see, signal, slow = 'It was not finished in five minutes.' } = {}) {
   return new Promise((ok, no) => {
     if (signal?.aborted) return no(Object.assign(new Error('Stopped.'), { no: true }));
-    const c = spawn(cmd[0], [...cmd.slice(1), ...args], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); let out = '', done;
+    const c = spawn(cmd[0], [...cmd.slice(1), ...args], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); let out = '', pure = '', done;
     const end = (f, x) => { if (done) return; done = true; clearTimeout(t); signal?.removeEventListener('abort', off); f(x); };
     const off = () => { kill(c); end(no, Object.assign(new Error('Stopped.'), { no: true })); }, t = setTimeout(() => { kill(c); end(no, new Error(slow)); }, ms);
     signal?.addEventListener('abort', off); c.stdin.on('error', () => {});
-    for (const s of [c.stdout, c.stderr]) s.setEncoding('utf8').on('data', d => { out = (out + d).slice(-20000); see?.(clean(out)); });
-    c.on('error', e => end(no, e)).on('close', code => end(ok, { code, out: clean(out) }));
+    for (const s of [c.stdout, c.stderr]) s.setEncoding('utf8').on('data', d => { out = (out + d).slice(-20000); if (s === c.stdout) pure = (pure + d).slice(-20000); see?.(clean(out)); });
+    c.on('error', e => end(no, e)).on('close', code => end(ok, { code, out: clean(out), pure: clean(pure) }));
   });
 }
 
@@ -37,13 +37,15 @@ async function login(ai, signal) {
   const r = await run(cmd, LOGIN[ai], { signal, slow: 'The sign-in was not finished in five minutes.' }); if (r.code) throw new Error(`The sign-in did not work. ${last(r.out)}`.trim());
 }
 
+// Only the key itself. A notice printed beside it would make a header no server can be sent.
+const keyIn = s => s.split(/\s+/).findLast(x => /^[\w-]{20,}$/.test(x)) || '';
 // GitHub lets no unknown app sign in, but its own program can. It keeps the sign-in, and git on this computer can use it too.
 const github = {
-  async token(signal) { const g = gh(); if (!g) return ''; const r = await run(g, ['auth', 'token', '-h', 'github.com'], { ms: 20000, signal }); return r.code ? '' : r.out.trim(); },
+  async token(signal) { const g = gh(); if (!g) return ''; const r = await run(g, ['auth', 'token', '-h', 'github.com'], { ms: 20000, signal }); return r.code ? '' : keyIn(r.pure); },
   // say(code): the code the person types on GitHub's page.
   async login(say, signal) {
     const g = gh(); let told; const r = await run(g, ['auth', 'login', '--web', '-h', 'github.com', '-p', 'https', '--skip-ssh-key'], { ms: 15 * 60000, signal, slow: 'The code ran out. Try again.', see: t => { const c = t.match(/\b[A-Z0-9]{4}-[A-Z0-9]{4}\b/)?.[0]; if (c && c !== told) say(told = c); } });
     if (r.code) throw new Error(`GitHub did not accept the sign-in. ${last(r.out)}`.trim()); await run(g, ['auth', 'setup-git', '-h', 'github.com'], { ms: 20000 }).catch(() => {});
   },
 };
-module.exports = { has, install, login, github, run };
+module.exports = { has, install, login, github, run, keyIn };

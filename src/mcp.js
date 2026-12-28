@@ -1,5 +1,5 @@
 // The user's own MCP servers. Plait talks to them once and offers their tools to every AI, also to those that have no MCP of their own.
-const { spawn, execFile } = require('node:child_process'), fs = require('node:fs'), path = require('node:path');
+const { spawn, execFile } = require('node:child_process'), fs = require('node:fs'), path = require('node:path'), { reach, why } = require('./reach');
 
 const words = s => [...s.matchAll(/"((?:\\"|[^"])*)"|'([^']*)'|(\S+)/g)].map(m => m[1]?.replace(/\\"/g, '"') ?? m[2] ?? m[3]);
 const pairs = text => Object.fromEntries(String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/^([\w-]+)\s*[=:]\s*(.*)$/); if (!m) throw new Error(`Write each key as NAME=value. This line does not fit: ${l.slice(0, 20)}`); return [m[1], m[2]]; }));
@@ -47,7 +47,7 @@ function remote(s, secret) {
   const post = async (body, again) => {
     const own = signs ? await secret(again) : secret;
     // No redirects: the keys must only reach the address the user typed.
-    const r = await fetch(s.url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(300000), headers: { ...own, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18', ...(session && { 'mcp-session-id': session }) }, body: JSON.stringify({ jsonrpc: '2.0', ...body }) }).catch(() => { throw new Error(`${s.name} cannot be reached.`); });
+    const r = await reach(s.url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(300000), headers: { ...own, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18', ...(session && { 'mcp-session-id': session }) }, body: JSON.stringify({ jsonrpc: '2.0', ...body }) }).catch(e => { throw new Error(`${s.name} could not be reached. ${why(e, s.url)}`); });
     session = r.headers.get('mcp-session-id') || session;
     if (signs && r.status === 401) { r.body?.cancel().catch(() => {}); if (!again) return post(body, true); throw Object.assign(new Error(`${s.name} needs you to sign in again.`), { signin: s.app }); }
     if (signs && r.status === 403) throw new Error(`${s.name} did not allow this with your sign-in.`);

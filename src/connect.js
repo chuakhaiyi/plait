@@ -1,7 +1,7 @@
 // Services a person connects by signing in, such as Notion or GitHub. Every AI in Plait can then use them.
 // The sign-in happens in the person's own browser, on the page of that service. Plait never sees a password.
 // What comes back is a token for Plait alone. keys.js encrypts it, and it is only sent to the service it came from.
-const http = require('node:http'), crypto = require('node:crypto');
+const http = require('node:http'), crypto = require('node:crypto'), { reach, why } = require('./reach');
 
 // Only services that accepted Plait's own registration when tried on 2026-12-28. No banking or payment, where a mistake costs money.
 // via: closed to new apps, but Zapier reaches it. closed: why it cannot be connected here at all.
@@ -57,8 +57,8 @@ const safe = (u, what = 'address') => { let x; try { x = new URL(u); } catch { t
 const PAGE = (title, text) => `<!doctype html><meta charset="utf-8"><title>Plait</title><style>body{font:17px/1.6 "Segoe UI Variable","Segoe UI",sans-serif;display:grid;place-content:center;min-height:90vh;margin:0;text-align:center;color:#1c2630;background:#e2e8ec}h1{font-size:24px;margin:0 0 6px}p{margin:0;color:#52606c}@media(prefers-color-scheme:dark){body{color:#e8edf1;background:#10151a}p{color:#9fadb8}}</style><h1>${title}</h1><p>${text}</p>`;
 
 // get: fetch. open(url): shows a page in the person's browser. wait: how long they have to sign in.
-function createConnect({ open, get = fetch, wait = 5 * 60000 }) {
-  const ask = async (url, o = {}) => { const r = await get(safe(url), { redirect: 'error', ...o, signal: AbortSignal.timeout(20000) }); return r; };
+function createConnect({ open, get = reach, wait = 5 * 60000 }) {
+  const ask = async (url, o = {}) => { try { return await get(safe(url), { redirect: 'error', ...o, signal: AbortSignal.timeout(20000) }); } catch (e) { throw new Error(why(e, url)); } };
   const json = async (url, o) => { try { const r = await ask(url, o); return r.ok ? await r.json() : null; } catch { return null; } };
 
   // Where to sign in: the service names its sign-in server, and that one describes itself.
