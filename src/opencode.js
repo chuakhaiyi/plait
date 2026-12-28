@@ -1,5 +1,5 @@
 // OpenCode, as an AI the user adds. Its free models only work through OpenCode's own program, so Plait runs that, over the Agent Client Protocol.
-const path = require('node:path'), { randomUUID } = require('node:crypto'), { openCodeHelpers } = require('./helpers');
+const path = require('node:path'), { randomUUID } = require('node:crypto'), { openCodeHelpers } = require('./helpers'), { acpPictures } = require('./shots');
 
 // By OpenCode's own policy (opencode.ai/docs/zen, read 2026-12-28) these free models are not trained on what you send. The first one there is the default. Any other free model may learn from it.
 const PRIVATE = ['deepseek-v4.1-flash-free', 'hy4-flash-free', 'mimo-v2.6-flash-free', 'muse-ember-1.1-free'];
@@ -98,6 +98,7 @@ function connect(o, { open, rpc, kill, nearby, refusal }) {
     }
     // Belt and braces: if a version of OpenCode ever stops asking, it does not get to go on.
     if (u.status === 'completed' && ['edit', 'execute'].includes(cur.seen.get(id)) && !allowed.has(id)) { end({ ok: false, error: 'OpenCode changed something without asking Plait first, so Plait stopped it. Look at what it did, and update Plait before you use OpenCode again.' }); return conn.close(); }
+    if (u.status === 'completed') cur.on.result?.(id, true, '', acpPictures({ content: u.content, locations: u.locations }));
     if (u.status === 'failed') cur.on.result?.(id, false, String(u.rawOutput?.error || u.content?.[0]?.content?.text || ''));
   };
   const ready = (async () => {

@@ -1,20 +1,24 @@
-/* global $, esc, ic, op, pop, shut, sure, toast, oops, plait, act, S, R:writable, moveTo, works, work, space, change, draw, clip, AI, spIcon, dialog, k, marked, DOMPurify, temml, mathRules, statement, calendar, due, saveSettings, clock, nm */
+/* global shots, $, esc, ic, op, pop, shut, sure, toast, oops, plait, act, S, R:writable, moveTo, works, work, space, change, draw, clip, AI, spIcon, dialog, k, marked, DOMPurify, temml, mathRules, statement, calendar, due, saveSettings, clock, nm */
 // Reading and keeping answers: formulas, code, changes, finding inside a conversation, export and saved passages.
 
 /* ---------- text of an answer ---------- */
 // Formulas and buttons are added after cleaning, so nothing an AI writes can make them. A formula's place is held by two private characters.
 let sums = []; const hold = (t, wide) => `\ue000${sums.push([t, wide]) - 1}\ue001`;
 marked.use(mathRules(hold));
+// A full path would be taken for an unknown kind of address and dropped.
+marked.use({ walkTokens(t) { if ((t.type === 'image' || t.type === 'link') && /^[a-z]:[\\/]/i.test(t.href)) t.href = 'plait-file/' + t.href.replace(/\\/g, '/'); else if (t.type === 'image' && /^file:\/\/\//i.test(t.href)) t.href = 'plait-file/' + t.href.slice(8); } });
 const formula = ([t, wide]) => { const e = document.createElement(wide ? 'div' : 'span'); e.className = 'sum'; try { e.innerHTML = temml.renderToString(t, { displayMode: wide, trust: false, throwOnError: true }); } catch { const c = document.createElement('code'); c.textContent = t; e.replaceChildren(c); } return e; };
+// AIs write full Windows paths as they are. Spaces and backslashes in one would end the link, so it gets the brackets Markdown wants. Code stays as it is.
+const pathed = t => /\]\([^)\n]*[ \\]/.test(t) ? t.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((x, i) => i % 2 ? x : x.replace(/(\]\()[ \t]*((?:file:\/\/\/)?[a-z]:[\\/][^)\n<>"]*|[^)\n<>":]*\.(?:png|jpe?g|gif|webp|svg))[ \t]*\)/gi, (all, a, p) => /[ \\]/.test(p) ? `${a}<${p.trim().replace(/\\/g, '/')}>)` : all)).join('') : t;
 function md(t, o) {
-  sums = []; const box = DOMPurify.sanitize(marked.parse(String(t).replace(/[\ue000-\ue005]/g, ''), { gfm: true, breaks: true }).replaceAll('href="file:///', 'href="plait-file/'), { FORBID_TAGS: ['style', 'form', 'input', 'button', 'select', 'textarea', 'option', 'optgroup', 'datalist', 'label', 'fieldset', 'legend', 'dialog', 'audio', 'video', 'map', 'area', 'marquee'], FORBID_ATTR: ['style', 'class', 'id', 'title', 'name', 'role', 'tabindex', 'popover', 'bgcolor', 'background', 'color', 'face'], ALLOW_ARIA_ATTR: false, ALLOW_DATA_ATTR: false, RETURN_DOM_FRAGMENT: true });
+  sums = []; const box = DOMPurify.sanitize(marked.parse(pathed(String(t).replace(/[\ue000-\ue005]/g, '')), { gfm: true, breaks: true }).replaceAll('href="file:///', 'href="plait-file/'), { FORBID_TAGS: ['style', 'form', 'input', 'button', 'select', 'textarea', 'option', 'optgroup', 'datalist', 'label', 'fieldset', 'legend', 'dialog', 'audio', 'video', 'map', 'area', 'marquee'], FORBID_ATTR: ['style', 'class', 'id', 'title', 'name', 'role', 'tabindex', 'popover', 'bgcolor', 'background', 'color', 'face'], ALLOW_ARIA_ATTR: false, ALLOW_DATA_ATTR: false, RETURN_DOM_FRAGMENT: true });
   if (sums.length) {
     const nodes = [], walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT); while (walk.nextNode()) if (walk.currentNode.data.includes('\ue000')) nodes.push(walk.currentNode);
     for (const n of nodes) n.replaceWith(...n.data.split(/(\ue000\d+\ue001)/).filter(Boolean).map(x => x[0] === '\ue000' && sums[+x.slice(1, -1)] ? formula(sums[+x.slice(1, -1)]) : x));
     for (const e of box.querySelectorAll('[alt*="\ue000"]')) e.alt = e.alt.replace(/\ue000(\d+)\ue001/g, (_, i) => sums[+i]?.[0] || '');
   }
   for (const a of box.querySelectorAll('a[href]')) a.title = a.getAttribute('href'); // see where a link goes before pressing it
-  reading(box, o);
+  shots.inText(box, o?.shown); reading(box, o);
   const out = document.createElement('div'); out.append(box); return out.innerHTML;
 }
 

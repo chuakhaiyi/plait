@@ -1,6 +1,6 @@
 /* How much an AI holds: a folded cord in the message box, and the same cord laid straight in its panel. Loaded last. */
-#ctxB{--u:0;--f:0}#ctxB[hidden]{display:none}
-#ctxB .i{transition:transform .45s var(--spring)}#ctxB path{stroke-width:1.4;opacity:.6}
+#ctxB{--u:0;--f:0}#ctxB.empty .on{opacity:0}
+#ctxB .i{transition:transform .45s var(--spring)}#ctxB path{stroke-width:1.5;opacity:.85}#ctxB span:empty{display:none}#ctxB.told{width:auto;padding:0 10px 0 8px;gap:7px;color:var(--soft);font-size:14px;font-variant-numeric:tabular-nums}#ctxB.near span{color:var(--ink);font-weight:600}
 #ctxB .on{stroke:var(--ai);stroke-width:3.3;opacity:1;stroke-dasharray:calc(var(--u)*1px) 300px;transition:stroke-dasharray .6s var(--out),stroke-width .45s var(--spring)}
 #ctxB .tie{stroke:var(--accent);stroke-width:7;opacity:0;stroke-dasharray:0 300px;stroke-dashoffset:calc(var(--f)*-1px);transition:opacity .3s}
 /* near the knot the cord is pulled tight, and the knot shows */

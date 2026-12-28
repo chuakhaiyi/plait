@@ -1,4 +1,4 @@
-/* global stepRow, $, I, ic, AI, esc, md, S, R, work, doing, plait, view, oops, clip, usageLine, sync, act, elapsed */
+/* global shots, stepRow, $, I, ic, AI, esc, md, S, R, work, doing, plait, view, oops, clip, usageLine, sync, act, elapsed */
 // Threads: helpers that work beside the chat. In the chat they part from its cord and are tied back in when they are done.
 // The card is made once and then only its rows change, so that nothing jumps or starts again while they work.
 Object.assign(I, { spark: 'M12 4c.600 4.500 3 7.200 7.500 8-4.500.800-6.900 3.500-7.500 8-.600-4.500-3-7.200-7.500-8C9 11.200 11.400 8.500 12 4', hold: 'M7.500 7.500h9v9h-9z' });
@@ -48,9 +48,10 @@ const threads = (() => {
     if (m.tries?.length) L.push(`<p class="soft thx">${m.tries.filter(t => s !== 'bad' || t !== m.tries.at(-1)).map(t => `${AI[t.ai] || 'An AI'} tried first: ${esc(t.error)}`).join('<br>')}</p>`);
     if (m.plan?.length) L.push(plan(m.plan));
     if (log.length) { const n = log.filter(x => x.name).length; if (s === 'live' && !m.t) L.push('<div class="thl">', ...log.map(step), '</div>'); else L.push(`<details class="thl"><summary>${n ? `What it did, ${steps(m.n || n)}` : 'What it said on the way'}${ic('chev', 'chev')}</summary>${log.map(step).join('')}</details>`); }
-    if (m.t) L.push(`<div class="msg md ${m.live && !m.say?.length ? 'wait' : ''}">${md(m.t, { live: m.live })}</div>`);
+    if (m.pics?.length) L.push(shots.strip(m.pics.map(p => ({ ...p, n: m.part || 'Picture' })), m.ai));
+    if (m.t) L.push(`<div class="msg md ${m.live && !m.say?.length ? 'wait' : ''}">${md(m.t, { live: m.live, shown: m.shown })}</div>`);
     if (m.wrote?.length) L.push(`<p class="soft thw">${ic('file')}Changed ${m.wrote.map(p => `<button class="b" data-view="file" data-v="${esc(p)}">${esc(p.split(/[\\/]/).pop())}</button>`).join('')}</p>`);
-    for (const x of m.say || []) L.push(x.r === 'you' ? `<div class="msg you">${esc(x.t)}</div>${!x.heard && m.live && m.later?.some(y => y.at === x.at) ? '<p class="soft thx mid">Answered when this part is done</p>' : ''}` : `<div class="msg md ${x.live ? 'wait' : ''}">${md(x.t, { live: x.live })}</div>${x.error ? `<p class="soft thx">${esc(x.error)}</p>` : ''}`);
+    for (const x of m.say || []) L.push(x.r === 'you' ? `<div class="msg you">${esc(x.t)}</div>${!x.heard && m.live && m.later?.some(y => y.at === x.at) ? '<p class="soft thx mid">Answered when this part is done</p>' : ''}` : `<div class="msg md ${x.live ? 'wait' : ''}">${md(x.t, { live: x.live, shown: x.shown })}</div>${x.error ? `<p class="soft thx">${esc(x.error)}</p>` : ''}`);
     if (m.error && s === 'bad') L.push(`<p class="thx bad">${ic('warn')}${esc(m.error)}</p>`); if (s === 'off') L.push('<p class="soft thx">You stopped this thread.</p>');
     if (s === 'live' && !(m.say?.at(-1)?.live)) { L.push(`<p class="thnow ${m.ai}"><span class="wait"></span>${esc(now(m))}</p>`); } if (s === 'wait') L.push('<p class="soft thx">It starts when one of the others is done.</p>');
     if (usageLine(m)) L.push(`<p class="tok">${usageLine(m)}</p>`); return L;

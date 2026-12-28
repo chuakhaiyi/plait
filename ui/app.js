@@ -1,4 +1,4 @@
-/* global autosPage, autoCard, autoAct, tidy, again, md, filesCard, diffView, patch, about, finder, unfind, unlook, land, jump:writable, rowMenu, rich, moreAct, exportMenu, sources, $, esc, plait, marked, DOMPurify, I, SP, HUE, ic, LOGO, AI, lanes, ribbon, bend, cord, pop, shut, op, toast */
+/* global shots, autosPage, autoCard, autoAct, tidy, again, md, filesCard, diffView, patch, about, finder, unfind, unlook, land, jump:writable, rowMenu, rich, moreAct, exportMenu, sources, $, esc, plait, marked, DOMPurify, I, SP, HUE, ic, LOGO, AI, lanes, ribbon, bend, cord, pop, shut, op, toast */
 const reduced = matchMedia('(prefers-reduced-motion:reduce)'), dark = matchMedia('(prefers-color-scheme:dark)');
 let S, works, R = { v: 'home' }, pick = {}, fresh = false, from = '', many = 60, cost = { key: '', n: 0, count: 0 };
 
@@ -100,7 +100,7 @@ function paint() {
   const note = re ? `${ic('pen')}<span><b>Editing your last message.</b> ${left(work()) ? 'Sending it replaces the answer. Files that answer changed stay, unless you undo them above first.' : 'Sending it replaces the answer.'}</span><button type="button" class="b" data-a="unrecall" title="Cancel" data-key="Esc">Cancel</button>` : '';
   if ($('redo').dataset.on !== note) { $('redo').dataset.on = note; $('redo').innerHTML = note; }
   composer.cards($('clips'), files); $('ask').refresh();
-  $('why').textContent = why(p); gauge.paint(R.v === 'work' ? p.ai : '');
+  $('why').textContent = why(p); gauge.paint(p.ai);
 }
 const EST = 'Your message and the messages this AI has not seen. Its own instructions and plugins add more.';
 // Changes the last answer made that can still be undone.
@@ -176,14 +176,14 @@ function groups(L) {
 /* ---------- one piece of work ---------- */
 const usageLine = m => m.tokens ? `<span title="Tokens. In includes the AI's own instructions and plugins. Cached text was already read earlier and costs less.">${k(m.tokens.in - m.tokens.cached)} in, ${k(m.tokens.out)} out${m.tokens.cached ? `, ${k(m.tokens.cached)} cached` : ''}${m.model ? ` · ${esc(m.model)}` : ''}</span>` : '';
 function message(m, ai, id, recallable) {
-  if (m.r === 'files') return filesCard(m) + view.files(m);
+  if (m.r === 'files') return filesCard(m) + shots.files({ ...m, ai: m.ai || ai }) + view.files(m);
   if (m.r === 'plan') { const n = (m.list || []).filter(p => p.state === 'done').length; return m.list?.length ? `<details class="did planc ${ai}" ${n < m.list.length ? 'open' : ''}><summary class="soft">${ic('ok')}${n === m.list.length ? `Plan done, ${n} steps` : `Plan, ${n} of ${m.list.length} done`}${ic('chev', 'chev')}</summary>${threads.plan(m.list)}</details>` : ''; }
   if (m.r === 'fold') return `<p class="did soft" title="This chat had grown long, so ${esc(AI[m.ai])} goes on from short notes. That keeps answers quick and uses less of your plan. Everything here stays, and it can look up older messages.">${ic('fold')} ${esc(AI[m.ai])} now goes on from notes: ${k(m.from)} tokens became ${k(m.to)}.</p>`;
   if (m.r === 'note') return `<p class="did soft">${ic('back')} ${esc(m.t.split('.')[0])}.</p>`;
   if (m.r === 'check') return `<details class="did chk"><summary class="soft">${ic(m.ok ? 'ok' : 'shut')}${m.ok ? 'Check passed' : 'Check failed'}: ${esc(clip(m.t, 60))}${ic('chev', 'chev')}</summary><pre class="diff out">${esc(m.out || 'It printed nothing.')}</pre></details>`;
-  if (m.r === 'you') { const long = m.t.length > 1400 || m.t.split('\n').length > 16; const re = recallable && !!redoing(); if (re) recallable = false; return `<div class="msg you ${long ? 'long' : ''} ${re ? 'redo' : ''}" id="${id}">${esc(m.t)}${m.files?.length ? `<small>${ic('file')}${m.files.map(esc).join(', ')}</small>` : ''}</div>${long || recallable ? `<div class="you-acts">${long ? '<button class="b more" data-a="unfold">Show all</button>' : ''}${recallable ? `<button class="b recall" data-a="recall" title="Edit this message and send it again">${ic('pen')}<span>Recall &amp; edit</span></button>` : ''}</div>` : ''}`; }
-  if (m.r === 'aside') return `<details class="aside ${m.ai}" ${m.live || m.by === 'you' ? 'open' : ''}><summary>${nm(m.ai)} <span class="soft">${m.part ? esc(m.part) : m.by === 'you' ? 'answered on the side' : `was asked by ${esc(AI[m.by])}`}</span>${ic('chev', 'chev')}</summary>${m.by === 'you' ? '' : `<p class="soft q">${esc(m.q)}</p>`}<div class="msg md ${m.live ? 'wait' : ''}" id="${id}">${md(m.t, { live: m.live })}</div>${m.error ? `<p class="soft">${esc(m.error)}</p>` : ''}${m.wrote?.length ? `<small class="soft">${ic('file')}Changed ${m.wrote.map(p => esc(p.split(/[\\/]/).pop())).join(', ')}</small>` : ''}<p class="tok">${usageLine(m)}</p></details>`;
-  return `<div class="msg md ${ai} ${m.live ? 'wait' : ''}" id="${id}">${md(m.t, { live: m.live })}</div>${m.live ? '' : `<p class="tok">${usageLine(m)}${notes(m)}${m.cut ? '<span>Stopped early</span>' : ''}<button class="b ico" data-a="copyMsg" data-v="${id}" aria-label="Copy" title="Copy">${ic('copy')}</button></p>`}`;
+  if (m.r === 'you') { const pics = shots.mine(m), other = (m.files || []).filter(n => !pics || !shots.is(n)), long = m.t.length > 1400 || m.t.split('\n').length > 16; const re = recallable && !!redoing(); if (re) recallable = false; return `<div class="msg you ${long ? 'long' : ''} ${re ? 'redo' : ''}" id="${id}">${esc(m.t)}${other.length ? `<small>${ic('file')}${other.map(esc).join(', ')}</small>` : ''}</div>${pics}${long || recallable ? `<div class="you-acts">${long ? '<button class="b more" data-a="unfold">Show all</button>' : ''}${recallable ? `<button class="b recall" data-a="recall" title="Edit this message and send it again">${ic('pen')}<span>Recall &amp; edit</span></button>` : ''}</div>` : ''}`; }
+  if (m.r === 'aside') return `<details class="aside ${m.ai}" ${m.live || m.by === 'you' ? 'open' : ''}><summary>${nm(m.ai)} <span class="soft">${m.part ? esc(m.part) : m.by === 'you' ? 'answered on the side' : `was asked by ${esc(AI[m.by])}`}</span>${ic('chev', 'chev')}</summary>${m.by === 'you' ? '' : `<p class="soft q">${esc(m.q)}</p>`}<div class="msg md ${m.live ? 'wait' : ''}" id="${id}">${md(m.t, { live: m.live, shown: m.shown })}</div>${m.error ? `<p class="soft">${esc(m.error)}</p>` : ''}${m.wrote?.length ? `<small class="soft">${ic('file')}Changed ${m.wrote.map(p => esc(p.split(/[\\/]/).pop())).join(', ')}</small>` : ''}<p class="tok">${usageLine(m)}</p></details>`;
+  return `<div class="msg md ${ai} ${m.live ? 'wait' : ''}" id="${id}">${md(m.t, { live: m.live, shown: m.shown })}</div>${m.live ? '' : `<p class="tok">${usageLine(m)}${notes(m)}${m.cut ? '<span>Stopped early</span>' : ''}<button class="b ico" data-a="copyMsg" data-v="${id}" aria-label="Copy" title="Copy">${ic('copy')}</button></p>`}`;
 }
 const seen = new WeakMap(); // drawn text of a finished message, kept while the message lives
 // Steps in words: "Read 3 files, ran 2 commands".
@@ -198,8 +198,8 @@ function body(s, si, skip = 0, lastYou = -1) {
   for (let i = Math.max(0, skip); i < s.m.length; i++) {
     if (s.m[i].th) { const L = [], ids = []; while (s.m[i]?.th) { ids.push(`m-${si}-${i}`); L.push(s.m[i++]); } i--; const kids = m => L.filter(x => x.up === m.ref), order = L.filter(m => !L.some(x => x.ref === m.up)).flatMap(function all(m) { return [m, ...kids(m).flatMap(all)]; }); h.push(threads.card(order, order.map(m => ids[L.indexOf(m)]))); continue; }
     if (s.m[i].r !== 'tool') { const m = s.m[i], id = `m-${si}-${i}`; let x = m.r === 'page' ? view.card(m, id) : m.r === 'you' ? undefined : seen.get(m); if (x === undefined) { x = message(m, s.ai, id, m.r === 'you' && i === lastYou); if (!m.live && m.r !== 'you') seen.set(m, x); } h.push(x); continue; }
-    let t = []; while (s.m[i]?.r === 'tool') t.push(s.m[i++]); i--; t = t.filter(m => !hide(m)); if (!t.length) continue;
-    h.push(`<details class="did steps"><summary class="soft">${ic(doing(t.at(-1)).icon)}${esc(stepsText(t))}${ic('chev', 'chev')}</summary>${t.map(stepRow).join('')}</details>`);
+    let t = []; while (s.m[i]?.r === 'tool') t.push(s.m[i++]); i--; const pics = shots.steps(t, s.ai); t = t.filter(m => !hide(m)); if (!t.length) { if (pics) h.push(pics); continue; }
+    h.push(`<details class="did steps"><summary class="soft">${ic(doing(t.at(-1)).icon)}${esc(stepsText(t))}${ic('chev', 'chev')}</summary>${t.map(stepRow).join('')}</details>`); if (pics) h.push(pics);
   }
   return h;
 }
@@ -302,6 +302,7 @@ const askBox = {
   known: n => plaitCmds().some(([x]) => x === n.toLowerCase()) || info(plan().ai).commands.some(c => c.name === n),
   openLink: url => view.web(url), note: text => toast(text), enterSends: () => S.settings.enter !== 'ctrl',
   async onLongPaste(x) { const d = draft(); d.f.push(await plait.keepPaste(x)); d.at = Date.now(); storeDrafts(); paint(); },
+  look(p, f) { if (!f?.image) return false; const L = [...document.querySelectorAll('#clips .leaf.pic')].map(e => ({ src: e.querySelector('img').src, n: e.querySelector('b').textContent, el: e })); shots.show(L, Math.max(0, L.findIndex(x => x.src === f.image))); return true; },
   peek: p => plait.peekPaste(p), read: p => plait.readPaste(p), drop: p => { const d = draft(); d.f = d.f.filter(f => f !== p); storeDrafts(); paint(); },
 };
 
@@ -502,7 +503,7 @@ document.addEventListener('dragover', e => { if (!typing(e)) e.preventDefault();
 document.addEventListener('drop', e => { if (typing(e)) return; e.preventDefault(); const t = $('ask'); if (!t) return; const L = [...e.dataTransfer.files].map(plait.pathOf).filter(Boolean); if (L.length) draft().f.push(...L); else { const x = e.dataTransfer.getData('text/plain'); if (x) { t.value += (t.value && !/\s$/.test(t.value) ? ' ' : '') + x; t.focus(); } } paint(); });
 dark.addEventListener('change', () => nav());
 
-const made = new Map(), blocks = (text, i, L) => { const end = i === L.length - 1, raw = end ? reading.mend(text) : text, at = end ? `${raw}\0` : raw; let h = made.get(at); if (!h) { h = md(raw, { live: true, end }); if (made.size > 300) made.clear(); made.set(at, h); } return h; };
+const made = new Map(), blocks = (text, i, L) => { const end = i === L.length - 1, raw = end ? reading.mend(text) : text, at = (end ? `${raw}\0` : raw) + (raw.includes('![') ? R.id : ''); let h = made.get(at); if (!h) { h = md(raw, { live: true, end }); if (made.size > 300) made.clear(); made.set(at, h); } return h; };
 let want = null; // the work asked for; only one work keeps its messages in this window
 const opened = w => { for (const [id, x] of works) if (x.chat && id !== w?.id) works.delete(id); for (const x of works.values()) if (x.full && x.id !== w?.id && !S.busy.includes(x.id)) { x.segs = x.segs.map(s => ({ ai: s.ai, m: [] })); x.full = false; } };
 function merge(d) {
@@ -511,7 +512,7 @@ function merge(d) {
   works.set(d.id, { ...d, segs, full: true });
 }
 const moving = new Set(); let queued = false;
-function flush() { queued = false; const m = $('main'), low = m.scrollHeight - m.scrollTop - m.clientHeight < 140; for (const key of moving) { const [, s, i] = key.split('-'), el = $(key), x = work()?.segs[s]?.m[i]; if (el && x && !x.th) { sync(el, marked.lexer(x.t, { gfm: true, breaks: true }).filter(t => t.type !== 'space').map(t => t.raw).map(blocks)); reading.grow(el); } } moving.clear(); if (low) m.scrollTop = 1e7; }
+function flush() { queued = false; const m = $('main'), low = m.scrollHeight - m.scrollTop - m.clientHeight < 140; for (const key of moving) { const [, s, i] = key.split('-'), el = $(key), x = work()?.segs[s]?.m[i]; if (el && x?.live && !x.th) { /* a finished one is drawn whole already */ sync(el, marked.lexer(x.t, { gfm: true, breaks: true }).filter(t => t.type !== 'space').map(t => t.raw).map(blocks)); reading.grow(el); } } moving.clear(); if (low) m.scrollTop = 1e7; }
 const fixed = () => R.v === 'tools' || R.v === 'settings' || R.v === 'bin';
 const here = id => (R.v === 'work' && R.id === id) || R.v !== 'work';
 const alertMap = new Map();

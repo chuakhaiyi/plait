@@ -402,7 +402,7 @@ const composer = (() => {
     el.innerHTML = files.map((p, i) => facts.get(p) ? sheet(p, i, facts.get(p)) : `<button type="button" class="b chip" data-a="unclip" data-v="${i}" title="Remove">${ic('file')}${esc(base(p))}${ic('shut')}</button>`).join('');
   }
   async function look(p) {
-    const f = facts.get(p); if (O.look?.(p)) return; let d = document.getElementById('leafView'); if (!d) { d = document.createElement('dialog'); d.id = 'leafView'; document.body.append(d); d.addEventListener('click', e => { if (e.target === d) d.close(); }); d.addEventListener('close', () => { d.replaceChildren(); document.getElementById('ask')?.focus({ preventScroll: true }); }); }
+    const f = facts.get(p); if (O.look?.(p, f)) return; let d = document.getElementById('leafView'); if (!d) { d = document.createElement('dialog'); d.id = 'leafView'; document.body.append(d); d.addEventListener('click', e => { if (e.target === d) d.close(); }); d.addEventListener('close', () => { d.replaceChildren(); document.getElementById('ask')?.focus({ preventScroll: true }); }); }
     const text = f.image ? '' : await O.read(p); d.setAttribute('aria-label', base(p));
     d.innerHTML = `<header><h2>${esc(base(p))}</h2><span class="soft">${size(f)}</span><button class="b ico" data-shut aria-label="Close" title="Close">${ic('shut')}</button></header><div class="full" tabindex="0">${f.image ? `<img src="${esc(f.image)}" alt="${esc(base(p))}">` : `<pre>${esc(text)}</pre>`}</div>${f.image ? '' : `<div class="acts"><button class="b up" data-into>${ic('into')}Put it in the message instead</button></div>`}`;
     d.querySelector('[data-shut]').onclick = () => d.close(); const b = d.querySelector('[data-into]'); if (b) b.onclick = () => { d.close(); into(p); }; d.showModal();

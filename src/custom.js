@@ -219,7 +219,7 @@ function run(o, on) {
       const pics = [], one = async c => {
         const args = good(c); let out;
         try { if (!tools) throw new Error('There are no tools here.'); if (!args) throw new Error(end === 'length' ? 'Your call was cut off by the length limit, so nothing was done. Send less at once, for example in several edit_file calls.' : 'The arguments were not valid JSON, so nothing was done. Send the call again.'); out = await T.useTool(c.name, args, { ...opt, part: opt.part, call: c.id, born: f => { halt = f; } }, on, read); if (T.WRITES.includes(c.name) && CODE.test(args.path) && /^Saved/.test(out)) dirty.add(args.path); else if (/^run_/.test(c.name)) dirty.clear(); } catch (e) { out = `Error: ${e.message}`; on.result?.(c.id, false, e.message); }
-        if (typeof out !== 'string') { const L = out?.content || []; for (const x of L) if (x.type === 'image' && sees && !q.blind) pics.push(x); out = L.map(x => x.type === 'text' ? x.text : sees && !q.blind ? '(The picture follows.)' : `(${x.type} not shown)`).join('\n'); }
+        if (typeof out !== 'string') { const L = out?.content || []; on.shown?.(L); for (const x of L) if (x.type === 'image' && sees && !q.blind) pics.push(x); out = L.map(x => x.type === 'text' ? x.text : sees && !q.blind ? '(The picture follows.)' : `(${x.type} not shown)`).join('\n'); }
         out = cut(out || '(nothing)', opt.part + 300); const key = `${c.name}|${c.args}|${out}`, times = (same.get(key) || 0) + 1; same.set(key, times); if (times >= 3) out += '\n\n[You made this same call before with the same result. Do something different, or answer with what you have.]'; return out;
       };
       // Looking at several things at once saves time. Whatever changes something goes one by one, in order.

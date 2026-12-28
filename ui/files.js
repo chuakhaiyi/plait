@@ -7,6 +7,7 @@ const PATHY = /^(?:[a-z]:[\\/]|\.{0,2}[\\/])?[^\n<>|"?*:]{1,240}$/i;
 function named(x, y) {
   const e = document.elementFromPoint(x, y), w = work(), up = s => e?.closest(s); if (!e || R.v !== 'work' || !w?.full) return null; let b;
   if ((b = up('[data-path]'))) return { file: b.dataset.path };
+  if ((b = up('[data-pf]'))) return { file: b.dataset.pf };
   if ((b = up('[data-view=file]'))) return { file: b.dataset.v };
   if ((b = up('[data-a=seeChange]'))) { const [key, i] = b.dataset.v.split('|'); return { file: w.segs.flatMap(s => s.m).find(m => m.key === key)?.files[i]?.f }; }
   if ((b = up('#who [data-a=file]'))) return { file: w.files[b.dataset.v]?.path };
@@ -27,7 +28,7 @@ async function fileDo(v, f, spot) {
   try {
     if (v === 'f-page') return view.page(R.id, f.page.split('|')[0], +f.page.split('|')[1] || undefined);
     if (v === 'f-save') return view.saveAs(f.page.split('|')[0], spot);
-    if (v === 'f-side') return view.file(f.id, f.file);
+    if (v === 'f-side') return view.file(f.id, f.file, true);
     if (v === 'f-say') { const t = $('ask'); if (!t) return; const gap = t.s && !/\s/.test(t.v[t.s - 1]) ? ' ' : ''; t.focus(); t.put(`${gap}\`${f.rel || f.path}\` `, 'paste'); return; }
     if (v === 'f-open' && f.runs && !await sure(`Run ${f.name}?`, 'This file is a program or a script. It can do anything on this computer that you can. Run it only if you know what it does.', 'Run it', true)) return;
     await plait.fileAct(f.id, f.file, v.slice(2), true); if (v === 'f-path' || v === 'f-rel') toast('Copied');

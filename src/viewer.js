@@ -115,7 +115,7 @@ const MEMORY = `<script>for(const n of['localStorage','sessionStorage']){const m
 const PDFJS = '../node_modules/pdfjs-dist/', PARTS = { '/': ['../ui/view-pdf.html', 'text/html'], '/view-pdf.js': ['../ui/view-pdf.js', 'text/javascript'], '/pdf.mjs': [PDFJS + 'build/pdf.min.mjs', 'text/javascript'], '/pdf.worker.mjs': [PDFJS + 'build/pdf.worker.min.mjs', 'text/javascript'] };
 
 // Must run before Electron is ready.
-const scheme = () => require('electron').protocol.registerSchemesAsPrivileged([{ scheme: ROOM, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
+const scheme = () => require('electron').protocol.registerSchemesAsPrivileged([{ scheme: ROOM, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }, { scheme: 'plait-pic', privileges: { standard: true, secure: true } }]);
 // Whatever the window asks for, a <webview> in it can only ever be the offline room or the sandboxed built-in browser.
 function guard(contents, { web, tell }) {
   const { session } = require('electron'); let webSes;

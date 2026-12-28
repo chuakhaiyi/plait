@@ -1,8 +1,8 @@
 // Setup, update and removal run instead of the app.
 const setup = require('./setup'), where = require('./where'), { createUpdater } = require('./update'), { createUpkeep } = require('./upkeep');
-const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, clipboard, safeStorage, Notification, net } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, clipboard, safeStorage, Notification, net, protocol, nativeImage, ClipboardItem } = require('electron');
 const path = require('node:path'), fs = require('node:fs'), os = require('node:os');
-const { createStore } = require('./store'), { createHub } = require('./hub'), { createEngine, DEFAULTS } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom'), browser = require('./browser'), programs = require('./programs'), plugins = require('./plugins'), restore = require('./restore'), skills = require('./skills'), { createPastes } = require('./pastes'), viewer = require('./viewer'), { createVault } = require('./vault'), { setTray } = require('./tray'), { createHandsOverlay } = require('./hands-overlay');
+const { createStore } = require('./store'), shots = require('./shots'), { createHub } = require('./hub'), { createEngine, DEFAULTS } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom'), browser = require('./browser'), programs = require('./programs'), plugins = require('./plugins'), restore = require('./restore'), skills = require('./skills'), { createPastes } = require('./pastes'), viewer = require('./viewer'), { createVault } = require('./vault'), { setTray } = require('./tray'), { createHandsOverlay } = require('./hands-overlay');
 
 if (process.env.PLAIT_DATA) app.setPath('userData', process.env.PLAIT_DATA);
 app.setAppUserModelId(app.isPackaged ? 'app.plait.desktop' : 'app.plait.dev'); // Windows lists one shortcut per ID, so a test run must not take the installed app's place in search
@@ -125,6 +125,13 @@ app.whenReady().then(() => {
   on('fileAct', async (id, file, how, yes) => {
     const f = views.about(id, file); if (how === 'is') return f; if (how === 'show') return shell.showItemInFolder(f.path); if (how === 'path' || how === 'rel') return clipboard.writeText(how === 'rel' && f.rel || f.path);
     if (how !== 'open' || (f.runs && yes !== true)) throw new Error('Refused'); const bad = await shell.openPath(f.path); if (bad) throw new Error(bad);
+  });
+  // Pictures in the chat: ones kept with it, or files of the work.
+  const pic = (id, x) => x.s ? engine.picture(String(id), String(x.s)) : views.where(String(id), String(x.f)); protocol.handle(shots.SCHEME, shots.serve(pic));
+  on('picture', async (id, x, how) => {
+    const f = pic(id, x || {}); if (how === 'copy') { const n = nativeImage.createFromPath(f); if (n.isEmpty()) throw new Error('This type of picture cannot be copied. Save it instead.'); await clipboard.write([new ClipboardItem({ 'image/png': new Blob([n.toPNG()], { type: 'image/png' }) })]); return true; }
+    if (how !== 'save') throw new Error('Refused'); const e = path.extname(f).slice(1), name = String(x.n || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/\.\w{2,4}$/, '').slice(0, 80) || 'Picture';
+    const { filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('pictures'), `${name}.${e}`), filters: [{ name: 'Picture', extensions: [e] }] }); if (!filePath) return ''; if (path.resolve(filePath) !== path.resolve(f)) fs.copyFileSync(f, filePath); saved = filePath; return path.basename(filePath);
   });
   on('viewSave', async (id, what, as) => { const f = await views.save(win, id, what, as); if (f) saved = f; return f && path.basename(f); });
   on('dataFolder', () => shell.showItemInFolder(path.join(dir, 'plait.db')));

@@ -1,4 +1,4 @@
-/* global threads, $, I, S, R, AI, ic, esc, op, pop, shut, toast, oops, sure, md, lines, rich, clock, work, draw, plait, reduced, codeHtml, langOf, DOMPurify */
+/* global shots, threads, $, I, S, R, AI, ic, esc, op, pop, shut, toast, oops, sure, md, lines, rich, clock, work, draw, plait, reduced, codeHtml, langOf, DOMPurify */
 // The viewer beside the chat: pages the AIs write, and files of the work. Files come through src/viewer.js.
 Object.assign(I, { page: 'M6 14V6c0-1.500 1-2.500 2.500-2.500H14l4 4V18c0 1.500-1 2.500-2.500 2.500h-7C7 20.500 6 19.500 6 18M9.500 11h5M9.500 14.500h3.500', less: 'M5 12h14', out: 'M14 5h5v5M19 5 10 14M17 13v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h4', reload: 'M19 12a7 7 0 1 1-2-4.9M19 4.5v3.5h-3.5', lock: 'M7 11h10a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H7a1.5 1.5 0 0 1-1.5-1.5v-6A1.5 1.5 0 0 1 7 11M9 11V8a3 3 0 0 1 6 0v3',
   vright: 'M4 17V7c0-1.500 1-2.500 2.500-2.500h11C19 4.500 20 5.500 20 7v10c0 1.500-1 2.500-2.500 2.500h-11C5 19.500 4 18.500 4 17M14.500 8v8', vbottom: 'M4 17V7c0-1.500 1-2.500 2.500-2.500h11C19 4.500 20 5.500 20 7v10c0 1.500-1 2.500-2.500 2.500h-11C5 19.500 4 18.500 4 17M8 14.500h8', vfull: 'M9 4.500H6.500C5 4.500 4 5.500 4 7v2.500M15 4.500h2.500C19 4.500 20 5.500 20 7v2.500M9 19.500H6.500C5 19.500 4 18.500 4 17v-2.500M15 19.500h2.500c1.500 0 2.500-1 2.500-2.500v-2.500' });
@@ -203,7 +203,7 @@ const view = (() => {
   // True when there was something to close.
   function close() { if (!isOpen()) return false; if (edit?.changed()) toast('What you wrote waits here until you save it.'); set().open = false; hide(); return true; }
   const DO = {
-    page(v) { const [id, n] = v.split('|'), L = versions(id); open(on, { page: id, ...(n && +n < L.length && { n: +n }) }); }, file(v) { open(on, { file: v }); }, shut: close,
+    page(v) { const [id, n] = v.split('|'), L = versions(id); open(on, { page: id, ...(n && +n < L.length && { n: +n }) }); }, file(v) { shots.is(v) ? shots.file(on, v) : open(on, { file: v }); }, shut: close,
     tab(v) { set().at = +v; return show(); }, async untab(v) { const s = set(), x = s.tabs[v]; if ((x.draft || (+v === s.at && edit?.changed())) && !await sure('Close without saving?', 'What you wrote in this page is not kept.', 'Close', true)) return; if (+v === s.at) edit = null; s.tabs.splice(+v, 1); if (!s.tabs.length) return close(); const was = s.at; if (+v < s.at || s.at === s.tabs.length) s.at--; if (+v === was) show(); else chrome(); },
     copy() { const e = now.rich?.(); if (e) return rich(e, now.text()); navigator.clipboard.writeText(now.text()).then(() => toast('Copied'), () => toast('Could not copy. Select the text instead.')); },
     save(v, x) { const t = cur(), what = now?.what || (t.page ? { page: t.page } : { file: t.file }); if (!now?.as) return keepAs(what); pop(x, `<p class="lbl">Save as</p>${Object.entries(SAVE).map(([k, n]) => op(k, ic(k === 'md' || k === 'txt' ? 'file' : 'page'), n)).join('')}`, how => { shut(); keepAs(what, how); }); },
@@ -219,7 +219,7 @@ const view = (() => {
     // An external web link opens in Plait's built-in browser.
     if (/^https?:\/\//i.test(h)) { e.preventDefault(); open(activeSetId(), { web: h }); return; }
     // A link to a file next to the work opens here.
-    if ((a.closest('.talk,.vb .doc')) && !/^([a-z][\w+.-]*:|#|\/\/)/i.test(h) && R.v === 'work') { e.preventDefault(); let f = h.split('#')[0].replace(/^plait-file\//, ''); try { f = decodeURI(f); } catch { /* as written */ } const near = el.contains(a) && cur()?.file; open(R.id, { file: near && /[\\/]/.test(near) && !/^(\/|[a-z]:)/i.test(f) ? near.replace(/[^\\/]*$/, '') + f : f }); }
+    if ((a.closest('.talk,.vb .doc')) && !/^([a-z][\w+.-]*:|#|\/\/)/i.test(h) && R.v === 'work') { e.preventDefault(); let f = h.split('#')[0].replace(/^plait-file\//, ''); try { f = decodeURI(f); } catch { /* as written */ } if (shots.is(f) && !el.contains(a)) return shots.file(R.id, f); const near = el.contains(a) && cur()?.file; open(R.id, { file: near && /[\\/]/.test(near) && !/^(\/|[a-z]:)/i.test(f) ? near.replace(/[^\\/]*$/, '') + f : f }); }
   });
   el.addEventListener('focusin', e => { if (e.target.matches('.vaddr')) e.target.select(); });
   el.addEventListener('keydown', e => {
@@ -233,7 +233,8 @@ const view = (() => {
 
   return {
     isOpen, pages: () => all(),
-    file: (id, f) => open(id, { file: f }), page: (id, p, n) => open(id, { page: p, ...(n && { n }) }), web: url => { if (/^https?:\/\//i.test(url)) open(activeSetId(), { web: url }); }, close,
+    // Pictures open large, unless asked for at the side.
+    file: (id, f, beside) => shots.is(f) && !beside ? shots.file(id, f) : open(id, { file: f }), page: (id, p, n) => open(id, { page: p, ...(n && { n }) }), web: url => { if (/^https?:\/\//i.test(url)) open(activeSetId(), { web: url }); }, close,
     // from: the thread on screen, whose tab the next one takes over.
     thread(id, ref, from) { const s = sets.get(id); if (from && s && !s.tabs.some(x => x.th === ref)) from.th = ref; open(id, { th: ref }); }, saveAs: (p, spot) => DO.card(p, spot), showing: ref => isOpen() && cur()?.th === ref, refresh() { if (isOpen()) chrome(); }, tick(ref) { if (isOpen() && cur()?.th === ref) now?.tick?.(); },
     // After every draw of the app: follows the work on screen, and shows what the AIs did to a page.
@@ -257,7 +258,7 @@ const view = (() => {
       return `<div class="pgc" id="${key}"><button data-view="page" data-v="${esc(m.id)}"><span class="mini" aria-hidden="true"><b>${esc(m.title.slice(0, 60))}</b>${esc(m.t.slice(0, 420).replace(/[#*_`>|]+/g, ''))}</span><span><strong>${esc(m.title)}</strong><small class="soft">${n > 1 ? `Version ${n}` : 'Page'}${m.by === 'you' ? ', edited by you' : ''}, about ${words(m.t).toLocaleString()} words</small></span></button><button class="b ico" data-view="card" data-v="${esc(m.id)}" aria-label="Save as a file" title="Save as a file" aria-haspopup="true">${ic('down')}</button></div>`;
     },
     // Files an answer made that are worth opening, to stand under its list of changes.
-    files(m) { const L = m.undone ? [] : m.files.filter(f => f.how !== 'gone' && SHOWN.test(f.f)); return L.length ? `<div class="pgf">${L.slice(0, 6).map(f => `<button class="b up" data-view="file" data-v="${esc(f.f)}" title="${esc(f.f)}">${ic('file')}<span>${esc(name(f.f))}</span></button>`).join('')}</div>` : ''; },
+    files(m) { const L = m.undone ? [] : m.files.filter(f => f.how !== 'gone' && SHOWN.test(f.f) && !shots.is(f.f)); return L.length ? `<div class="pgf">${L.slice(0, 6).map(f => `<button class="b up" data-view="file" data-v="${esc(f.f)}" title="${esc(f.f)}">${ic('file')}<span>${esc(name(f.f))}</span></button>`).join('')}</div>` : ''; },
   };
   function words(t) { return (t.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) || []).length; }
 })();

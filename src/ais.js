@@ -1,7 +1,7 @@
 // The three AIs. Each one is the vendor's own program, unmodified, signed in by the user.
 // Plait never sees or stores a password or login token.
 const { spawn, execFile } = require('node:child_process');
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { find, PROGRAM } = require('./find'), { privateIp } = require('./address'), opencode = require('./opencode'), { steps, view, acpView } = opencode, { claudeHelpers, codexHelpers, geminiHelpers } = require('./helpers');
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { find, PROGRAM } = require('./find'), { privateIp } = require('./address'), opencode = require('./opencode'), { steps, view, acpView } = opencode, { claudeHelpers, codexHelpers, geminiHelpers } = require('./helpers'), { pictures, acpPictures } = require('./shots');
 
 const home = os.homedir();
 const live = new Set();
@@ -183,7 +183,7 @@ function claude(o) {
       cur.wrote = true; on.text(cur.held); cur.held = '';
     }
     if (j.type === 'assistant' && !j.isApiErrorMessage && !j.error) for (const c of j.message.content) if (c.type === 'tool_use' && c.name !== 'ToolSearch' && !kids.mine(c.name)) on.tool?.({ id: c.id, ...toolLine(c.name, c.input) });
-    if (j.type === 'user' && Array.isArray(j.message?.content)) for (const c of j.message.content) if (c.type === 'tool_result') on.result?.(c.tool_use_id, !c.is_error, typeof c.content === 'string' ? c.content : (c.content || []).map(x => x.text || '').join('\n'));
+    if (j.type === 'user' && Array.isArray(j.message?.content)) for (const c of j.message.content) if (c.type === 'tool_result') on.result?.(c.tool_use_id, !c.is_error, typeof c.content === 'string' ? c.content : (c.content || []).map(x => x.text || '').join('\n'), Array.isArray(c.content) ? c.content.filter(x => x.type === 'image' && x.source?.data).map(x => ({ data: x.source.data, mimeType: x.source.media_type })) : []);
     if (j.type === 'result') {
       const u = j.usage || {}, cached = u.cache_read_input_tokens || 0, error = j.is_error ? j.result || j.errors?.join('\n') || 'Claude stopped with an error.' : '';
       if (!j.is_error) { if (cur.held) { cur.wrote = true; on.text(cur.held); } else if (!cur.wrote && j.result) on.text(j.result); } // built-in commands answer without streaming
@@ -291,9 +291,13 @@ function chatgpt(o) {
       const i = p.item;
       if (i.type === 'commandExecution') on.tool?.({ id: i.id, name: 'Command', detail: i.command.slice(0, 300) });
       if (i.type === 'fileChange') { i.changes.forEach(c => { on.tool?.({ name: 'Edit', detail: path.basename(c.path), path: c.path }); if (c.kind?.move_path) on.tool?.({ name: 'Edit', detail: path.basename(c.kind.move_path), path: c.kind.move_path }); }); }
-      if (i.type === 'mcpToolCall') on.tool?.({ name: `${i.server}: ${i.tool.replace(/_/g, ' ')}`, detail: '' });
+      if (i.type === 'mcpToolCall') on.tool?.({ id: i.id, name: `${i.server}: ${i.tool.replace(/_/g, ' ')}`, detail: '' });
       if (i.type === 'webSearch') on.tool?.({ name: 'Web search', detail: i.query });
+      if (i.type === 'imageView') { on.tool?.({ id: i.id, name: 'View', detail: path.basename(String(i.path)) }); on.result?.(i.id, true, '', [{ path: String(i.path) }]); }
+      if (i.type === 'imageGeneration') on.tool?.({ id: i.id, name: 'Make a picture', detail: '' });
     }
+    if (method === 'item/completed' && p.item.type === 'mcpToolCall') on.result?.(p.item.id, true, '', pictures(p.item.result?.content));
+    if (method === 'item/completed' && p.item.type === 'imageGeneration') on.result?.(p.item.id, !p.item.failure, 'No picture came back.', [p.item.savedPath ? { path: p.item.savedPath } : { data: p.item.result }]);
     if (method === 'turn/completed') finish(p.turn, on);
   };
   const limits = async on => { try { const w = codexWindows(await within(c.call('account/rateLimits/read'), 5000)); on.usage?.(w); return w; } catch { return []; } }; // usage is a nicety, the answer is not
@@ -396,7 +400,7 @@ function gemini(o) {
   const note = (method, p) => {
     const u = p.update; if (method !== 'session/update' || !u || !cur?.asked || (p.sessionId && p.sessionId !== session)) return; cur.show(u); cur.kids.got(u); if (cur.kids.mine(u)) return; if (u.sessionUpdate === 'usage_update' && u.used > 0) cur.on.context?.({ used: u.used, size: u.size || 0 });
     if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') cur.on.text(u.content.text);
-    if (u.sessionUpdate === 'tool_call') cur.on.tool?.({ id: u.toolCallId, name: (u.name || u.kind || 'Tool').replace(/_/g, ' '), detail: (u.title || '').slice(0, 300), path: u.kind === 'edit' ? u.locations?.[0]?.path : undefined }); if (u.sessionUpdate === 'tool_call_update' && u.status === 'failed') cur.on.result?.(u.toolCallId, false, JSON.stringify(u.rawOutput || u.content || ''));
+    if (u.sessionUpdate === 'tool_call') cur.on.tool?.({ id: u.toolCallId, name: (u.name || u.kind || 'Tool').replace(/_/g, ' '), detail: (u.title || '').slice(0, 300), path: u.kind === 'edit' ? u.locations?.[0]?.path : undefined }); if (u.sessionUpdate === 'tool_call_update' && u.status === 'failed') cur.on.result?.(u.toolCallId, false, JSON.stringify(u.rawOutput || u.content || '')); else if (u.sessionUpdate === 'tool_call_update' && u.status === 'completed') cur.on.result?.(u.toolCallId, true, '', acpPictures(u));
   };
   const ready = (async () => {
     if (o.light) fs.mkdirSync(o.light, { recursive: true });

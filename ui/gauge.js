@@ -3,43 +3,43 @@
 // How much an AI holds in mind. In the message box it is a cord laid in folds that fills up; opened, the same cord lies straight, with a knot where Plait compacts.
 const gauge = (() => {
   const HANK = 'M4 19C8 19.600 12 18.200 16.200 18.200a3.100 3.100 0 0 0 0-6.200H7.800a3.100 3.100 0 0 1 0-6.200C12 5.800 16 6.600 20 5.200';
-  const html = `<button type="button" class="b ico" id="ctxB" data-a="ctx" aria-haspopup="dialog" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${HANK}"/><path class="on" pathLength="100" d="${HANK}"/><path class="tie" pathLength="100" d="${HANK}"/></svg></button>`;
+  const html = `<button type="button" class="b ico" id="ctxB" data-a="ctx" aria-haspopup="dialog"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${HANK}"/><path class="on" pathLength="100" d="${HANK}"/><path class="tie" pathLength="100" d="${HANK}"/></svg><span></span></button>`;
   const TURNS = 'M6 26C4.500 20 5.500 13 8.500 8M11 28.500C9 21 10 12.500 13.500 5.500M16 26C14.500 20 15.500 13 18.500 8';
   const NAMES = { messages: 'Your conversation', tools: 'Tools it can use', instructions: 'Instructions', memory: 'Memory', skills: 'Skills', agents: 'Helper AIs', other: 'Everything else' };
   // seen: what the engine said, for each chat and AI. usual: where Auto lies, learned while Auto is on.
   // tying: chats being compacted now; true once the panel shows it and waits.
   const seen = new Map, usual = new Map, tying = new Map; let now = '', held = false, due = 0;
-  const who = () => AI[now] || 'This AI', tk = n => k(Math.round(n)).replace('.0M', 'M'), key = () => `${R.id}|${now}`, isOpen = () => pop.anchor?.id === 'ctxB' && $('pop').classList.contains('open');
+  const who = () => AI[now] || 'This AI', tk = n => k(Math.round(n)).replace('.0M', 'M'), cid = () => R.v === 'work' ? R.id : '', key = () => `${cid()}|${now}`, isOpen = () => pop.anchor?.id === 'ctxB' && $('pop').classList.contains('open');
   const share = (n, of) => of > 0 ? Math.max(0, Math.min(100, n / of * 100)) : 0, per = (n, of) => { const p = share(n, of); return p > 0 && p < 1 ? 'under 1%' : `${Math.round(p)}%`; };
   const wide = d => d.size > 0 ? share(d.used, d.size) : 60; // with no known window the cord has an open end
   const at = (id, ai) => { const n = `${id}|${ai}`; if (!seen.has(n)) { if (seen.size > 200) seen.clear(); seen.set(n, { key: null, run: 0, d: null }); } return seen.get(n); };
 
   /* ---------- asking the engine, once for each state ---------- */
   function load(w, ai) {
-    const e = at(w.id, ai), state = `${w.segs.length}.${w.segs.reduce((n, s) => n + s.m.length, 0)}.${S.settings.compact}`; if (!w.full || e.key === state) return e;
+    const e = at(w.id, ai), state = `${w.segs.length}.${w.segs.reduce((n, s) => n + s.m.length, 0)}.${S.settings.compact}`; if ((!w.full && !w.none) || e.key === state) return e;
     e.key = state; const run = ++e.run;
     plait.context(w.id, ai).then(d => {
-      if (run !== e.run) return; e.d = d?.used > 0 ? d : null; if (e.d && d.mode === 'auto' && d.fold > 0) usual.set(`${ai}|${d.size}`, d.fold);
-      if (R.v === 'work' && R.id === w.id && now === ai) paint(ai);
+      if (run !== e.run) return; e.d = d?.used > 0 || d?.guess ? d : null; if (e.d && d.mode === 'auto' && d.fold > 0) usual.set(`${ai}|${d.size}`, d.fold);
+      if (cid() === w.id && now === ai) paint(ai);
     }, () => { /* what was known stays, and the next message asks again */ });
     return e;
   }
-  function news(id) { for (const [n, e] of seen) if (n.startsWith(`${id}|`)) e.key = ''; if (R.v === 'work' && R.id === id && now) paint(now); }
+  const NONE = { id: '', segs: [], none: true }, tip = (b, say) => { b.setAttribute('aria-label', say); if (b.dataset.tip === undefined) b.title = say; else b.dataset.tip = say; }; // settings.js turns a title into our own hint
+  function news(id) { for (const [n, e] of seen) if (n.startsWith(`${id}|`) || n[0] === '|') e.key = ''; if (R.v === 'work' && R.id === id && now) paint(now); }
 
   /* ---------- the mark in the message box ---------- */
   // What comes first: Plait's knot, the program's own point, or the end of the window.
-  function near(d) { const [what, n] = [['fold', d.fold], ['own', d.own], ['size', d.size]].filter(x => x[1] > 0).sort((a, b) => a[1] - b[1])[0] || []; return n && d.used >= n * .85 ? what : ''; }
+  function near(d) { if (d.guess) return ''; const [what, n] = [['fold', d.fold], ['own', d.own], ['size', d.size]].filter(x => x[1] > 0).sort((a, b) => a[1] - b[1])[0] || []; return n && d.used >= n * .85 ? what : ''; }
   function paint(ai) {
-    now = ai; const b = $('ctxB'); if (!b) return; const w = R.v === 'work' && work(), d = w && ai ? load(w, ai).d : null;
+    now = ai; const b = $('ctxB'); if (!b) return; const w = R.v === 'work' ? work() : NONE, d = w && ai ? load(w, ai).d : null;
     if (isOpen() && (!d || $('pop').firstElementChild?.dataset.of !== key())) shut();
-    if (!d) { if (!b.hidden) b.hidden = true; return; }
-    const soon = near(d), say = `${who()} holds ${d.size > 0 ? `${tk(d.used)} of ${tk(d.size)} tokens, ${per(d.used, d.size)}` : `about ${tk(d.used)} tokens`}${{ fold: '. Plait compacts it soon', own: '. Its own program compacts it soon', size: '. It is almost full' }[soon] || ''}`;
-    const u = Math.max(4, share(d.used, d.size)).toFixed(1), f = Math.min(99, share(d[soon || 'fold'], d.size)).toFixed(1), sign = `${say}|${u}|${f}`;
+    if (!d) { if (b._s !== '') { b._s = ''; b.style.setProperty('--u', 0); b.className = 'b ico empty'; b.lastChild.textContent = ''; tip(b, 'How much an AI holds'); } return; } // the first answer of the engine is on its way
+    const soon = near(d), say = d.guess === 'new' ? `${who()} holds nothing of this chat yet` : d.guess ? `${who()} holds this chat. How much shows after its next answer` : `${who()} holds ${d.size > 0 ? `${tk(d.used)} of ${tk(d.size)} tokens, ${per(d.used, d.size)}` : `about ${tk(d.used)} tokens`}${{ fold: '. Plait compacts it soon', own: '. Its own program compacts it soon', size: '. It is almost full' }[soon] || ''}`;
+    const u = d.guess === 'new' ? 0 : Math.max(4, share(d.used, d.size)).toFixed(1), f = Math.min(99, share(d[soon || 'fold'], d.size)).toFixed(1), sign = `${say}|${u}|${f}`;
     if (b._s !== sign) {
-      b._s = sign; b.style.setProperty('--u', u); b.style.setProperty('--f', f); b.classList.toggle('near', !!soon); b.classList.toggle('blind', !(d.size > 0));
-      b.setAttribute('aria-label', say); if (b.dataset.tip === undefined) b.title = say; else b.dataset.tip = say; // settings.js turns a title into our own hint
+      b._s = sign; b.style.setProperty('--u', u); b.style.setProperty('--f', f); b.classList.toggle('near', !!soon); b.classList.toggle('blind', !(d.size > 0) || !!d.guess); b.classList.toggle('empty', !+u); b.lastChild.textContent = d.guess ? '' : d.size > 0 ? per(d.used, d.size).replace('under ', '<') : tk(d.used); b.classList.toggle('told', !d.guess);
+      tip(b, say);
     }
-    if (b.hidden) b.hidden = false;
     fill();
   }
 
@@ -61,7 +61,7 @@ const gauge = (() => {
     return { step, max, min: Math.max(step, Math.min(max - step, Math.ceil(Math.max(d.size * .1, (d.next || 0) * 1.25) / step) * step)) };
   }
   async function set(v) {
-    clearTimeout(due); due = 0; held = false; const e = at(R.id, now); if (e.d && v === mode(e.d)) return fill();
+    clearTimeout(due); due = 0; held = false; const e = at(cid(), now); if (e.d && v === mode(e.d)) return fill();
     S.settings.compact = v; if (e.d) e.d = { ...e.d, mode: v, fold: v === 'off' ? 0 : v === 'auto' ? usually(e.d) : v }; fill();
     try { await saveSettings(); } catch (x) { oops(x); } if (now) paint(now);
   }
@@ -98,12 +98,15 @@ const gauge = (() => {
     const size = d.size > 0 ? d.size : 0, P = kinds(d), v = chosen(d), me = esc(who()), of = size || d.used, busy = S.busy.includes(R.id), little = d.next > 0 && d.next >= d.used * .85, last = d.folds?.at(-1), others = (d.others || []).filter(o => AI[o.ai] && o.ai !== now);
     const tied = tying.has(key()), no = tied ? 'Compacting now.' : busy ? `${me} is working. You can compact when this answer is done.` : little ? `${me} already holds little, so there is nothing to gain.` : '', why = no ? ` title="${no}"` : '', auto = usually(d), { min, max } = size ? range(d) : {};
     const knot = size ? `${auto ? `<span class="ctxa" style="left:${share(auto, size)}%" aria-hidden="true"></span>` : ''}${d.own > 0 && d.own < size ? `<span class="ctxo" style="left:${share(d.own, size)}%" title="${me}’s own program compacts here"></span>` : ''}<span class="ctxv" aria-hidden="true"></span><div class="ctxk" role="slider" tabindex="0" aria-label="Where Plait compacts" aria-valuemin="${min}" aria-valuemax="${max}" data-v="${v}"><svg viewBox="0 0 24 34" aria-hidden="true"><path d="${TURNS}"/><path d="${TURNS}"/></svg></div>` : '';
+    const itself = `<section><div class="ctxr"><span><b>Compact by itself</b> <span class="soft">for every AI and chat</span></span><button class="switch" role="switch" aria-checked="${v !== 'off'}" aria-label="Compact by itself, for every AI and chat" data-a="ctxBy"><i></i></button></div><p class="soft ctxy">${esc(tell(d, v))}</p>${typeof v === 'number' ? '<button class="lk" data-a="ctxAuto">Back to Auto</button>' : ''}</section>`;
+    if (d.guess) return `<h2>What ${me} holds now</h2><p class="ctxn"><b>${d.guess === 'new' ? 'Nothing yet' : 'Not measured yet'}</b>${size ? `, of ${tk(size)} tokens` : ''}</p>
+      <div class="ctxt${size ? '' : ' blind'}">${strand([], 0)}${knot}</div><p class="soft">${d.guess === 'new' ? `The cord fills up as this chat grows. ${me} goes on from short notes before it gets too full.` : `This chat is older than the cord. After ${me}’s next answer you see what fills it.`}</p>${size ? itself : ''}`;
     return `<h2>What ${me} holds now</h2><p class="ctxn" title="A token is a piece of a word. 1,000 tokens are about 750 English words."><b>${tk(d.used)}</b> ${size ? `of ${tk(size)} tokens<em>${per(d.used, size)}</em>` : 'tokens'}</p>
       <div class="ctxt${size ? '' : ' blind'}">${strand([], 0)}<div class="ctxw" style="width:${wide(d)}%" aria-hidden="true">${(P.length ? P : [{ id: 'messages', n: 1 }]).map(p => `<i class="c-${p.id}" style="flex-grow:${Math.max(1, p.n)}"></i>`).join('')}</div>${knot}</div>
       ${P.length ? `<ul class="ctxl">${P.map(p => `<li class="c-${p.id}"><i></i><span>${esc(p.name)}</span><b>${tk(p.n)}</b><em>${per(p.n, of)}</em></li>`).join('')}${size > d.used ? `<li class="ctxf"><i></i><span>Free room</span><b>${tk(size - d.used)}</b><em>${per(size - d.used, size)}</em></li>` : ''}</ul>` : `<p class="soft">${me}’s program does not say what fills it.</p>`}${size ? '' : `<p class="soft">It does not say how much ${me} can hold either.</p>`}
       <section><div class="ctxr"><b>${little ? 'Little to compact yet' : d.next > 0 ? `From about ${tk(d.used)} to about ${tk(d.next)} tokens` : `${me} goes on from short notes`}</b><span${why}><button class="b up" data-a="ctxNow"${why}${no ? ' disabled' : ''}>${tied ? 'Compacting' : 'Compact now'}</button></span></div>
       <p class="soft">Compacting keeps answers quick and saves plan: ${me} goes on from short notes, and your chat stays complete.</p>${last ? `<p class="soft">Last time: ${clock(last.at)}, ${{ hand: 'by you', own: 'by its own program' }[last.why] || 'by Plait'}, from ${tk(last.from)} to ${tk(last.to)}.</p>` : ''}</section>
-      <section><div class="ctxr"><span><b>Compact by itself</b> <span class="soft">for every AI and chat</span></span><button class="switch" role="switch" aria-checked="${v !== 'off'}" aria-label="Compact by itself, for every AI and chat" data-a="ctxBy"><i></i></button></div><p class="soft ctxy">${esc(tell(d, v))}</p>${typeof v === 'number' ? '<button class="lk" data-a="ctxAuto">Back to Auto</button>' : ''}</section>
+      ${itself}
       ${others.length ? `<section><h3>Also in this chat</h3><ul class="ctxe">${others.map(o => `<li title="${esc(`${AI[o.ai]} holds ${tk(o.used)}${o.size > 0 ? ` of ${tk(o.size)}` : ''} tokens${o.unseen ? ` and has not seen ${o.unseen} ${o.unseen === 1 ? 'message' : 'messages'}` : ''}`)}">${nm(o.ai)}${strand(o.size > 0 && o.used > 0 ? [[o.ai, 0, Math.max(4, share(o.used, o.size))]] : [], 0)}<span>${tk(o.used)}${o.unseen ? `, ${o.unseen} unseen` : ''}</span></li>`).join('')}</ul></section>` : ''}`;
   }
   // The panel grows upwards from the message box, so a new height moves its top.
@@ -113,7 +116,7 @@ const gauge = (() => {
     c.animate([{ width: `${was}%`, transform: 'none' }, { width: `${was * .94}%`, transform: 'scaleY(1.2)', offset: .16 }, { width: end, transform: 'scaleY(.8)', offset: .8 }, { width: end, transform: 'none' }], { duration: 640, easing: 'cubic-bezier(.2,.8,.2,1)' }); // --out
   }
   function fill() {
-    if (held || !isOpen() || tying.get(key())) return; const p = $('pop').firstElementChild, e = at(R.id, now); if (!e.d || p?.dataset.of !== key()) return; const h = inside(e.d); if (p._h === h) return;
+    if (held || !isOpen() || tying.get(key())) return; const p = $('pop').firstElementChild, e = at(cid(), now); if (!e.d || p?.dataset.of !== key()) return; const h = inside(e.d); if (p._h === h) return;
     const a = document.activeElement, had = p.contains(a), to = had && (a.classList.contains('ctxk') ? '.ctxk' : a.dataset.a && `[data-a=${a.dataset.a}]:not(:disabled)`);
     p._h = h; p.innerHTML = h; wire(p, e.d); place(); if (had) (to && p.querySelector(to) || p).focus({ preventScroll: true, focusVisible: pop.keys });
     if (e.was?.used > e.d.used) { tighten(p, e.was.wide); delete e.was; }
@@ -128,11 +131,11 @@ const gauge = (() => {
   // act is made in app.js, which loads after this file.
   document.addEventListener('DOMContentLoaded', () => Object.assign(act, {
     ctx(v, el) {
-      const e = at(R.id, now); if (!e.d) return; if (!due) held = false; delete e.was; const h = inside(e.d);
+      const e = at(cid(), now); if (!e.d) return; if (!due) held = false; delete e.was; const h = inside(e.d);
       pop(el, `<div class="ctxp ${now}" data-of="${esc(key())}" tabindex="-1" role="group" aria-label="${esc(el.getAttribute('aria-label') || '')}">${h}</div>`, () => {}); if (!isOpen()) return;
       const p = $('pop').firstElementChild; p._h = h; wire(p, e.d); p.focus({ preventScroll: true }); // the panel itself, so that an arrow key does not move the knot by accident
     },
-    ctxNow: compact, ctxBy() { set(mode(at(R.id, now).d || {}) === 'off' ? 'auto' : 'off'); }, ctxAuto() { set('auto'); },
+    ctxNow: compact, ctxBy() { set(mode(at(cid(), now).d || {}) === 'off' ? 'auto' : 'off'); }, ctxAuto() { set('auto'); },
   }));
   return { html, paint, news };
 })();
