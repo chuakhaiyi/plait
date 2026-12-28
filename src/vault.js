@@ -39,7 +39,7 @@ function createVault({ dir, read }) {
     },
     touch: (id, paths) => call('touch', { space: id, paths: [].concat(paths) }),
     async ask(id, query, { budget, files, work, hits } = {}) { const r = await answer('ask', { space: id, query, budget, files, work }); return hits ? r : r.text; },
-    async brief(id, message, { budget, work } = {}) { return (await answer('brief', { space: id, message, budget, work })).text; },
+    async brief(id, message, { budget, work, had, early } = {}) { const r = await answer('brief', { space: id, message, budget, work, had, early }); return had ? r : r.text; },
     map: id => call('map', { space: id }), stats: id => call('stats', { space: id }),
     note: (id, note) => call('note', { space: id, note }), notes: id => call('notes', { space: id }), dropNote: (id, note) => call('dropNote', { space: id, id: note }),
     forget: id => call('forget', { space: id }),

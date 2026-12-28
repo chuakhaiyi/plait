@@ -56,7 +56,7 @@ const PARTS = {
     + line('Commands and plugins', 'In Ask me and Auto-edit, Plait shows the exact command first. No guardrails runs them without asking.', `<span class="soft">${S.settings.edits === 'full' ? 'Runs without asking' : 'Always asks'}</span>`)
     + line('Opening web pages', 'AIs can open links and read pages by themselves. Addresses on your computer or home network ask first, except with No guardrails.', seg('web', [['allow', 'Allow'], ['ask', 'Ask me'], ['off', 'Off']]))
     + line('Seeing your screen', 'An AI can ask for one picture of your main screen. You decide each time, except with No guardrails.', flip('screen', 'Let AIs ask to see the screen'))
-    + line('Controlling the computer', 'Not built in, because a page or file could trick an AI into clicking. If you want it, add a server for it.', '<button class="b" data-a="tools">Plugins and tools</button>'),
+    + group('Controlling the computer', `<p class="soft lead">Off until you set it up, because a page or file could trick an AI into clicking. Choose what you need. It then works with every AI in Plait.</p>${handsNote()}${handsList()}`),
   write: () => line('Send with', '', seg('enter', [['enter', 'Enter'], ['ctrl', 'Ctrl + Enter']]))
     + line('Suggest a space while I type', 'Matches your words with work you already have. Runs on this computer.', flip('suggest', 'Suggest a space')),
   alerts: () => line('Notifications', 'Tells you when an AI needs you, or finishes a chat you are not looking at.', flip('notify', 'Notifications'))

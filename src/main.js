@@ -92,7 +92,7 @@ app.whenReady().then(() => {
   on('state', () => ({ ...engine.state(), update: updater.now }));
   on('checkUpdate', () => updater.check());
   on('installUpdate', () => { if (updater.install()) app.quit(); });
-  for (const f of ['open', 'send', 'takeBack', 'tell', 'endThread', 'stop', 'answer', 'edit', 'remove', 'restore', 'purge', 'preview', 'refresh', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff', 'memory', 'dropNote', 'addNote', 'front', 'connectApp', 'dropApp', 'cancelApp']) on(f, (...a) => engine[f](...a));
+  for (const f of ['open', 'send', 'takeBack', 'tell', 'endThread', 'stop', 'answer', 'edit', 'remove', 'restore', 'purge', 'preview', 'refresh', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff', 'memory', 'dropNote', 'addNote', 'front', 'connectApp', 'dropApp', 'cancelApp', 'addApp', 'setHands']) on(f, (...a) => engine[f](...a));
   on('find', q => engine.find(String(q)));
   on('settings', s => { engine.settings(s); look(settings()); engine.startSync(); });
   // Signing in to an AI, or installing its program. One at a time for each, and it can be stopped.

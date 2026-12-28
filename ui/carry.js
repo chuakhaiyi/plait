@@ -9,7 +9,7 @@ async function moveTo(id, sp) {
     const n = await plait.edit(id, { sp }); if (n !== id && R.id === id) act.work(n);
     const at = works.get(n)?.at;
     // A synced chat goes back to its list, unless you already wrote in it.
-    toast(`Moved to ${space(sp)?.name || 'Unfiled'}. Its files stay where they are.`, async () => { try { if (n === id || works.get(n)?.at !== at) await plait.edit(n, { sp: was }); else { await plait.remove(n); if (R.id === n) R = { v: 'chats' }; } draw(); } catch (e) { oops(e); } });
+    toast(`Moved to ${space(sp)?.name || 'Unfiled'}. ${S.busy.includes(n) ? 'The answer being written now is finished in the old folder.' : 'Its files stay where they are.'}`, async () => { try { if (n === id || works.get(n)?.at !== at) await plait.edit(n, { sp: was }); else { await plait.remove(n); if (R.id === n) R = { v: 'chats' }; } draw(); } catch (e) { oops(e); } });
   } catch (e) { oops(e); } finally { held.delete(id); draw(); }
 }
 

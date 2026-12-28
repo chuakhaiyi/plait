@@ -37,7 +37,7 @@ Every helper an AI starts opens as a thread. You can read it, talk to it or stop
 
 ### A memory every AI can use
 
-Each space remembers its files and conversations and how they are linked. An AI that joins gets the places that fit your message, instead of reading the whole folder again. You can walk through the same memory as a map in depth, and turn it off for any space.
+Each space remembers its files and conversations and how they are linked. Plait looks there for every message and gives the AI the places that fit, also late in a long chat, instead of letting it read the whole folder again. You can walk through the same memory as a map in depth, and turn it off for any space.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/memory-dark.webp">

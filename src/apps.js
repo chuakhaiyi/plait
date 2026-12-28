@@ -12,7 +12,7 @@ function createApps({ keys, open, programs, changed, sign = createConnect({ open
   async function auth(id, anew) {
     const s = service(id); if (!s) throw new Error('This app is not known.');
     if (s.gh) { if (anew || !hub || Date.now() - hub.at > 6e5) { const t = await programs.github.token(); if (!t || (anew && t === hub?.t)) { hub = null; throw again(s); } hub = { t, at: Date.now() }; } return { authorization: `Bearer ${hub.t}` }; }
-    let x = kept(s); if (!x) throw again(s);
+    let x = kept(s); if (!x) throw again(s); if (x.open && !anew) return {};
     if (anew || (x.until && x.until - 60000 < Date.now())) {
       if (!x.refresh) throw again(s);
       // Several questions at once share one renewal, because most services accept the old token only once.

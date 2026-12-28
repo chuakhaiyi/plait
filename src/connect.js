@@ -51,6 +51,12 @@ const SERVICES = [
   ['figma', 'Figma', 'more', 'Your design files', '', { closed: 'Figma only lets in apps it has approved. You can add it to Claude or ChatGPT in their own tab.' }],
 ].map(([id, name, group, about, url, x]) => ({ id, name, group, about, url, ...x }));
 const service = id => SERVICES.find(s => s.id === id);
+// Apps the user added by address. They stand beside the others, so every part of Plait knows them.
+const ownId = id => /^own-[a-z0-9-]{1,60}$/.test(id);
+function useOwn(list) {
+  for (let i = SERVICES.length; i--;) if (SERVICES[i].group === 'own') SERVICES.splice(i, 1);
+  for (const a of Array.isArray(list) ? list : []) { try { if (ownId(a.id) && typeof a.name === 'string' && new URL(a.url).protocol === 'https:') SERVICES.push({ id: a.id, name: a.name.slice(0, 30), group: 'own', about: new URL(a.url).hostname, url: a.url }); } catch { /* not an address */ } }
+}
 
 const b64 = b => b.toString('base64url'), random = () => b64(crypto.randomBytes(32));
 const safe = (u, what = 'address') => { let x; try { x = new URL(u); } catch { throw new Error(`The service gave no valid ${what}.`); } if (x.protocol !== 'https:' && !(x.protocol === 'http:' && /^(127\.0\.0\.1|localhost)$/.test(x.hostname) && process.env.NODE_TEST_CONTEXT)) throw new Error(`The service gave an unsafe ${what}.`); return x.href; };
@@ -64,6 +70,7 @@ function createConnect({ open, get = reach, wait = 5 * 60000 }) {
   // Where to sign in: the service names its sign-in server, and that one describes itself.
   async function discover(url) {
     const r = await ask(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'plait', version: '1' } } }) });
+    if (r.ok) { r.body?.cancel().catch(() => {}); return { open: true }; } // it asks nobody to sign in
     const told = r.headers.get('www-authenticate') || '', part = k => told.match(new RegExp(`${k}="([^"]*)"`))?.[1] ?? told.match(new RegExp(`${k}=([^",\\s]+)`))?.[1]; r.body?.cancel().catch(() => {});
     const U = new URL(url), at = U.pathname.replace(/\/$/, ''), own = `${U.origin}/.well-known/oauth-protected-resource`; let about = null;
     for (const x of new Set([part('resource_metadata'), own + at, own])) if (x && !about) about = await json(x);
@@ -90,7 +97,7 @@ function createConnect({ open, get = reach, wait = 5 * 60000 }) {
 
   // Resolves to what has to be kept. signal ends the wait when the person changes their mind.
   async function signIn(url, signal) {
-    const d = await discover(url), state = random(), proof = random(); let server, timer, off;
+    const d = await discover(url); if (d.open) return { open: true }; const state = random(), proof = random(); let server, timer, off;
     try {
       const back = new Promise((ok, no) => {
         server = http.createServer((req, res) => {
@@ -117,4 +124,4 @@ function createConnect({ open, get = reach, wait = 5 * 60000 }) {
   async function forget(x) { if (!x?.revoke || !(x.refresh || x.access)) return; const f = new URLSearchParams({ token: x.refresh || x.access, client_id: x.client, ...(x.secret && { client_secret: x.secret }) }); try { await ask(x.revoke, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: f }); } catch { /* it ends by itself */ } }
   return { signIn, renew, forget, discover };
 }
-module.exports = { SERVICES, service, createConnect };
+module.exports = { SERVICES, service, createConnect, useOwn };

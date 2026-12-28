@@ -22,16 +22,20 @@ function read(name, text, keys) {
 }
 const line = s => s.url || [s.command, ...(s.args || [])].map(a => /\s|"/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a).join(' ');
 
+// Just installed: the path Plait was started with does not know these yet.
+const usual = () => [process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'nodejs'), process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links'), process.env.USERPROFILE && path.join(process.env.USERPROFILE, '.local', 'bin')].filter(Boolean);
+const folders = () => [...new Set([...(process.env.PATH || '').split(path.delimiter).filter(path.isAbsolute), ...usual()])];
+const where = name => folders().flatMap(d => ['.exe', '.cmd'].map(x => path.join(d, name + x))).find(f => fs.existsSync(f)) || null;
 function program(command, args) {
   if (process.platform !== 'win32') return [command, args, {}];
-  const names = path.extname(command) ? [command] : ['.exe', '.cmd', '.bat'].map(x => command + x), dirs = path.isAbsolute(command) ? [''] : (process.env.PATH || '').split(path.delimiter).filter(path.isAbsolute);
+  const names = path.extname(command) ? [command] : ['.exe', '.cmd', '.bat'].map(x => command + x), dirs = path.isAbsolute(command) ? [''] : folders();
   const full = dirs.flatMap(d => names.map(n => path.join(d, n))).find(f => fs.existsSync(f)); if (!full) throw new Error(`${command} is not installed on this computer.`);
   // npx and similar are command files, which Windows only runs through cmd.
   if (!/\.(cmd|bat)$/i.test(full)) return [full, args, {}];
   const quote = a => `"${a.replace(/(\\*)"/g, '$1$1""').replace(/(\\+)$/, '$1$1')}"`; return [process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${[full, ...args].map(quote).join(' ')}"`], { windowsVerbatimArguments: true }];
 }
 function local(s, secret, cwd) {
-  const [cmd, args, more] = program(s.command, s.args || []), child = spawn(cmd, args, { windowsHide: true, cwd, env: { ...process.env, ...secret }, ...more }), wait = new Map(); let id = 0, buf = '', err = '';
+  const [cmd, args, more] = program(s.command, s.args || []), child = spawn(cmd, args, { windowsHide: true, cwd, env: { ...process.env, ...(process.platform === 'win32' && { PATH: folders().join(path.delimiter) }), ...secret }, ...more }), wait = new Map(); let id = 0, buf = '', err = '';
   const fail = e => { wait.forEach(w => w.no(e)); wait.clear(); }; let dead = false;
   child.stdin.on('error', () => {}); child.stderr.setEncoding('utf8').on('data', d => { err = (err + d).slice(-600); });
   child.on('error', e => { dead = true; fail(e); }).on('close', () => { dead = true; fail(new Error(`${s.name} stopped. ${err.trim().split('\n').at(-1) || ''}`.trim())); });
@@ -66,14 +70,14 @@ function createServers({ secret, cwd }) {
   const open = new Map();
   async function get(s) {
     const old = open.get(s.id); if (old) { const c = await old.ready; if (!c.dead) return old; open.delete(s.id); }
-    const x = {}; x.ready = (async () => { const c = s.url ? remote(s, secret(s)) : local(s, secret(s), cwd); x.conn = c; await soon(c.call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'plait', version: '1' } }), 90000, s.name); await c.tell('notifications/initialized'); return c; })();
+    const x = {}; x.ready = (async () => { const c = s.url ? remote(s, secret(s)) : local(s, secret(s), cwd); x.conn = c; await soon(c.call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'plait', version: '1' } }), s.hands ? 420000 : 90000, s.name); await c.tell('notifications/initialized'); return c; })();
     open.set(s.id, x); try { await x.ready; } catch (e) { x.conn?.close(); open.delete(s.id); throw e; } return x;
   }
   const stop = id => { const x = open.get(id); clearTimeout(x?.timer); x?.conn?.close(); open.delete(id); };
   async function use(s, method, params, ms) { const x = await get(s); clearTimeout(x.timer); x.busy = (x.busy || 0) + 1; try { return await soon((await x.ready).call(method, params), ms, s.name); } finally { if (!--x.busy) { x.timer = setTimeout(() => stop(s.id), IDLE); x.timer.unref?.(); } } }
   return {
-    async tools(s) { const out = []; let cursor; do { const r = await use(s, 'tools/list', cursor ? { cursor } : {}, 60000); out.push(...(r.tools || [])); cursor = r.nextCursor; } while (cursor && out.length < 500); return out.map(t => ({ name: t.name, description: String(t.description || '').slice(0, 1000), inputSchema: t.inputSchema || { type: 'object' } })); },
+    async tools(s) { const out = []; let cursor; do { const r = await use(s, 'tools/list', cursor ? { cursor } : {}, 60000); out.push(...(r.tools || [])); cursor = r.nextCursor; } while (cursor && out.length < 500); return out.filter(t => !s.hide?.includes(t.name)).map(t => ({ name: t.name, description: String(t.description || '').slice(0, 1000), inputSchema: t.inputSchema || { type: 'object' } })); },
     call: (s, name, args) => use(s, 'tools/call', { name, arguments: args }, 600000), stop, close: () => { for (const id of [...open.keys()]) stop(id); },
   };
 }
-module.exports = { read, line, createServers };
+module.exports = { read, line, createServers, where };

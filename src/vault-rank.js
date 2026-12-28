@@ -35,7 +35,7 @@ function build(S) {
   }
   for (const [name, L] of byBase) if (L.length === 1 && count(name) < 60) for (const d of posts(name)) link(d, L[0], 'mentions');
   for (const [t, set] of owners) if (set.size < 3 && count(t) < 40) for (const d of posts(t)) for (const o of set) if (!set.has(d)) link(d, o, isCode(d) ? 'uses' : 'mentions', t);
-  ix.owners = owners; ix.byPath = byPath; return ix;
+  ix.owners = owners; ix.byPath = byPath; ix.alts = new Map(); return ix;
 }
 
 /* ---------- a question ---------- */
@@ -49,21 +49,27 @@ function slips(a, b, max) {
   for (let i = 1; i <= a.length; i++) { const row = [i]; let least = i; for (let j = 1; j <= b.length; j++) { let v = Math.min(one[j] + 1, row[j - 1] + 1, one[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, two[j - 2] + 1); row[j] = v; if (v < least) least = v; } if (least > max) return max + 1; two = one; one = row; }
   return one[b.length];
 }
+// Every word gets a number once, so that a text read before is weighed as a row of numbers. The first form of each word is marked.
+const NUM = new Map(), numOf = t => { let n = NUM.get(t); if (n === undefined) NUM.set(t, n = NUM.size); return n; };
+function numbers(text) { const out = []; for (const w of words(text)) { let first = 1; for (const t of terms(w)) { out.push(numOf(t) << 1 | first); first = 0; } } return Uint32Array.from(out); }
+const NAMES = new Map(); // names come back in every question
+function spell(label) { let L = NAMES.get(label); if (!L) { if (NAMES.size > 20000) NAMES.clear(); NAMES.set(label, L = words(label).map(w => terms(w)).filter(T => T.length)); } return L; }
 // Said to an AI in any conversation, so no sign that the message is about this space.
-const TALK = new Set('again answer ask better bit bye check chat correct detail details easier first hope idea joke last less little long longer lot message nicer poem point questions question quick quickly quiz reason recommend reply rewrite second short shorten shorter simple simpler simply sorry start stop story sure talk tell third today tomorrow translate try wrong yesterday'.split(' '));
+const TALK = new Set('again hello hi now ok say word words please thanks english french german spanish chinese malay answer ask better bit bye check chat correct detail details easier first hope idea joke last less little long longer lot message nicer poem point questions question quick quickly quiz reason recommend reply rewrite second short shorten shorter simple simpler simply sorry start stop story sure talk tell third today tomorrow translate try wrong yesterday'.split(' '));
 function question(S, ix, text, strict) {
   const T = ix.df.length, df = t => { const i = S.dict.get(t); return i !== undefined && i < T ? ix.df[i] : 0; }, idf = n => Math.log(1 + (Math.max(ix.B, 40) - n + .5) / (n + .5)); // in a space of three files every word looks common, so it counts as forty
   if (S.sorted?.of !== S.names.length) { S.sorted = S.names.slice().sort(); S.sorted.of = S.names.length; } const sorted = S.sorted, from = t => { let a = 0, b = sorted.length; while (a < b) { const m = (a + b) >> 1; if (sorted[m] < t) a = m + 1; else b = m; } return a; };
   const G = [], had = new Map(), W = words(text).slice(0, 3000); let last = null;
   const group = (t, w, o = {}) => {
     const old = had.get(t); if (old) { old.w = Math.max(old.w, w); return old; }
-    const n = df(t), alts = new Map(); if (n) alts.set(t, 1);
-    if (!o.only) {
+    const n = df(t), kept = !o.only && ix.alts.get(t), alts = kept || new Map(); if (!kept && n) alts.set(t, 1);
+    if (!o.only && !kept) {
       if (t.length > 3 || (CJK.test(t) && t.length === 1)) { const more = []; for (let i = from(t); i < sorted.length && sorted[i].startsWith(t) && more.length < 200; i++) if (sorted[i] !== t && !sorted[i].includes('.') && df(sorted[i])) more.push(sorted[i]); for (const x of more.sort((a, b) => df(b) - df(a)).slice(0, 8)) alts.set(x, CJK.test(t) ? .9 : .35 + .35 * t.length / x.length); }
       if (t.length > 5 && !CJK.test(t)) for (let k = t.length - 1; k >= Math.max(4, Math.ceil(t.length * .6)); k--) if (df(t.slice(0, k)) && !alts.has(t.slice(0, k))) { alts.set(t.slice(0, k), .45); break; }
       for (const x of ALIKE.get(t) || []) if (df(x) && !alts.has(x)) alts.set(x, .4);
       // Nothing like it: perhaps a slip of the finger.
       if (!n && t.length > 3 && !/[^a-z]/.test(t) && ![...alts.values()].some(x => x > .55)) { const max = t.length > 7 ? 2 : 1, L = []; for (const x of sorted) if (Math.abs(x.length - t.length) <= max && (x[0] === t[0] || x[1] === t[0]) && df(x) && !/[^a-z]/.test(x)) { const k = slips(t, x, max); if (k <= max) L.push([x, k]); } for (const [x, k] of L.sort((a, b) => a[1] - b[1] || df(b[0]) - df(a[0])).slice(0, 3)) alts.set(x, k === 1 ? .75 : .55); }
+      ix.alts.set(t, alts);
     }
     const top = n ? idf(n) : alts.size ? Math.min(...[...alts].filter(x => x[1] > .5).map(x => idf(df(x[0]))), 9) : idf(0);
     const g = { t, w, idf: top, alts: new Map([...alts].map(([x, k]) => [x, k * Math.min(1, (idf(df(x)) + .5) / (top + .5))])), i: G.length, free: !!o.free, say: o.say || t, prev: null, none: !alts.size };
@@ -80,18 +86,19 @@ function question(S, ix, text, strict) {
   }
   for (const f of text.match(/[\w-]+\.[a-z]{1,6}\b/gi) || []) if (df(f.toLowerCase())) group(f.toLowerCase(), 1.6, { only: true, free: true });
   const use = G.filter(g => !g.none).sort((a, b) => b.w * b.idf - a.w * a.idf).slice(0, strict ? 18 : 28), of = new Map(); use.forEach((g, i) => { g.i = i; for (const [t, k] of g.alts) { const L = of.get(t) || of.set(t, []).get(t); L.push([i, k]); } }); for (const g of use) if (g.prev && !use.includes(g.prev)) g.prev = null;
+  const mark = new Map([...of].map(([t, L]) => [numOf(t), L])), has = new Uint8Array(NUM.size); for (const n of mark.keys()) has[n] = 1;
   const sum = G.filter(g => !g.free).sort((a, b) => b.w * b.idf - a.w * a.idf).slice(0, strict ? 18 : 28).reduce((n, g) => n + g.w * g.idf, 0) || use.reduce((n, g) => n + g.w * g.idf, 0) || 1;
-  return { text, G: use, of, sum, names, legal: /\b(licen[cs]e|copyright|changelog|release notes?|authors?|changed in)\b/i.test(text), test: /\b(tests?|specs?|fixtures?)\b/i.test(text), quotes: [...text.matchAll(/["“]([^"”]{3,80})["”]/g)].map(m => m[1].toLowerCase()) };
+  return { text, G: use, of, mark, has, said: new Map(), like: new Map(), sum, names, legal: /\b(licen[cs]e|copyright|changelog|release notes?|authors?|changed in)\b/i.test(text), test: /\b(tests?|specs?|fixtures?)\b/i.test(text), quotes: [...text.matchAll(/["“]([^"”]{3,80})["”]/g)].map(m => m[1].toLowerCase()) };
 }
 
 /* ---------- the best places ---------- */
 // Weights, found on questions with known answers. The result changes little when one of them moves by half.
 const K = 1.2, X = { lead: .8, body: .3, label: 1.5, up: .3, file: 1.2, head: 1.1, focus: 1.2, pair: .35, cov: .65, s1: .5, name: 2, span: 40, test: .6, hub: .02, b: .75, cap: 4 };
-function rough(S, ix, q, { only, work, skip } = {}) {
-  const sum = new Float32Array(ix.B), part = new Float32Array(ix.B), touched = [];
+function rough(S, ix, q, { only, work, skip, strict } = {}) {
+  const sum = new Float32Array(ix.B), part = new Float32Array(ix.B), own = strict && new Uint8Array(ix.B), says = strict && new Float32Array(ix.B), touched = [];
   for (const g of q.G) {
     const hit = []; for (const [t, k] of g.alts) { const id = S.dict.get(t); for (let i = ix.at[id]; i < ix.at[id + 1]; i++) { const b = ix.post[i] >>> 3, tf = TF[ix.post[i] & 7], v = k * tf * (K + 1) / (tf + K * (.45 + .55 * ix.len[b] / ix.avg)); if (!part[b]) hit.push(b); if (v > part[b]) part[b] = v; } }
-    for (const b of hit) { if (!sum[b]) touched.push(b); sum[b] += part[b] * g.idf * g.w; part[b] = 0; }
+    for (const b of hit) { if (!sum[b]) touched.push(b); sum[b] += part[b] * g.idf * g.w; part[b] = 0; if (strict && !g.free) { own[b]++; says[b] += g.w * g.idf; } }
   }
   const now = Date.now(), mine = work && S.docs.get('c:' + work), used = new Map(); if (mine?.n !== undefined) for (const [n, e] of ix.near[mine.n]) used.set(n, e.kind === 'changed' ? 1.25 : 1.12);
   for (const n of [...used.keys()]) if (used.get(n) === 1.25) for (const m of ix.near[n].keys()) if (!used.has(m)) used.set(m, 1.05);
@@ -100,7 +107,7 @@ function rough(S, ix, q, { only, work, skip } = {}) {
       v *= 1 + .08 * Math.exp(-(now - (d.t === 'f' ? d.m : d.at)) / 12e8); v *= used.get(d.n) || 1; if (shelf.has(d.p)) v *= 1.12; if (d.t === 'n') v *= 1.35; else if (d.t === 'k') v *= 1.1; else if (d.t === 'c') v *= .9; else if (!q.test && TEST.test(d.p)) v *= X.test; if (!q.legal && d.t === 'f' && LEGAL.test(d.p)) v *= .5; v *= 1 + X.hub * Math.min(6, Math.log2(1 + ix.into[d.n])); }
     d.lift = { q, v }; return v;
   };
-  const best = new Map(); let L = []; for (const b of touched) { const d = ix.docs[ix.doc[b]], v = sum[b] * score(d); if (v > 0) { L.push([b, v]); if (v > (best.get(d.n) || 0)) best.set(d.n, v); } }
+  const best = new Map(); let L = []; for (const b of touched) { if (strict && !(own[b] > 1 ? says[b] >= .3 * q.sum : own[b] && says[b] >= .6 * q.sum)) continue; const d = ix.docs[ix.doc[b]], v = sum[b] * score(d); if (v > 0) { L.push([b, v]); if (v > (best.get(d.n) || 0)) best.set(d.n, v); } }
   // What is linked to a good place is a little more likely too.
   const top = [...best].sort((a, b) => b[1] - a[1]).slice(0, 25), more = new Map(); for (const [n, v] of top) { const near = ix.near[n]; if (near.size > 80) continue; for (const m of near.keys()) if (best.has(m)) more.set(m, Math.max(more.get(m) || 0, .1 * v / Math.sqrt(1 + near.size / 4))); }
   for (const x of L) x[1] += more.get(ix.doc[x[0]]) || 0;
@@ -108,18 +115,27 @@ function rough(S, ix, q, { only, work, skip } = {}) {
 }
 
 // Reads one part word by word. Words that stand close together say more than the same words spread over a page.
-function weigh(q, text, len = 160) {
-  const n = q.G.length, tf = new Float32Array(n), last = new Int32Array(n).fill(-99), pair = new Uint8Array(n), seen = []; let pos = 0;
-  for (const w of words(text)) { const T = terms(w); if (!T.length) continue; pos++; for (const t of T) { const L = q.of.get(t); if (L) for (const [i, k] of L) { tf[i] += k; last[i] = pos; seen.push(pos, i, k); } } for (const t of T) { const L = q.of.get(t); if (L) for (const [i] of L) { const p = q.G[i].prev; if (p && last[p.i] > 0 && pos - last[p.i] < 4) pair[i] = 1; } } }
+function weigh(q, p, text, len = 160) {
+  const n = q.G.length, tf = new Float32Array(n), last = new Int32Array(n).fill(-99), pair = new Uint8Array(n), seen = [], from = p.src || p, N = from.nums ||= numbers(text), has = q.has; let pos = 0;
+  for (let a = 0; a < N.length; a++) {
+    if (N[a] & 1) pos++; if (!has[N[a] >>> 1]) continue; let z = a; do { const L = q.mark.get(N[z] >>> 1); if (L) for (const [i, k] of L) { tf[i] += k; last[i] = pos; seen.push(pos, i, k); } z++; } while (z < N.length && !(N[z] & 1));
+    for (let x = a; x < z; x++) { const L = q.mark.get(N[x] >>> 1); if (L) for (const [i] of L) { const p = q.G[i].prev; if (p && last[p.i] > 0 && pos - last[p.i] < 4) pair[i] = 1; } } a = z - 1;
+  }
   for (const g of q.G) if (g.t.includes('.') && text.toLowerCase().includes(g.t)) tf[g.i] += 1;
   let v = 0; const hit = []; for (const g of q.G) { const x = tf[g.i]; if (!x) continue; hit.push(g); const best = Math.max(...g.alts.values()); v += X.body * g.w * g.idf * Math.min(1, x / best + .25) * x * (K + 1) / (x + K * (1 - X.b + X.b * Math.min(X.cap, pos / len))); if (pair[g.i]) v += X.pair * g.w * (g.idf + g.prev.idf); }
   let focus = 0; const now = new Float32Array(n), times = new Uint16Array(n); let sum = 0; for (let a = 0, b = 0; b < seen.length; b += 3) { const i = seen[b + 1]; if (!times[i]++) { now[i] = q.G[i].w * q.G[i].idf * seen[b + 2]; sum += now[i]; } while (seen[b] - seen[a] > X.span) { const j = seen[a + 1]; if (!--times[j]) { sum -= now[j]; now[j] = 0; } a += 3; } if (sum > focus) focus = sum; }
   return { v: v + X.focus * focus, hit };
 }
 // How much of a name (a heading, a function, a path) the question says.
-function named(q, label) {
-  if (!label) return { v: 0, hit: [] }; const hit = new Map(); let all = 0; for (const w of words(label)) { const T = terms(w); if (T.length) all++; for (const t of T) { const L = q.of.get(t); if (L) for (const [i, k] of L) hit.set(i, Math.max(hit.get(i) || 0, k)); else if (t.length > 3) for (const g of q.G) if (g.t.startsWith(t)) hit.set(g.i, Math.max(hit.get(g.i) || 0, .6)); else if (t.length > 5 && g.t.length > 2 && g.t.length < t.length && (t.startsWith(g.t) || t.endsWith(g.t))) hit.set(g.i, Math.max(hit.get(g.i) || 0, Math.min(.8, .3 + g.t.length / t.length))); } }
-  let v = 0; for (const [i, k] of hit) v += q.G[i].w * q.G[i].idf * k; return { v: v * (.5 + .5 * Math.min(1, hit.size / (all || 1))), hit: [...hit.keys()].map(i => q.G[i]) };
+const NOTHING = { v: 0, hit: [] };
+function named(q, label) { if (!label) return NOTHING; let x = q.said.get(label); if (!x) q.said.set(label, x = name1(q, label)); return x; } // many parts share a file and a heading
+// What one word of a name has to do with the question: [which of its words, how much].
+function like(q, t) {
+  let L = q.of.get(t); if (!L) { L = []; if (t.length > 3) for (const g of q.G) if (g.t.startsWith(t)) L.push([g.i, .6]); else if (t.length > 5 && g.t.length > 2 && g.t.length < t.length && (t.startsWith(g.t) || t.endsWith(g.t))) L.push([g.i, Math.min(.8, .3 + g.t.length / t.length)]); }
+  q.like.set(t, L); return L;
+}
+function name1(q, label) { const hit = new Map(); let all = 0; for (const T of spell(label)) { all++; for (const t of T) for (const [i, k] of q.like.get(t) || like(q, t)) hit.set(i, Math.max(hit.get(i) || 0, k)); }
+  if (!hit.size) return NOTHING; let v = 0; for (const [i, k] of hit) v += q.G[i].w * q.G[i].idf * k; return { v: v * (.5 + .5 * Math.min(1, hit.size / (all || 1))), hit: [...hit.keys()].map(i => q.G[i]) };
 }
 // The first words of the comment on a function say what it is for.
 const lead = text => { for (const l of text.split('\n', 12)) { const m = /^\s*(?:\/\/+|\/\*+|\*|#|--|[rub]?"""|''')\s*(.*)/i.exec(l), t = m ? m[1] : /^\s*[A-Z][^(){}=;]*\.$/.test(l) ? l.trim() : ''; if (/\w+\W+\w+/.test(t)) return t.slice(0, 160); } return ''; };
@@ -127,7 +143,7 @@ const lead = text => { for (const l of text.split('\n', 12)) { const m = /^\s*(?
 function rank(S, q, parts, keep = 12) {
   const whole = new Map(q.G.filter(g => q.names.includes(g.t)).map(g => [g.t, g]));
   for (const p of parts) {
-    const body = weigh(q, p.text || p.known || ''), label = named(q, p.also?.length ? `${p.label} ${p.also.join(' ')}` : p.label), up = named(q, p.up), file = named(q, p.d.t === 'f' ? p.d.p.replace(/\.\w+$/, '') : p.d.title || ''), head = named(q, p.head), said = named(q, p.kind === 'symbol' && p.first !== false ? lead(p.text) : ''), hit = new Set([...body.hit, ...label.hit, ...up.hit, ...file.hit]);
+    const body = weigh(q, p, p.text || p.known || ''), label = named(q, p.also?.length ? `${p.label} ${p.also.join(' ')}` : p.label), up = named(q, p.up), file = named(q, p.d.t === 'f' ? p.d.path1 ??= p.d.p.replace(/\.\w+$/, '') : p.d.title || ''), head = named(q, p.head), said = named(q, p.kind === 'symbol' && p.first !== false ? (p.src || p).lead ??= lead(p.text) : ''), hit = new Set([...body.hit, ...label.hit, ...up.hit, ...file.hit]);
     let cov = 0; for (const g of hit) if (!g.free) cov += g.w * g.idf; cov = Math.min(1, cov / q.sum);
     let v = body.v + X.label * label.v * (p.first === false ? .6 : 1) + X.up * up.v + X.file * file.v + X.head * head.v + X.lead * said.v; if (p.kind === 'symbol' && p.first !== false && whole.has(stem(fold(p.label.slice(p.label.lastIndexOf('.') + 1)).replace(/_/g, '')))) v += X.name * q.sum;
     if (!body.hit.length && !label.hit.length && p.text) v *= .25; // only its file has the name
@@ -140,13 +156,13 @@ function rank(S, q, parts, keep = 12) {
   while (out.length < keep && L.length) {
     let at = 0, top = -1; for (let i = 0; i < Math.min(L.length, 60); i++) { const v = L[i].v * .8 ** (times.get(L[i].d) || 0) * .95 ** kinds[code(L[i])]; if (v > top) { top = v; at = i; } }
     const [p] = L.splice(at, 1); p.v = top; times.set(p.d, (times.get(p.d) || 0) + 1); kinds[code(p)]++; out.push(p);
-    for (const x of L) if (x.d === p.d) { if (p.all && x.all?.[0] === p.all[0]) x.v *= .5; } else if (x.text && p.text && x.d.t === 'f' && p.d.t === 'f' && bare(x.d.p) === bare(p.d.p) && alike(x, p)) x.v *= .3;
+    for (const x of L) if (x.d === p.d) { if (p.all && x.all?.[0] === p.all[0]) x.v *= .5; } else if (x.text && p.text && x.d.t === 'f' && p.d.t === 'f' && (x.d.bare1 ??= bare(x.d.p)) === (p.d.bare1 ??= bare(p.d.p)) && alike(x, p)) x.v *= .3;
   }
   return out;
 }
 // The few lines of a part that answer: [first, last] of its own lines.
 function lines(q, p, most) {
-  const L = p.text.split('\n'), hits = L.map(l => { const s = new Set(); for (const w of words(l)) for (const t of terms(w)) for (const [i] of q.of.get(t) || []) s.add(i); return s; }); let best = -1, from = 0, to = 0;
+  const L = p.text.split('\n'), from1 = p.src || p, hits = (from1.rows ||= L.map(numbers)).map(N => { const s = new Set(); for (const x of N) if (q.has[x >>> 1]) for (const [i] of q.mark.get(x >>> 1)) s.add(i); return s; }); let best = -1, from = 0, to = 0;
   for (let a = 0; a < L.length; a++) { if (!L[a].trim()) continue; const seen = new Set(); let v = 0, n = 0, chars = 0; for (let b = a; b < L.length && n < most && (n === 0 || chars < 700); b++) { if (!L[b].trim()) continue; n++; chars += Math.min(L[b].length, 260); for (const i of hits[b]) if (!seen.has(i)) { seen.add(i); v += q.G[i].w * q.G[i].idf; } const s = v / (1 + .06 * n); if (s > best) { best = s; from = a; to = b; } } }
   if (from === to && most < 2 && p.label && L[from]?.length < p.label.length + 9) { while (to < L.length - 1 && !L[++to].trim()); from = to; } // a heading is in the title already
   // Room left goes to the lines that follow, then to those before.

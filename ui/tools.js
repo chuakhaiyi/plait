@@ -39,18 +39,19 @@ function toolsFound() {
 }
 const skillsLike = hit => allSkills().filter(k => hit('/' + k.name, k.about)), serversLike = hit => S.settings.mcp.filter(s => !s.app && hit(s.name, s.url, ...(S.servers[s.id]?.tools || []).map(t => t.replace(/_/g, ' '))));
 function forAll(q, hit) {
-  const K = skillsLike(hit), M = serversLike(hit), B = [['Open web pages', 'Every AI can open links and see the page. Nobody is signed in there.', 'ask'], ['See your screen', S.settings.screen ? 'Asks you each time.' : 'Off', 'ask'], ['Ask each other and work as a team', 'See Working together in Settings.', 'together']].filter(b => hit(b[0], b[1]));
+  const K = skillsLike(hit), M = serversLike(hit).filter(s => !s.hands), B = [['Open web pages', 'Every AI can open links and see the page. Nobody is signed in there.', 'ask'], ['See your screen', S.settings.screen ? 'Asks you each time.' : 'Off', 'ask'], ['Ask each other and work as a team', 'See Working together in Settings.', 'together']].filter(b => hit(b[0], b[1]));
   const builtIn = B.length ? `${sec('Built in')}<ul class="skl">${B.map(b => item(b[0], b[1], `<button class="b" data-a="toSet" data-v="${b[2]}">Change</button>`)).join('')}</ul>` : '';
   const A = appsPart(q, hit);
   if (!q) return `<p class="soft lead">What you add here works with every AI in Plait, also those you connected yourself.</p>
     ${A}
+    ${handsPart(q, hit)}
     ${sec('Skills')}${skillList()}
-    ${sec('MCP servers')}${M.length ? `<ul class="skl">${M.map(serverRow).join('')}</ul>` : '<p class="soft">Servers give your AIs new tools, such as your calendar, a database or a browser they can click in.</p>'}
+    ${sec('MCP servers')}${M.length ? `<ul class="skl">${M.map(serverRow).join('')}</ul>` : '<p class="soft">Servers give your AIs new tools, such as a database or a program of your own.</p>'}
     <div class="acts"><button class="b up" data-a="mcpEdit" data-v="">${ic('plus')}Add a server</button></div>${builtIn}`;
   // What only one AI has is found as well, so nobody has to know where something was added.
   const theirs = BUILT.map(a => { const x = info(a), P = x.plugins.filter(p => hit(p.name, 'plugin')), V = x.mcp.filter(s => hit(s.name, 'server')), C = x.commands.filter(c => hit('/' + c.name, c.about)), n = P.length + V.length + C.length; if (!n) return '';
     return `<div class="${a}">${sec(`Only in ${AI[a]}`, n)}<ul class="skl">${P.map(p => item(p.name, 'Plugin', '')).join('')}${V.map(s => item(s.name, 'MCP server', '')).join('')}${C.slice(0, 6).map(c => item('/' + c.name, esc(clip(c.about || '', 150)), '')).join('')}</ul><div class="acts"><button class="b up" data-a="tabKeep" data-v="${a}">${C.length > 6 ? `Show all ${n} in` : 'Open'} ${esc(AI[a])}</button></div></div>`; }).join('');
-  return A + (K.length ? sec('Skills', K.length) + skillItems(K) : '') + (M.length ? `${sec('MCP servers', M.length)}<ul class="skl">${M.map(serverRow).join('')}</ul>` : '') + builtIn + theirs;
+  return A + handsPart(q, hit) + (K.length ? sec('Skills', K.length) + skillItems(K) : '') + (M.length ? `${sec('MCP servers', M.length)}<ul class="skl">${M.map(serverRow).join('')}</ul>` : '') + builtIn + theirs;
 }
 // An AI you added has no program of its own, so it uses what Plait gives every AI.
 function forAdded(q, hit) {
@@ -96,17 +97,16 @@ function skillForm(name, from) {
     if (at >= 0 && !from) L[at] = s; else L.push(s); await saveSettings(); stale(); redraw();
   }, (b, d) => { if (!b.hasAttribute('data-del')) return; L.splice(at, 1); saveSettings(); d.close(); redraw(); toast(base ? `/${k.name} is Plait’s version again.` : `/${k.name} deleted.`, () => { L.splice(at, 0, k); saveSettings(); redraw(); }); });
 }
-const IDEAS = [['Browser it can click in', 'browser', 'npx -y @playwright/mcp@latest', 'Opens a browser window of its own and works in it. By Microsoft. Needs Node.js.'], ['Control this computer', 'desktop', 'uvx windows-mcp serve', 'Clicks and types in your Windows programs. Made by CursorTouch, not by Plait. Needs uv. Allow each step yourself, and close anything private first.']];
 // ai: for one AI's own program. Otherwise the server belongs to Plait and serves every AI.
 async function serverForm({ id, ai }) {
   const s = S.settings.mcp.find(x => x.id === id), line = s ? await plait.serverText(id) : '';
-  dialog(`<h2>${s ? `Edit ${esc(s.name)}` : ai ? `Add a server to ${AI[ai]}` : 'Add a server for all AIs'}</h2>${s || ai ? '' : `<div class="lbl">Ideas</div><div class="pre">${IDEAS.map((x, i) => `<button type="button" class="b up" data-idea="${i}">${x[0]}</button>`).join('')}</div><p class="soft hintx" id="in"></p>`}
+  dialog(`<h2>${s ? `Edit ${esc(s.name)}` : ai ? `Add a server to ${AI[ai]}` : 'Add a server for all AIs'}</h2>
     <label class="lbl" for="sn">Name</label><input class="fld" id="sn" maxlength="30" value="${esc(s?.name || '')}" placeholder="notion" spellcheck="false">
     <label class="lbl" for="st">Address, command or JSON</label><textarea class="fld short" id="st" spellcheck="false" required placeholder="https://mcp.example.com/mcp\nor: npx -y some-server\nor the JSON block from its instructions">${esc(line)}</textarea>
     <label class="lbl" for="sk">Keys, if it needs any</label><textarea class="fld short" id="sk" spellcheck="false" autocomplete="off" placeholder="${s ? 'Leave empty to keep the saved keys' : 'API_KEY=…\nFor a web address: Authorization=Bearer …'}"></textarea>
     <p class="soft hintx">${ai ? `Saved by ${({ claude: 'Claude Code', chatgpt: 'Codex', gemini: 'Antigravity' })[ai]} in its own settings.` : 'Keys are encrypted by Windows and only given to this server.'} A command runs a program on this computer, so add only servers you trust.</p>${foot(s ? 'Save' : 'Add', s ? '<button type="button" class="b" data-del>Remove</button>' : '')}`,
   async () => { const x = { name: $('sn').value.trim(), text: $('st').value, keys: $('sk').value }; if (ai) { await plait.vendorServer(ai, 'add', x); toast(`Added to ${AI[ai]}.`); } else if ((await plait.saveServer({ id, ...x }))?.showsKey) setTimeout(() => sure('This server shows a key', 'The address or command seems to hold a key. Plait stores it as it is, and a backup would include it. If the server allows it, move the key to the Keys box, where it is encrypted.', 'OK'), 50); },
-  async (b, d) => { if (b.dataset.idea) { const x = IDEAS[b.dataset.idea]; $('sn').value = x[1]; $('st').value = x[2]; $('in').textContent = x[3]; } if (b.hasAttribute('data-del')) { d.close(); if (await sure(`Remove ${s.name}?`, 'Its keys are deleted too.', 'Remove', true)) plait.dropServer(id).catch(bad); } });
+  async (b, d) => { if (b.hasAttribute('data-del')) { d.close(); if (await sure(`Remove ${s.name}?`, 'Its keys are deleted too.', 'Remove', true)) plait.dropServer(id).catch(bad); } });
 }
 const TRUST = 'A plugin can run programs on this computer and change what the AI does. Add only plugins from people you trust.';
 function plugForm() {

@@ -39,7 +39,7 @@ const knots = (() => {
   function unfold(near) { clearTimeout(shutting); if (open || !L.length) return; open = true; nav.classList.add('open'); lay(near); }
   function fold(now) { clearTimeout(shutting); if (!open) return; const go = () => { open = false; lay.y = undefined; nav.classList.remove('open'); nav.scrollTop = 0; lay(); }; now ? go() : shutting = setTimeout(go, 220); }
   function place() {
-    queued = false; const w = R.v === 'work' && work(), ok = !!w?.full && main.clientWidth > 480; if (ok) build(w); if (!nav) return; const on = ok && L.length > 1; nav.classList.toggle('on', on); nav.inert = !on; if (!on) return; if (!open) lay();
+    queued = false; if (typeof R === 'undefined') return; const w = R.v === 'work' && work(), ok = !!w?.full && main.clientWidth > 480; if (ok) build(w); if (!nav) return; const on = ok && L.length > 1; nav.classList.toggle('on', on); nav.inert = !on; if (!on) return; if (!open) lay();
     // The line you read at moves down the window as you near the end, so the first and the last message can both be reached.
     const r = main.getBoundingClientRect(), most = main.scrollHeight - main.clientHeight, p = most > 0 ? main.scrollTop / most : 1, y = r.top + 90 + (r.height - 200) * p, top = i => { const e = el(L[i]); return e ? e.getBoundingClientRect().top : -1e9 + i; };
     let a = 0, z = L.length - 1; while (a < z) { const m = (a + z + 1) >> 1; if (top(m) <= y) a = m; else z = m - 1; } if (held >= 0) a = held;
@@ -69,7 +69,7 @@ const tail = (() => {
   const main = $('main'), stage = $('stage'); let b, queued = false, away = false, had = 0, of = '';
   const size = w => w.segs.reduce((n, s) => n + s.m.length, 0);
   function place() {
-    queued = false; const w = R.v === 'work' && work(); if (!w?.full) { b?.classList.remove('on'); if (b) b.inert = true; away = false; return; }
+    queued = false; if (typeof R === 'undefined') return; const w = R.v === 'work' && work(); if (!w?.full) { b?.classList.remove('on'); if (b) b.inert = true; away = false; return; }
     if (of !== w.id) { of = w.id; away = false; } const left = main.scrollHeight - main.scrollTop - main.clientHeight, on = left > (away ? 140 : Math.max(320, main.clientHeight * .6));
     if (on && !away) had = size(w); away = on; if (!b) { if (!on) return; b = document.createElement('button'); b.id = 'tail'; b.type = 'button'; b.dataset.a = 'tail'; b.innerHTML = '<svg viewBox="0 0 20 24" aria-hidden="true"><path d="M10 1.500C15 5 5 9 10 14V21"/><path class="tip" d="M4.500 15.800 10 21.300 15.500 15.800"/></svg><span></span>'; stage.append(b); void b.offsetWidth; }
     b.classList.toggle('on', on); b.inert = !on; if (!on) return;

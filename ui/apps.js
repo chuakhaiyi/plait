@@ -1,7 +1,7 @@
 /* global S, R, $, esc, sec, group, logo, AI, BUILT, nm, ic, info, order, sure, toast, oops, plait, draw, redraw, serverRow, sw, clip, works, work, connectText, memory */
 /* exported appsPart, connectCard, joinBtn, firstAIs, inFront, appAct */
 // Apps a person can sign in to, the card that asks for one in a chat, and signing in to the AIs themselves.
-const GROUPS = { study: ['Study and research', 'papers lectures school'], notes: ['Notes and files', 'documents storage cloud'], design: ['Design and websites', 'slides pictures presentation'], plan: ['Tasks and calendar', 'todo projects meetings'], code: ['Code', 'developer programming git deploy'], more: ['Everything else', ''] };
+const GROUPS = { study: ['Study and research', 'papers lectures school'], notes: ['Notes and files', 'documents storage cloud'], design: ['Design and websites', 'slides pictures presentation'], plan: ['Tasks and calendar', 'todo projects meetings'], code: ['Code', 'developer programming git deploy'], more: ['Everything else', ''], own: ['Added by you', ''] };
 const FIRST = ['notion', 'canva', 'consensus', 'dropbox', 'todoist', 'gamma', 'github', 'zapier'];
 let allApps = false;
 const joined1 = id => S.settings.mcp.find(m => m.app === id), coder = () => S.settings.spaces.some(s => s.icon === 'code' || s.check);
@@ -26,7 +26,7 @@ function appsPart(q, hit) {
   const keys = Object.keys(GROUPS).sort((a, b) => coder() ? (b === 'code') - (a === 'code') : 0);
   return `${sec('Apps', on.length ? `${on.length} connected` : '')}${on.length ? `<ul class="skl apps mine">${on.map(appRow).join('')}</ul>` : '<p class="soft appsay">Sign in once, and all your AIs can work with it. They ask before each use, unless you turned the guardrails off.</p>'}
     ${allApps ? keys.map(g => { const G = off.filter(s => s.group === g); return G.length ? group(GROUPS[g][0], rows(G)) : ''; }).join('') : `${on.length ? '<p class="lbl2">You can also connect</p>' : ''}${rows([...busy, ...first])}`}
-    <div class="acts"><button class="b up" data-a="appAll" aria-expanded="${allApps}">${allApps ? 'Show fewer' : `Show all ${L.length} apps`}</button></div>`;
+    <div class="acts"><button class="b up" data-a="appAll" aria-expanded="${allApps}">${allApps ? 'Show fewer' : `Show all ${L.length} apps`}</button></div>`.replace('<div class="acts">', `<div class="acts"><button class="b up" data-a="appAdd">${ic('plus')}Add an app</button>`);
 }
 // In the chat: only when the work needs the app. The AI waits and goes on afterwards.
 function connectCard(a) {
@@ -54,7 +54,7 @@ let wasFront = null; function inFront() { const sp = ['space', 'vault'].includes
 
 async function appOn(id, install) {
   try {
-    const r = await plait.connectApp(id, install); if (r.ok) return toast(`${S.services.find(s => s.id === id).name} is connected.`);
+    const r = await plait.connectApp(id, install); if (r.ok) { toast(`${S.services.find(s => s.id === id).name} is connected.`); return true; }
     if (r.need && await sure('Install GitHub’s program?', 'GitHub signs you in through its own small program, called GitHub CLI. Plait can install it with Windows’ own installer. Windows may ask you to allow it.', 'Install and connect')) return appOn(id, true);
   } catch (e) { oops(e); }
 }

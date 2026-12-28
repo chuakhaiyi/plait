@@ -10,3 +10,9 @@
 .needs{display:flex;gap:16px;align-items:flex-start}.needs .logo{width:42px;height:42px;border-radius:11px;padding:9px;margin-top:2px}.needs img.logo{padding:0}.needs>div{flex:1;min-width:0}.needs .ghc{display:inline-block;margin-left:4px;font-size:19px;letter-spacing:.1em;color:var(--ink);user-select:all}
 .firsts{margin-top:8px}.firsts li+li{border-top:1px solid color-mix(in oklch,var(--soft) 17%,transparent)}.firsts li{padding:12px 0}.joinw{font-size:14px}
 .tfind .b[hidden]{display:none}
+
+/* using the computer */
+.hands .hdi{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--well);color:var(--soft);transition:color .2s,background .2s}.hands .hdi .i{width:19px;height:19px}.hands .on .hdi{color:var(--accent)}.hands .busy .hdi .i{animation:hdbusy 1.4s ease-in-out infinite}@keyframes hdbusy{50%{opacity:.35;transform:translateY(2px)}}
+.hdn{margin:2px 0 8px}.still .hands .hdi .i{animation:none}@media(prefers-reduced-motion:reduce){.hands .hdi .i{animation:none!important}}
+.logo.ltr{display:grid;font-style:normal;place-items:center;padding:0;font-weight:650;font-size:16px;background:var(--well);color:var(--ink)}
+#prov .found .apps{margin:0}#prov .lbl.own{margin-top:18px}#prov .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:10px}

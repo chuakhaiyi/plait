@@ -30,6 +30,7 @@ Each space remembers what is in its folder and its conversations, and how they a
 - **See it:** open a space and click "This space remembers…". Files, chats, notes and web sources are points in depth. Turn it, search it, or find how two points are linked. What an AI looked up lights up in its colour.
 - **It keeps up:** while a space is open, or an AI works in it, a file you save or delete is known within a second or two. Windows tells Plait what changed, so nothing is searched in the background.
 - **What it keeps:** a small index of words and places on your computer, plus the text of PDFs and a line or two about each question you asked. Other text is read from the files when it is needed. Files that look like they hold passwords or keys are left out, and so is everything in a home folder or a whole drive.
+- **It is used by itself:** for every message Plait looks in the memory first and gives the AI what fits, also late in a long chat and from that chat's own beginning. It is a line or two, most often under 50 tokens. When nothing fits, nothing is added, and the same place is not given again soon after. "Looked in the memory" in the chat shows when something was found. The AI can also search further by itself.
 - **What an AI sees:** short pieces of that space's files and other chats, without asking you each time. They go to the company of the AI you are using. To stop this for a space, open "What every AI should know here" and turn its memory off. Notes are kept until you remove them.
 
 ## Skills, plugins and servers
@@ -58,10 +59,26 @@ Plugins and tools, All AIs, lists apps such as Notion, Canva, Todoist and GitHub
 
 Open **Plugins and tools** to change what your AIs can use:
 
-- **All AIs:** edit or write skills, add one from a folder or GitHub, and add MCP servers. Plait runs these servers itself, so they also work with AIs you connected.
+- **All AIs:** connect apps, let AIs use the computer, edit or write skills, add one from a folder or GitHub, and add MCP servers. Plait runs these servers itself, so they also work with AIs you connected.
 - **Claude, ChatGPT, Gemini:** add, remove and set up the plugins and servers of that AI's own program. These changes also apply outside Plait.
 
-Every AI can open web pages. Seeing your screen is off until you turn it on in Settings, under Permissions, and then asks each time. Controlling the computer is not built in; you can add a server for it.
+Every AI can open web pages. Seeing your screen is off until you turn it on in Settings, under Permissions, and then asks each time. Controlling the computer is off until you set it up, see below.
+
+### Letting AIs use the computer
+
+Under **Plugins and tools, All AIs, Using the computer** (also in Settings, Permissions) you can add three things. **Set up** downloads the tool, and Node.js or uv if you agree. Every AI in Plait can then use it.
+
+| Choice | What it does | Made by |
+|---|---|---|
+| A browser window of its own | Opens a separate window in Edge, Chrome or a browser like them, clicks, types and fills in forms | Microsoft (Playwright) |
+| Your own browser | Works in Chrome or Edge with the accounts you are signed in to. Needs the Playwright Extension | Microsoft (Playwright) |
+| Windows programs | Sees your screen, and clicks and types in programs such as Excel | CursorTouch (Windows-MCP) |
+
+- **Asking:** an AI asks before it starts. "Allow all its steps in this work" saves you from answering every click. With No guardrails it does not ask. Stop ends it.
+- **Risk:** a web page or file can hold text that tries to trick an AI. Close anything private first, and do not leave it alone with payments or messages.
+- **Left out:** the parts of these tools that run commands or change files and the registry, because the AIs have ways for that which show you each step.
+
+**An app that is not in the list:** press **Add an app** and paste the address the app gives for AIs, often called its MCP address. You sign in in your browser, and all your AIs can use it.
 
 ## Automations
 
