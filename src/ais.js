@@ -77,6 +77,7 @@ const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))])
 /* One open program for one conversation. It stays open between turns, which is what makes the next answer fast.
    connect(ai, o) gives { turn(text, on), close(), dead }.
    o: { cwd, session, fork, model, effort, hub, consult, light, system, edits, web, may }. may(paths): whether an agent may write them, null if it only reads. on: { text, tool, ask, session, usage }.
+   steer(text, heard): a message for the turn that is running. Resolves to false when there is none; heard() is called when the AI has it.
    A turn resolves to { ok, error, limit, refused, tokens, model }. light: without the user's plugins, MCP servers and skills. */
 const connect = (ai, o) => ({ claude, chatgpt, gemini })[ai](o);
 // The plan does not include this model. Another one may work.
@@ -107,7 +108,7 @@ function whole(name, i) {
 }
 const CLAUDE_TOOLS = 'Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,AskUserQuestion';
 function claude(o) {
-  const args = [...CLAUDE_IO, '--include-partial-messages', '--permission-prompt-tool', 'stdio', '--permission-mode', 'default'], allow = o.light || o.consult ? ['WebSearch'] : [], write = o.may ? ',Write,Edit' : '';
+  const args = [...CLAUDE_IO, '--include-partial-messages', '--replay-user-messages', '--permission-prompt-tool', 'stdio', '--permission-mode', 'default'], allow = o.light || o.consult ? ['WebSearch'] : [], write = o.may ? ',Write,Edit' : '';
   if (o.web === 'allow') allow.push('WebFetch');
   if (o.model) args.push('--model', o.model);
   if (o.effort) args.push('--effort', o.effort);
@@ -127,6 +128,7 @@ function claude(o) {
   eachLine(child, async j => {
     if (j.type === 'control_response') return ctl.got(j);
     if (!cur) return; const { on } = cur;
+    if (j.type === 'user' && j.isReplay) { const i = cur.told.findIndex(x => x.text === j.message?.content); if (i >= 0) { clearTimeout(cur.late); cur.told.splice(i, 1)[0].heard(); } return; } // Claude has read it
     if (j.type === 'system' && j.subtype === 'init') { cur.model = j.model; if (!o.consult) on.session?.(j.session_id); return; }
     if (j.type === 'control_request' && j.request.subtype === 'can_use_tool') {
       const q = j.request, isQ = q.tool_name === 'AskUserQuestion';
@@ -150,15 +152,21 @@ function claude(o) {
     if (j.type === 'result') {
       const u = j.usage || {}, cached = u.cache_read_input_tokens || 0, error = j.is_error ? j.result || j.errors?.join('\n') || 'Claude stopped with an error.' : '';
       if (!j.is_error) { if (cur.held) { cur.wrote = true; on.text(cur.held); } else if (!cur.wrote && j.result) on.text(j.result); } // built-in commands answer without streaming
-      end({ ok: !j.is_error, limit: j.is_error ? cur.limit : null, model: cur.model, error, refused: refusal(error),
-        tokens: { in: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + cached, cached, out: u.output_tokens || 0 } });
+      const n = cur.tokens; n.in += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + cached; n.cached += cached; n.out += u.output_tokens || 0;
+      // A message that came too late for this answer gets one of its own right after it, so the turn is not over.
+      if (!j.is_error && cur.told.length) { cur.wrote = false; cur.held = ''; const c = cur; c.late = setTimeout(() => { if (cur === c) { end({ ok: true, model: c.model, tokens: c.tokens }); conn.close(); } }, 20000); return; }
+      end({ ok: !j.is_error, limit: j.is_error ? cur.limit : null, model: cur.model, error, refused: refusal(error), tokens: n });
       const use = await within(ctl.ask('get_usage'), 20000); if (use?.rate_limits) on.usage?.(claudeWindows(use.rate_limits));
     }
   });
   conn.turn = (text, on) => new Promise(resolve => {
-    cur = { on, resolve, limit: null, model: '', wrote: false, held: '' };
+    cur = { on, resolve, limit: null, model: '', wrote: false, held: '', told: [], tokens: { in: 0, cached: 0, out: 0 } };
     child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: text } }) + '\n');
   });
+  conn.steer = async (text, heard) => {
+    if (!cur || conn.dead) return false;
+    cur.told.push({ text, heard }); child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: text } }) + '\n'); return true;
+  };
   conn.close = () => { conn.dead = true; end({ ok: false, error: 'Stopped.' }); kill(child); };
   return conn;
 }
@@ -256,9 +264,14 @@ function chatgpt(o) {
       await ready; if (!o.consult) on.session?.(thread);
       const input = [{ type: 'text', text }], name = text.match(/^\/(\S+)/)?.[1];
       if (name) { const s = (await c.call('skills/list', { cwds: [o.cwd] })).data.flatMap(d => d.skills).find(s => s.name === name); if (s) input.unshift({ type: 'skill', name: s.name, path: s.path }); }
-      await c.call('turn/start', { threadId: thread, input });
+      const x = cur, t = await c.call('turn/start', { threadId: thread, input }); if (x) x.id = t.turn.id;
     })().catch(e => { end({ ok: false, error: e.message, refused: refusal(e.message) }); conn.close(); });
   });
+  conn.steer = async (text, heard) => {
+    if (!cur?.id || conn.dead) return false;
+    try { await c.call('turn/steer', { threadId: thread, expectedTurnId: cur.id, input: [{ type: 'text', text }] }); } catch { return false; } // it had just ended
+    heard(); return true;
+  };
   conn.close = () => { conn.dead = true; end({ ok: false, error: 'Stopped.' }); kill(c?.child || early); };
   return conn;
 }
@@ -332,20 +345,27 @@ function gemini(o) {
   })();
   ready.catch(() => {});
   conn.turn = (text, on) => new Promise(resolve => {
-    cur = { on, resolve };
+    cur = { on, resolve, n: 0, tokens: { in: 0, cached: 0, out: 0 } };
+    (async () => { await ready; if (!o.consult) on.session?.(session); if (cur) { cur.asked = true; prompt(text); } })().catch(failed(on));
+  });
+  // A second prompt joins the running work: Antigravity ends the first call at once and goes on with both. So only the newest call ends the turn.
+  const prompt = text => {
+    const x = cur, n = ++x.n, { on } = x;
     (async () => {
-      await ready; if (!o.consult) on.session?.(session);
-      if (!cur) return; cur.asked = true;
-      const r = await c.call('session/prompt', { sessionId: session, prompt: [{ type: 'text', text }] }), u = r.usage || {}, ok = r.stopReason === 'end_turn';
-      end({ ok, error: ok ? '' : `Gemini stopped: ${r.stopReason}`, tokens: { in: (u.inputTokens || 0) + (u.cachedReadTokens || 0), cached: u.cachedReadTokens || 0, out: u.outputTokens || 0 } });
+      const r = await c.call('session/prompt', { sessionId: session, prompt: [{ type: 'text', text }] }), u = r.usage || {}, ok = r.stopReason === 'end_turn', t = x.tokens;
+      t.in += (u.inputTokens || 0) + (u.cachedReadTokens || 0); t.cached += u.cachedReadTokens || 0; t.out += u.outputTokens || 0;
+      if (cur !== x || x.n !== n) return;
+      end({ ok, error: ok ? '' : `Gemini stopped: ${r.stopReason}`, tokens: t });
       if (Date.now() - agyAsked > 300000) { agyAsked = Date.now(); on.usage?.(await agyUsage()); } // asking starts another program
-    })().catch(async e => {
+    })().catch(e => { if (cur === x && x.n === n) return failed(on)(e); });
+  };
+  const failed = on => async e => {
       // Antigravity reports a used-up quota as plain text, so the usage figures decide.
       let limit = null;
       if (/quota|limit|exhaust|429/i.test(e.message)) { const w = await agyUsage(); on.usage?.(w); const out = w.find(x => x.left <= 0); if (out) limit = { resets: out.resets }; }
       end({ ok: false, error: e.message, limit, refused: !limit && refusal(e.message) }); conn.close();
-    });
-  });
+  };
+  conn.steer = async (text, heard) => { if (!cur?.asked || conn.dead) return false; prompt(text); heard(); return true; };
   conn.close = () => { conn.dead = true; end({ ok: false, error: 'Stopped.' }); kill(c?.child || early); };
   return conn;
 }

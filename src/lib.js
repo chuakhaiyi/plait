@@ -21,6 +21,7 @@ const cut = (t, n) => t.length <= n ? t : `${t.slice(0, Math.floor(n * .6))}\n\n
 
 // Fits [].map: the whole list tells which version of a page is the newest, and seen what the reader knows already.
 function line(m, _, all = [m], seen = 0) {
+  if (m.btw) return ''; // said on the side, not part of the work
   if (m.r === 'page') return pages.line(m, all, seen, m.by === 'you' ? 'The user' : NAME[m.by]);
   if (m.r === 'you') return `User: ${m.t}`;
   if (m.r === 'ai') return `${NAME[m.ai]}: ${m.t}${m.cut ? '\n(This answer stopped before it was finished.)' : ''}`;
@@ -61,7 +62,7 @@ const tail = s => (s = s.replace(/\s+/g, ' ').trim()).length > 400 ? '…' + s.s
 
 // Built from the record, because an AI that has run out cannot write its own handover.
 function brief(w) {
-  const you = flat(w).filter(m => m.r === 'you'), said = flat(w).filter(m => m.r === 'ai' && m.t);
+  const you = flat(w).filter(m => m.r === 'you' && !m.btw), said = flat(w).filter(m => m.r === 'ai' && m.t);
   return [`Goal: ${clip(you[0]?.t || w.t, 400)}`, w.due && `Due: ${w.due}`,
     w.files?.length && `Files: ${w.files.map(f => f.name).join(', ')}`,
     you.length > 1 && `Last request: ${clip(you.at(-1).t, 400)}`,
@@ -73,6 +74,8 @@ function brief(w) {
 function command(text) {
   const at = text.match(/^(?:@|\/ask\s+@?)([^\s,:]+)[\s,:]*([\s\S]*)/i), ai = at && find(at[1]);
   if (ai) return { cmd: 'ask', ai, text: at[2].trim() };
+  const side = text.match(/^\/btw(?=\s|$)\s*(?:@([^\s,:]+)[\s,:]*)?([\s\S]*)/i);
+  if (side) { const who = side[1] && find(side[1]); return { cmd: 'btw', ...(who && { ai: who }), text: `${side[1] && !who ? `@${side[1]} ` : ''}${side[2]}`.trim() }; }
   const c = text.match(/^\/(compare|review|swarm)(?=\s|$)\s*([\s\S]*)/i);
   if (!c) return null;
   // "/compare @claude @mistral question" asks only those. Without names, everyone connected is asked.

@@ -31,7 +31,7 @@ Each space remembers what is in its folder and its conversations, and how they a
 
 Type `/` in a message.
 
-- `/swarm`: one AI splits a big task and leads the others. Each agent can write only the files it was given and cannot run commands. Simple parts go to a small model and hard parts to a strong one. It can also let several AIs make the same thing and merge the best parts, and it retries a part that failed. You approve the team first.
+- `/swarm`: one AI splits a big task and leads the others. It carries on while they work, and each report comes back by itself. Each agent can write only the files it was given and cannot run commands. Simple parts go to a small model and hard parts to a strong one. It can also let several AIs make the same thing and merge the best parts, and it retries a part that failed. You approve the team first.
 - `/compare` and `/review`: other AIs answer the same question, or check the last answer.
 - `@name question`: asks one other AI on the side.
 - `/automation`: turns a sentence into work that repeats by itself.
@@ -72,7 +72,10 @@ An automation cannot make or change other automations. After restoring a backup,
 
 ## Long and unattended work
 
-- **Send while it works:** a message you send during an answer waits and goes next. An empty message box stops the answer.
+- **Send while it works:** the AI reads your message at its next step and carries on with it in mind. If it finishes first, your message goes next. Skills, commands, messages for another AI and AIs you added yourself wait until the answer is done. An empty message box stops the answer.
+- **Ask on the side:** `/btw` and a question gets an answer from a second copy of the AI while the first keeps working. `/btw @gemini …` asks another AI. It uses a little of your plan.
+- **Deleted chats:** a chat you delete moves to Deleted chats in the sidebar. Restore it there, or delete it permanently. Files the AIs made stay in their folder.
+- **Notifications:** if only the taskbar glows, Windows is holding the banner back. Open Windows Settings, System, Notifications, and look at “Turn on do not disturb automatically”.
 - **Check after changes:** in a space, open "What every AI should know here" and enter a command such as `npm test`. The AIs can run it, after asking you, and see the real result. If you let it run without asking, Plait runs it after every change and gives a failure back to the AI once. The command runs code the AI has just written, with your rights, so allow this only for projects you trust.
 - **When a limit resets:** the "is out" card can continue the work by itself, as long as Plait is open.
 - **When something breaks:** a short fault is tried again in the same session. A cut answer is marked and can be continued, also after Plait was closed.

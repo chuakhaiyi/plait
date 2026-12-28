@@ -126,3 +126,4 @@ test('an AI that joins a space is given what the memory knows, can ask it, and g
   s.engine.settings({ spaces: [{ id: 'b', name: 'Biology', folder, memory: false }] }); await s.engine.send({ sp: 'b', ai: 'claude', text: 'Explain turgor pressure' }); await s.idle();
   assert.doesNotMatch(s.runs[3].text, /<space_memory>/); assert.ok(found.isError); assert.equal(await s.engine.memory('b'), null); s.end();
 });
+test.after(() => new Promise(r => setTimeout(r, 300))); // see viewer.test.js

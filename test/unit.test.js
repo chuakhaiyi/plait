@@ -44,7 +44,7 @@ test('usage from each vendor becomes percent left', () => {
 
 function setup(script, more = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-')), store = createStore(path.join(dir, 't.db')), runs = [], events = [], opened = [];
-  const ais = { info: async () => ({ state: 'ready', windows: [], commands: [], models: [], mcp: [], plugins: [] }), connect(ai, o) { const c = { dead: !more.warm, async turn(text, on) { const r = { ai, ...o, text }; runs.push(r); await null; return script(r, on, runs.length); }, close() { c.dead = true; } }; opened.push(c); return c; } }, secret = {};
+  const ais = { info: async () => ({ state: 'ready', windows: [], commands: [], models: [], mcp: [], plugins: [] }), connect(ai, o) { const c = { dead: !more.warm, ...(more.steer && !o.consult && { steer: (text, heard) => more.steer(text, heard, c) }), async turn(text, on) { const r = { ai, ...o, text }; runs.push(r); await null; return script(r, on, runs.length); }, close() { c.dead = true; } }; opened.push(c); return c; } }, secret = {};
   const engine = createEngine({ store, ais, custom, createHub, createSync: more.sync, keys: { get: p => secret[p.id], set: (p, k) => { secret[p.id] = k; } }, data: dir, emit: (t, d) => { events.push([t, d]); if (t === 'asks') d.forEach(a => setup.onAsk?.(engine, a)); }, root: path.join(dir, 'files') });
   const idle = async () => { for (let i = 0; engine.state().busy.length; i++) { if (i > 400) throw new Error('stuck'); await new Promise(r => setTimeout(r, 10)); } };
   return { dir, store, runs, ais, engine, idle, opened, events, secret, one: () => { const h = engine.state().works[0]; return h && store.get('work:' + h.id); }, end: () => { engine.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
@@ -161,7 +161,7 @@ test('search, export files, backup, delete and old data', async () => {
   assert.deepEqual(s.engine.find('PHOTO'), [[id]]); const c = { id: 'web:chatgpt:1', ai: 'chatgpt', t: 'Old', created: 1, at: 2, m: [{ r: 'you', t: 'hey' }] };
   assert.deepEqual(s.engine.importChats([c]), { added: 1, updated: 0 }); assert.deepEqual(s.engine.importChats([c, { ...c, at: 3 }]), { added: 0, updated: 1 });
   const file = path.join(s.dir, 'b.db'); await s.engine.backup(file); const b = createStore(file); assert.deepEqual(b.find('photosyn'), [id]); b.close();
-  const w = s.engine.remove(id); assert.deepEqual(s.engine.find('photo'), [[]]); s.engine.restore(w); assert.deepEqual(s.engine.find('photo'), [[id]]); s.engine.wipe(); assert.equal(s.engine.state().works.length, 0);
+  s.engine.remove(id); assert.deepEqual(s.engine.find('photo'), [[]]); s.engine.restore(id); assert.deepEqual(s.engine.find('photo'), [[id]]); s.engine.wipe(); assert.equal(s.engine.state().works.length, 0);
   s.store.set('work:old', { id: 'old', t: 'Before', files: [], sessions: {}, segs: [{ ai: 'claude', m: [{ r: 'you', t: 'cells' }] }] }); const again = createStore(path.join(s.dir, 't.db')); assert.deepEqual(again.find('cell'), ['old']); assert.equal(again.get('head:old').last, 'cells'); again.close(); s.end();
 });
 test('a team: approved once, at most two agents per AI, and a failed part moves to another chosen AI', async () => {
@@ -284,7 +284,7 @@ test('an answer shows what it changed, and the change can be taken back unless s
   const m = s.one().segs[0].m.filter(m => m.r === 'files'); assert.deepEqual(m[1].files.map(f => [f.f, f.how, f.add, f.del]), [['a.txt', 'edit', 1, 0], ['b.txt', 'new', 1, 0]]);
   const dir = path.join(s.dir, 'files', 'Unfiled'); fs.writeFileSync(path.join(dir, 'b.txt'), 'mine now');
   assert.deepEqual(s.engine.undo(id, m[1].key), ['b.txt']); assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'one\n'); assert.equal(fs.readFileSync(path.join(dir, 'b.txt'), 'utf8'), 'mine now');
-  assert.throws(() => s.engine.undo(id, m[1].key), /nothing to undo/); s.engine.remove(id); assert.deepEqual(s.store.keys('undo:'), []); s.end();
+  assert.throws(() => s.engine.undo(id, m[1].key), /nothing to undo/); s.engine.remove(id); assert.equal(s.store.keys('undo:').length, 2); s.engine.purge(id); assert.deepEqual(s.store.keys('undo:'), []); s.end();
 });
 test('line changes are found', () => { const d = diff('a\nb\nc', 'a\nX\nc\nd'); assert.deepEqual(d.lines.map(l => l.join('')), [' a', '-b', '+X', ' c', '+d']); assert.deepEqual([d.add, d.del], [2, 1]); });
 test('a hostile, damaged or foreign backup gets no power and cannot stop Plait from opening', () => {
@@ -440,3 +440,125 @@ test('done notifications distinguish permission asks, questions, and finished an
   assert.match(done[2].detail, /Claude finished/);
   setup.onAsk = null; s.end();
 });
+test('deleted chats go to the bin, survive a restart, restore in full with search and undo records, and purge cleanly', async () => {
+  const s = setup((r, on) => { const f = path.join(r.cwd, 'note.txt'); fs.writeFileSync(f, 'saved'); on.tool({ name: 'Write', path: f }); on.session('ses-1'); on.text('chlorophyll absorbs light'); return ok; });
+  s.engine.settings({ spaces: [{ id: 'b', name: 'Bio' }] });
+  const id = await s.engine.send({ sp: 'b', ai: 'claude', text: 'Explain photosynthesis' }); await s.idle();
+  await s.engine.edit(id, { t: 'Photosynthesis notes', label: 'Study', pin: true, due: '2026-12-30' });
+  const undoKey = s.one().segs[0].m.find(m => m.r === 'files').key;
+  s.engine.remove(id);
+  assert.equal(s.engine.state().works.length, 0); assert.deepEqual(s.engine.find('chlorophyll'), [[]]);
+  assert.equal(s.engine.state().bin.length, 1); assert.equal(s.engine.state().bin[0].id, id); assert.ok(s.engine.state().bin[0].deleted > 0);
+  assert.deepEqual(s.engine.state().bin[0].segs[0].m, []); assert.equal(s.store.keys('undo:').length, 1);
+  assert.ok(s.events.some(([t, d]) => t === 'bin' && d.length === 1 && d[0].id === id));
+  await assert.rejects(s.engine.open(id), /no longer exists/);
+  s.engine.close();
+  // A new engine on the same database still sees the deleted chat and can restore it in full.
+  const store2 = createStore(path.join(s.dir, 't.db'));
+  const engine2 = createEngine({ store: store2, ais: s.ais, custom, createHub, keys: { get: () => '', set() {} }, data: s.dir, emit() {}, root: path.join(s.dir, 'files') });
+  assert.equal(engine2.state().works.length, 0); assert.equal(engine2.state().bin.length, 1); assert.equal(engine2.state().bin[0].id, id);
+  engine2.restore(id);
+  assert.equal(engine2.state().bin.length, 0); assert.equal(engine2.state().works.length, 1);
+  assert.deepEqual(engine2.find('chlorophyll'), [[id]]);
+  const w = store2.get('work:' + id);
+  assert.deepEqual([w.t, w.sp, w.label, w.pin, w.due], ['Photosynthesis notes', 'b', 'Study', true, '2026-12-30']);
+  assert.equal(w.sessions['claude:light'].id, 'ses-1'); assert.equal(store2.keys('undo:').length, 1);
+  assert.deepEqual(engine2.undo(id, undoKey), []);
+  engine2.remove(id); engine2.purge(id);
+  assert.equal(engine2.state().bin.length, 0);
+  for (const p of ['bin:', 'binhead:', 'work:', 'head:', 'undo:', 'wip:']) assert.deepEqual(store2.keys(p), [], p);
+  engine2.close(); fs.rmSync(s.dir, { recursive: true, force: true });
+});
+test('deleting while an AI answers keeps the text written so far and blocks late saves', async () => {
+  let release;
+  const s = setup(async (r, on) => { on.text('written so far'); await new Promise(res => { release = res; }); on.text(' late'); return ok; });
+  const id = await s.engine.send({ ai: 'claude', text: 'go' });
+  await new Promise(r => setTimeout(r, 30));
+  assert.ok(s.engine.state().busy.includes(id));
+  s.engine.remove(id);
+  assert.equal(s.engine.state().busy.length, 0); assert.equal(s.engine.state().works.length, 0); assert.equal(s.engine.state().bin.length, 1);
+  release(); await new Promise(r => setTimeout(r, 40));
+  assert.equal(s.engine.state().works.length, 0); assert.equal(s.store.get('work:' + id), undefined);
+  s.engine.restore(id);
+  const msg = s.one().segs[0].m[1];
+  assert.equal(msg.t, 'written so far'); assert.equal(msg.cut, true); assert.equal(msg.live, undefined);
+  s.end();
+});
+test('wipe empties the bin and a deleted chat of a removed space restores with its folder', async () => {
+  const s = setup((r, on) => { on.text('a'); return ok; });
+  s.engine.settings({ spaces: [{ id: 'b', name: 'Bio' }] });
+  const id = await s.engine.send({ sp: 'b', ai: 'claude', text: 'go' }); await s.idle();
+  const was = s.engine.folder(id);
+  s.engine.remove(id); s.engine.settings({ spaces: [] });
+  s.engine.restore(id); assert.equal(s.engine.folder(id), was);
+  const id2 = await s.engine.send({ ai: 'claude', text: 'two' }); await s.idle();
+  s.engine.remove(id); s.engine.remove(id2);
+  assert.equal(s.engine.state().bin.length, 2);
+  s.engine.purge(); assert.equal(s.engine.state().bin.length, 0);
+  const id3 = await s.engine.send({ ai: 'claude', text: 'three' }); await s.idle();
+  s.engine.remove(id3); assert.equal(s.engine.state().works.length, 0); assert.equal(s.engine.state().bin.length, 1);
+  s.engine.wipe();
+  assert.equal(s.engine.state().bin.length, 0); assert.deepEqual(s.store.keys('bin:'), []); assert.deepEqual(s.store.keys('binhead:'), []);
+  s.end();
+});
+test('deleting and restoring a synced chat keeps Synced chats in sync and avoids duplicate links', async () => {
+  const list = [{ ai: 'claude', id: 'c1', title: 'Outside', cwd: '', at: 5 }];
+  const s = setup((r, on) => { on.text('ok'); return ok; }, { sync: () => ({ lists: { claude: list, chatgpt: [], gemini: [] }, read: async () => [{ r: 'you', t: 'q', at: 1 }, { r: 'ai', t: 'a', at: 2 }], use() {}, close() {} }) });
+  const cid = s.engine.state().chats.claude[0].id;
+  const w1 = await s.engine.edit(cid, { label: 'Keep' });
+  assert.equal(s.engine.state().chats.claude.length, 0);
+  s.engine.remove(w1); assert.equal(s.engine.state().chats.claude.length, 1);
+  s.engine.restore(w1); assert.equal(s.engine.state().chats.claude.length, 0); assert.deepEqual(s.store.get('work:' + w1).link, { ai: 'claude', id: 'c1' });
+  s.engine.remove(w1); assert.equal(s.engine.state().chats.claude.length, 1);
+  const w2 = await s.engine.edit(cid, { label: 'Again' });
+  assert.equal(s.engine.state().chats.claude.length, 0);
+  s.engine.restore(w1);
+  assert.equal(s.engine.state().works.length, 2); assert.equal(s.engine.state().chats.claude.length, 0);
+  assert.equal(s.store.get('work:' + w1).link, undefined); assert.deepEqual(s.store.get('work:' + w2).link, { ai: 'claude', id: 'c1' });
+  s.end();
+});
+test('a chat deleted for good does not come back from the AI program that keeps a copy', async () => {
+  let own; const s = setup((r, on) => { on.session('mine-1'); on.text('a'); return ok; }, { sync: o => { own = o.own; return { lists: { claude: [], chatgpt: [], gemini: [] }, use() {}, close() {} }; } });
+  const id = await s.engine.send({ ai: 'claude', text: 'go' }); await s.idle(); assert.ok(own().has('mine-1'));
+  s.engine.remove(id); assert.ok(own().has('mine-1')); s.engine.purge(id); assert.ok(own().has('mine-1')); s.end();
+});
+const nap = ms => new Promise(r => setTimeout(r, ms));
+test('a message sent during the work is read in the same answer, and one that comes too late is read right after', async () => {
+  let free, late; const told = [];
+  const s = setup(async (r, on, n) => { on.session('s'); on.text('a' + n); if (n === 1) await new Promise(x => { free = x; }); on.text('b' + n); return ok; }, { steer: async (t, heard) => { if (late) return false; told.push(t); heard(); return true; } });
+  const id = await s.engine.send({ ai: 'claude', text: 'go' }); await nap(30);
+  await s.engine.send({ id, ai: 'claude', text: 'also this' }); await nap(20);
+  assert.deepEqual(told, ['also this']); assert.equal(s.one().queue.length, 0);
+  late = true; await s.engine.send({ id, ai: 'claude', text: 'too late' }); await nap(20); assert.equal(s.one().queue[0].now, true);
+  await s.engine.send({ id, ai: 'gemini', text: 'for another AI' }); await s.engine.send({ id, ai: 'claude', text: '/explain it' }); assert.equal(s.runs.length, 1);
+  free(); await nap(80); await s.idle();
+  assert.deepEqual(s.runs.map(r => r.ai), ['claude', 'claude', 'gemini', 'claude']); assert.equal(s.runs[1].text, 'too late');
+  assert.deepEqual(s.one().segs[0].m.map(m => m.t), ['go', 'a1', 'also this', 'b1', 'too late', 'a2b2']); assert.equal(s.one().queue.length, 0); s.end();
+});
+test('stopping keeps a message that was not read', async () => {
+  const s = setup(async (r, on) => { on.text('a'); await nap(60); return { ok: false, error: 'Stopped.' }; }, { steer: async () => true });
+  const id = await s.engine.send({ ai: 'claude', text: 'go' }); await nap(20); await s.engine.send({ id, ai: 'claude', text: 'unread' }); await nap(5); s.engine.stop(id); await s.idle();
+  assert.deepEqual(s.one().queue.map(q => [q.text, q.now, q.id]), [['unread', undefined, undefined]]); assert.equal(s.runs.length, 1); s.end();
+});
+test('/btw is answered at once, beside the work, and the AI at work never sees it', async () => {
+  let free; const s = setup(async (r, on, n) => { if (r.consult) { on.text('It is at step two.'); return ok; } on.session('s'); on.tool({ name: 'Read', detail: 'plan.md' }); on.text('one '); if (n === 1) await new Promise(x => { free = x; }); on.text('two'); return ok; });
+  const id = await s.engine.send({ ai: 'claude', text: 'go' }); await nap(30);
+  await s.engine.send({ id, ai: 'claude', text: '/btw how far is it?' }); await nap(40);
+  assert.ok(s.engine.state().busy.includes(id)); assert.equal(s.runs[1].consult, 'ask'); assert.match(s.runs[1].text, /User: go[\s\S]*plan\.md[\s\S]*how far is it\?$/);
+  free(); await s.idle(); const m = s.one().segs[0].m; assert.deepEqual(m.filter(x => x.r === 'ai').map(x => x.t), ['one two']);
+  assert.deepEqual(m.filter(x => x.r === 'aside').map(x => [x.q, x.t, x.btw]), [['how far is it?', 'It is at step two.', true]]);
+  await s.engine.send({ id, ai: 'gemini', text: 'next' }); await s.idle(); assert.doesNotMatch(s.runs.at(-1).text, /how far|step two/);
+  await assert.rejects(s.engine.send({ id, ai: 'claude', text: '/btw' }), /Add your question/); s.end();
+});
+test('agents report to the lead by themselves, and it is free until then', async () => {
+  let out, clash, open; const s = setup(async (r, on, n) => {
+    if (r.consult) { await new Promise(x => { open = x; }); on.text('report'); return ok; }
+    on.session('s'); if (/agent_reports/.test(r.text)) { on.text('merged'); return ok; } if (n > 2) { on.text('hello'); return ok; }
+    const part = { ai: 'gemini', title: 'A', brief: 'a', files: ['a.txt'] }; out = (await callHub(r, 'run_agents', { tasks: [part] })).content[0].text; clash = (await callHub(r, 'run_agents', { tasks: [part] })).content[0].text; on.text('They are running.'); return ok;
+  }, { steer: async () => false });
+  s.engine.settings({ relay: 'allow', edits: 'allow' }); const id = await s.engine.send({ ai: 'claude', text: 'go' }); await nap(150);
+  assert.match(out, /^Started: "A" \(Claude\)/); assert.match(clash, /both write a\.txt/); assert.ok(s.engine.state().busy.includes(id));
+  await s.engine.send({ id, ai: 'claude', text: 'are you there?' }); await nap(40); assert.equal(s.runs.filter(r => !r.consult).at(-1).text, 'are you there?');
+  open(); await s.idle(); const last = s.runs.at(-1); assert.match(last.text, /## A \(Claude\)\n[\s\S]*report/); assert.equal(last.session, 's'); assert.equal(s.one().segs[0].m.at(-1).t, 'merged'); s.end();
+});
+test.after(() => new Promise(r => setTimeout(r, 300))); // see viewer.test.js

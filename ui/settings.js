@@ -49,7 +49,8 @@ const PARTS = {
     + line('Controlling the computer', 'Not built in, because a page or file could trick an AI into clicking. If you want it, add a server for it.', '<button class="b" data-a="tools">Plugins and tools</button>'),
   write: () => line('Send with', '', seg('enter', [['enter', 'Enter'], ['ctrl', 'Ctrl + Enter']]))
     + line('Suggest a space while I type', 'Matches your words with work you already have. Runs on this computer.', flip('suggest', 'Suggest a space'))
-    + line('Notifications', 'Alert you when an AI needs permission or finishes a chat you are not viewing.', flip('notify', 'Notifications')),
+    + line('Notifications', 'Alert you when an AI needs permission or finishes a chat you are not viewing.', flip('notify', 'Notifications'))
+    + line('Only the taskbar glows?', 'Then Windows is holding the banner back. Its “do not disturb” turns on by itself while a screen is duplicated or an app fills the screen.', '<button class="b up" data-a="windowsAlerts">Windows settings</button>'),
   look: () => group('Colours', line('Theme', '', seg('theme', [['system', 'Windows'], ['light', 'Light'], ['dark', 'Dark']]))
     + line('Background', 'Tints the whole app.', range('tint', 'Background colour'))
     + line('Tint strength', '', seg('tintc', [['0', 'None'], ['1', 'Soft'], ['3', 'Strong']]))
@@ -66,7 +67,7 @@ const PARTS = {
   data: () => group('Where it is kept', line('Folder for files', `<span class="path">${esc(facts?.root || '')}</span>`, '<button class="b up" data-a="root">Change</button>')
     + line('Your conversations', `${works.size.toLocaleString()} saved on this computer only${facts ? `, ${facts.mb} MB` : ''}. Plait has no server.`, '<button class="b up" data-a="dataFolder">Show in folder</button>'))
     + group('Backup and deleting', line('Backup', 'One file with all conversations and settings.', '<button class="b up" data-a="backup">Save backup</button><button class="b" data-a="restoreBackup">Restore</button>')
-    + line('Delete all conversations', 'Files in your folders are kept, and so are the AI programs’ own copies.', '<button class="b" data-a="wipe">Delete…</button>')),
+    + line('Delete all conversations', 'Also empties Deleted chats. Files in your folders are kept, and so are the AI programs’ own copies.', '<button class="b" data-a="wipe">Delete…</button>')),
   keys: () => `<div class="two">${group('Anywhere', keys([['Ctrl N', 'New'], ['Ctrl K', 'Find'], ['Ctrl ,', 'Settings'], ['Esc', 'Close or stop']]))}${group('In a message', keys([['/', 'Commands and skills'], ['@', 'Ask another AI'], ['/swarm', 'Start a team'], [S.settings.enter === 'ctrl' ? 'Ctrl Enter' : 'Enter', 'Send']]))}</div>`,
   about: () => group('Version', line(`Plait ${esc(facts?.version || '')}`, updateText(), S.update?.state === 'ready' ? '<button class="b go acc" data-a="installUpdate">Restart and update</button>' : `<button class="b up" data-a="checkUpdate" ${['checking', 'loading'].includes(S.update?.state) ? 'disabled' : ''}>Check for updates</button>`)
     + line('Update by itself', 'Looks when Plait opens, and once a day. It installs when you quit or restart Plait.', flip('update', 'Update by itself')))
@@ -109,7 +110,7 @@ const setAct = {
   offai(v) { S.settings.off[v] = !S.settings.off[v]; changed('order'); if (!S.settings.off[v]) plait.refresh(v); },
   openai(v) { openAi = openAi === v ? '' : v; part('ais'); },
   jump(v) { mark(v); spy.hold = Date.now() + 700; $('set-' + v).scrollIntoView({ behavior: reduced.matches || S.settings.still ? 'auto' : 'smooth', block: 'start' }); },
-  installUpdate() { plait.installUpdate(); }, checkUpdate() { plait.checkUpdate().catch(oops); },
+  windowsAlerts() { plait.windowsAlerts(); }, installUpdate() { plait.installUpdate(); }, checkUpdate() { plait.checkUpdate().catch(oops); },
   async dropai(v) { if (await sure(`Remove ${AI[v]}?`, 'Its key is deleted. Your old conversations with it are kept.', 'Remove', true)) plait.dropProvider(v); },
   provider,
   plainLook() { Object.assign(S.settings, { tint: 240, tintc: '1', accent: 195, depth: '1', hues: {} }); changed('theme'); },
@@ -119,7 +120,14 @@ const setAct = {
   dataFolder() { plait.dataFolder(); },
   async backup() { try { if (await plait.backup()) toast('Backup saved.'); } catch (e) { oops(e); } },
   async restoreBackup() { if (await sure('Restore a backup?', 'It replaces the conversations and settings in Plait now. Plait saves a copy of the current ones first, then restarts.', 'Choose backup')) try { await plait.restoreBackup(); } catch (e) { oops(e); } },
-  async wipe() { if (await sure(`Delete all ${works.size} conversations?`, 'This cannot be undone. Files in your folders are kept.', 'Delete all', true)) if (await plait.wipe()) { works.clear(); nav(); part('data'); toast('All conversations deleted.'); } },
+  async wipe() {
+    const n = works.size, b = (S.bin || []).length;
+    const title = n && b ? `Delete all ${n} conversation${n === 1 ? '' : 's'} and ${b} deleted chat${b === 1 ? '' : 's'}?`
+      : b ? `Delete ${b === 1 ? '1 deleted chat' : `all ${b} deleted chats`}?`
+      : n ? `Delete all ${n} conversation${n === 1 ? '' : 's'}?`
+      : 'Delete all conversations?';
+    if (await sure(title, 'This also permanently empties Deleted chats and cannot be undone. Files in your folders are kept.', 'Delete all', true)) if (await plait.wipe()) { works.clear(); S.bin = []; nav(); part('data'); toast('All conversations deleted.'); }
+  },
   async copyInfo() { await navigator.clipboard.writeText(await plait.report()); toast('Copied. It has no chat text and no account details.'); },
 };
 /* ---------- adding another AI ---------- */

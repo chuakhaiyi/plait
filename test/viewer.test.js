@@ -3,7 +3,7 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 const pages = require('../src/pages'), view = require('../src/viewer'), x = require('../src/export');
 
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plait-view-test-'))), work = path.join(tmp, 'work'); fs.mkdirSync(path.join(work, 'sub'), { recursive: true });
-test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+test.after(async () => { fs.rmSync(tmp, { recursive: true, force: true }); await new Promise(r => setTimeout(r, 300)); }); // Node on Windows crashes when it is made to exit while a finished fetch is still closing
 const put = (f, data) => { fs.writeFileSync(path.join(work, f), data); return f; }, open = f => { const { real, st } = view.allowed(work, [], f); return view.read(real, st); };
 // A zip with stored or packed parts, as Word and Excel write them.
 function zip(parts) {

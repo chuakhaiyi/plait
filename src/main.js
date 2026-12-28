@@ -91,7 +91,7 @@ app.whenReady().then(() => {
   on('state', () => ({ ...engine.state(), update: updater.now }));
   on('checkUpdate', () => updater.check());
   on('installUpdate', () => { if (updater.install()) app.quit(); });
-  for (const f of ['open', 'send', 'stop', 'recall', 'answer', 'edit', 'remove', 'restore', 'preview', 'refresh', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff', 'memory', 'dropNote', 'addNote']) on(f, (...a) => engine[f](...a));
+  for (const f of ['open', 'send', 'stop', 'recall', 'answer', 'edit', 'remove', 'restore', 'purge', 'preview', 'refresh', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff', 'memory', 'dropNote', 'addNote']) on(f, (...a) => engine[f](...a));
   on('find', q => engine.find(String(q)));
   on('settings', s => { engine.settings(s); look(settings()); engine.startSync(); });
   on('login', async () => { await ais.codexLogin(web); await engine.refresh('chatgpt'); });
@@ -101,9 +101,10 @@ app.whenReady().then(() => {
   on('vendorServer', then((ai, verb, x) => verb === 'add' ? plugins.addServer(ai, x) : plugins.server(ai, verb, x)));
   on('skillFrom', async link => { const to = path.join(dir, 'skills'); if (link) return skills.fromGitHub(link, to); const f = (await dialog.showOpenDialog(win, { title: 'Choose the folder that holds SKILL.md', properties: ['openDirectory'] })).filePaths[0]; return f && skills.fromFolder(f, to); });
   const pastes = createPastes(path.join(dir, 'pastes'));
-  on('keepPaste', x => pastes.save(x)); on('peekPaste', p => pastes.peek(p)); on('readPaste', p => pastes.read(p)); on('cleanPastes', L => pastes.clean([...L, ...engine.state().works.flatMap(w => (w.queue || []).flatMap(q => q.files || []))]));
-  on('wipe', () => { engine.wipe(); pastes.clean([], 0); });
+  on('keepPaste', x => pastes.save(x)); on('peekPaste', p => pastes.peek(p)); on('readPaste', p => pastes.read(p)); on('cleanPastes', L => pastes.clean([...L, ...[...engine.state().works, ...engine.state().bin].flatMap(w => (w.queue || []).flatMap(q => q.files || []))]));
+  on('wipe', () => { engine.wipe(); pastes.clean([], 0); return true; });
   on('openLink', u => { if (/^https?:/i.test(u)) web(String(u)); });
+  on('windowsAlerts', () => { shell.openExternal('ms-settings:notifications'); });
   on('pickFiles', async () => (await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'] })).filePaths);
   on('pickFolder', async () => (await dialog.showOpenDialog(win, { title: 'Choose a folder you trust. AIs can read it, and may run setup files inside it.', properties: ['openDirectory', 'createDirectory'] })).filePaths[0]);
   on('openFolder', id => { const f = engine.folder(id); if (f && fs.statSync(f).isDirectory()) shell.openPath(f); });

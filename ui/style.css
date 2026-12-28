@@ -510,3 +510,10 @@ button.aim,.aim>.nl{background:var(--lift);box-shadow:var(--edge),var(--s2);tran
 .note-x{flex:none;width:30px;min-height:30px;border-radius:9px}
 .note-x .i{width:15px;height:15px}
 @keyframes noteIn{from{opacity:0;transform:translateY(-12px)}}
+
+/* deleted chats */
+.bin-row{grid-template-columns:minmax(0,1fr) 148px auto;width:auto;margin:0;padding:12px 0;border-radius:0;cursor:default}
+.bin-row:hover{background:none}.bin-row:active{transform:none}.bin-row:hover .cord .a{stroke-width:4.5}
+.parts .bin-row+.bin-row::before{inset:0 0 auto}.parts .bin-row:hover::before,.parts .bin-row:hover+.bin-row::before{opacity:1}
+.bin-acts{display:flex;align-items:center;gap:4px;flex:none}
+@media(max-width:860px){.bin-row{grid-template-columns:minmax(0,1fr) auto;gap:8px 14px}.bin-row .cord{order:3;grid-column:1/-1;width:125px;height:22px}}

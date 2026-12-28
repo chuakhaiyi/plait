@@ -32,7 +32,25 @@ function build(db) {
       });
       return h;
     },
-    drop(id) { s.together(() => { const r = row.get('work:' + id); if (r) unindex.run(r.n); s.del('work:' + id); s.del('head:' + id); for (const { k } of keysOf.all('undo:' + id + ':', 'undo:' + id + ';')) s.del(k); }); },
+    // Move to the bin in one transaction; undo records stay until purge.
+    trash(w, deleted = Date.now()) {
+      const h = { ...head(w), deleted };
+      s.together(() => {
+        const r = row.get('work:' + w.id); if (r) unindex.run(r.n);
+        s.set('bin:' + w.id, w); s.set('binhead:' + w.id, h);
+        s.del('work:' + w.id); s.del('head:' + w.id); s.del('wip:' + w.id);
+      });
+      return h;
+    },
+    restore(w) {
+      return s.together(() => {
+        const h = s.save(w);
+        s.del('bin:' + w.id); s.del('binhead:' + w.id);
+        return h;
+      });
+    },
+    purge(id) { s.together(() => { s.del('bin:' + id); s.del('binhead:' + id); s.del('wip:' + id); for (const { k } of keysOf.all('undo:' + id + ':', 'undo:' + id + ';')) s.del(k); }); },
+    drop(id) { s.together(() => { const r = row.get('work:' + id); if (r) unindex.run(r.n); s.del('work:' + id); s.del('head:' + id); s.del('wip:' + id); for (const { k } of keysOf.all('undo:' + id + ':', 'undo:' + id + ';')) s.del(k); }); },
     // Chinese, Japanese and Thai are written without spaces, so the word index cannot find a word inside a sentence.
     find: word => { if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(word)) return part.all(JSON.stringify(word).slice(1, -1)).map(r => r.id); const q = word.replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); return q ? match.all(q.split(' ').map(x => `"${x}"*`).join(' ')).map(r => r.id) : []; },
     keys: prefix => keysOf.all(prefix, prefix + '\uffff').map(r => r.k),

@@ -9,7 +9,7 @@ const tools = (ais, x = {}) => [
   ...(!ais.length ? [] : [
   { name: 'ask_ai', description: `Ask one of the user's other AIs and get its full answer. Good for a second opinion, a review, or a different approach. It sees only what you write, so include everything it needs. Connected now:\n${ais.map(a => `- ${a.id}: ${a.about}`).join('\n')}`,
     inputSchema: obj({ ai: { type: 'string', enum: ais.map(a => a.id) }, question: str() }) },
-  { name: 'run_agents', description: `Give separate parts of a larger task to several AIs at the same time, and get every report back. Use it for 2 to 8 parts that do not depend on each other. Send a single part only to redo one that failed. Long reports are shortened, and read_work gives you the rest. For a small task do the work yourself. An agent sees only its brief. It can read files in the working folder and search the web. It can create and change only the files you list for it, and it cannot run commands, so run tests yourself afterwards. Agents:\n${ais.map(a => `- ${a.id}: ${a.about}`).join('\n')}\n- self: another copy of you`,
+  { name: 'run_agents', description: `Give separate parts of a larger task to several AIs at the same time, and get every report back. Usually this returns at once: go on with your own work or end your turn, and the reports come to you by themselves in a message. Use it for 2 to 8 parts that do not depend on each other. Send a single part only to redo one that failed. Long reports are shortened, and read_work gives you the rest. For a small task do the work yourself. An agent sees only its brief. It can read files in the working folder and search the web. It can create and change only the files you list for it, and it cannot run commands, so run tests yourself afterwards. Agents:\n${ais.map(a => `- ${a.id}: ${a.about}`).join('\n')}\n- self: another copy of you`,
     inputSchema: obj({ tasks: { type: 'array', minItems: 1, maxItems: 8, items: obj({ ai: { type: 'string', enum: ['self', ...ais.map(a => a.id)] }, title: str('A few words'), brief: str('Everything the agent needs'),
       level: { type: 'string', enum: ['light', 'standard', 'heavy'], description: 'light: a small, cheap model for simple work. standard: the usual model. heavy: the strongest model, for hard reasoning.' },
       files: { type: 'array', items: str(), description: 'Files or folders this agent may write, relative to the working folder. No two agents may share one. Leave out if it only reads.' } }, ['ai', 'title', 'brief', 'level']) } }) }]),
@@ -50,7 +50,9 @@ function createHub(callTool, offer) {
       // Another AI can take minutes to answer, so keep the line open with a stream.
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
       res.write(': working\n\n');
-      const beat = setInterval(() => res.write(': working\n\n'), 10000);
+      // Claude Code gives up on a tool that shows no progress for five minutes, and a plain comment does not count as progress.
+      const token = j.params?._meta?.progressToken; let n = 0;
+      const beat = setInterval(() => res.write(token === undefined ? ': working\n\n' : `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken: token, progress: ++n } })}\n\n`), 10000);
       const gone = new AbortController(); res.on('close', () => gone.abort());
       let result;
       try { const r = await callTool(turn, j.params.name, j.params.arguments || {}, gone.signal); result = typeof r === 'string' ? { content: [{ type: 'text', text: r }] } : r; }
