@@ -16,3 +16,11 @@
 .sdb{font-variant-numeric:tabular-nums}.sdl{position:relative;width:9px;height:9px;margin:0 3px;border-radius:50%;background:var(--ai)}.sdl::after{content:"";position:absolute;inset:0;border-radius:50%;box-shadow:0 0 0 2px var(--ai);animation:thring 2.2s var(--out) infinite}
 @media(prefers-reduced-motion:reduce){.sdl::after,.sdt *,.sdt ::after{animation:none!important}}.still .sdl::after,.still .sdt *,.still .sdt .thn::after{animation:none!important}
 .queue div .b.ico{flex:none}
+
+.sdx{position:relative}.sdp{position:absolute;right:6px;top:9px;width:32px;min-height:32px;border-radius:10px;color:var(--soft);opacity:0;transition:opacity .14s,color .14s}.sdp .i{width:17px;height:17px}.sdx:hover .sdp,.sdx:focus-within .sdp{opacity:1}.sdp:hover{color:var(--ink)}.sdx .sdt em{transition:opacity .14s}.sdx:hover .sdt+.sdp,.sdx:focus-within .sdt+.sdp{pointer-events:auto}.sdx:has(.sdp):is(:hover,:focus-within) .sdt em{opacity:0}
+.spool{display:flex;align-items:center;gap:2px;margin-top:4px;padding-top:4px}.sps{flex:1;display:flex;align-items:center;gap:9px;min-width:0;min-height:42px;padding:4px 8px 4px 5px;border-radius:12px;font-size:14px;color:var(--soft);text-align:left;white-space:nowrap;transition:background .14s,color .14s}.sps b{font-weight:500}.sps:hover{background:var(--hover);color:var(--ink)}.sps:active .spv{transform:scale(.92)}.sps>.i{width:13px;height:13px;transition:transform .3s var(--out)}.sps[aria-expanded=false]>.i{transform:rotate(-90deg)}
+.spv{width:28px;height:28px;flex:none;fill:none;stroke-linecap:round;transition:transform .4s var(--spring)}.spv g{stroke:var(--ai);stroke-width:2.300}.spv g path{stroke:var(--ai)}.spf{stroke:var(--soft);stroke-width:1.600}
+.spa{flex:none;padding:0 9px;min-height:34px;font-size:13px;color:var(--soft)}.spa:hover{color:var(--ink)}
+.spl .sdt{min-height:40px;padding-right:44px}.spl .sdp{top:4px}.sdt.is-away .thn,.th.is-away .thn{color:var(--ai);background:var(--lift);box-shadow:var(--edge),0 0 0 1.500px color-mix(in oklch,var(--ai) 45%,transparent)}.sdt.is-away .tht b{font-weight:500;color:var(--soft)}.sdt.is-away:hover .tht b{color:var(--ink)}
+.reel{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:40;fill:none;stroke-width:2.600;stroke-linecap:round}
+@media(hover:none){.sdp{opacity:1}.sdx .sdt em{opacity:0}}

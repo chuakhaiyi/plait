@@ -77,3 +77,28 @@ document.addEventListener('pointerdown',e=>{const li=e.target.closest('#spaces l
  const end=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',end);removeEventListener('pointercancel',end);if(!on)return;window.dragged=true;setTimeout(()=>window.dragged=false,0);const from=li.style.transform;li.style.transform='';li.classList.remove('drag');li.animate([{transform:from},{transform:'none'}],{duration:reduced.matches?0:260,easing:'cubic-bezier(.2,.8,.2,1)'});
   const ids=[...ul.children].map(x=>x.dataset.id);if(ul.id==='ais'){S.settings.order=ids;changed('order')}else{S.settings.spaces.sort((a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id));saveSettings()}};
  addEventListener('pointermove',mv);addEventListener('pointerup',end);addEventListener('pointercancel',end)});
+// Draws a part again without replacing what stays the same, so that a highlight, a running animation and the focus are not lost.
+// whole: html is the element itself, not what is in it.
+const keyOf = n => n.nodeType === 1 ? `${n.tagName}|${n.id || n.dataset.k || n.dataset.id || `${n.dataset.a || ''}|${n.dataset.v || ''}`}` : '#' + n.nodeType;
+function same(a, b) {
+  if (a.isEqualNode(b)) return;
+  if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; }
+  const aim = a.classList.contains('aim');
+  const tip = a.dataset.tip !== undefined && b.title; // settings.js took the title away while it is pointed at
+  if (tip) { a.dataset.tip = b.title; b.removeAttribute('title'); }
+  for (const { name } of [...a.attributes]) if (!b.hasAttribute(name) && !(a.dataset.tip !== undefined && ['data-tip', 'aria-label'].includes(name))) a.removeAttribute(name);
+  for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+  if (aim) a.classList.add('aim'); // a chat is held above it
+  if (a.tagName === 'TEXTAREA') { if (a.defaultValue !== b.defaultValue) a.value = a.defaultValue = b.defaultValue; return; }
+  sameKids(a, b);
+}
+function sameKids(a, b) {
+  const A = [...a.childNodes], B = [...b.childNodes], left = new Map(); for (const n of A) { const q = keyOf(n); left.has(q) ? left.get(q).push(n) : left.set(q, [n]); }
+  let at = a.firstChild;
+  for (const n of B) {
+    let old = left.get(keyOf(n))?.shift(); if (old?.nodeType === 1 && old.tagName === 'LI' && old.getAttribute('style') && !n.getAttribute('style')) { if (at === old) at = old.nextSibling; old.remove(); old = null; } // it was just dragged here
+    if (old) { same(old, n); if (old === at) at = at.nextSibling; else a.insertBefore(old, at); } else a.insertBefore(n, at);
+  }
+  for (const L of left.values()) for (const n of L) n.remove();
+}
+function blend(el, html, whole) { const t = document.createElement(whole ? 'div' : el.tagName); t.innerHTML = html; whole ? same(el, t.firstElementChild) : sameKids(el, t); }

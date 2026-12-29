@@ -446,6 +446,15 @@ textarea.tellx{resize:none;min-height:96px;max-height:260px;field-sizing:content
 .today{display:grid;grid-template-columns:1fr auto;gap:2px 12px;width:100%;margin:6px 0 8px;padding:9px 12px 8px;border-radius:11px;font-size:14px;position:relative;transition:background .16s,transform .45s var(--spring)}
 .today::before{content:"";position:absolute;inset:-3px 12px auto;height:1px;background:color-mix(in oklch,var(--soft) 22%,transparent)}
 .today>span:first-child{color:var(--soft)}.today .str{grid-column:1/-1}.today:hover{background:var(--hover)}.today:active{transform:scale(.98)}
+/* The plans wound up into one line, and unwound upwards. */
+.ph1{display:grid;grid-template-columns:minmax(0,1fr) 34px;align-items:center;min-height:44px}.ph1>*{grid-row:1}.ph1>.cap,.ph1>.peek{grid-column:1;transition:opacity .2s,transform .4s var(--out)}.ph1>.cap{padding-bottom:0}.ph1>.b{width:34px;min-height:34px;color:var(--soft)}.ph1>.b .i{width:16px;height:16px;transform:rotate(180deg);transition:transform .4s var(--spring)}
+.left:not(.open)>.ph1>.cap{opacity:0;transform:translateY(-8px);pointer-events:none}.left.open>.ph1>.peek{opacity:0;transform:translateY(8px);pointer-events:none}.left.open>.ph1>.b .i{transform:none}
+.peek{display:flex;gap:2px;min-width:0}.pk{flex:1 1 0;min-width:0;max-width:76px;display:grid;justify-items:start;gap:1px;padding:5px 8px 4px;border-radius:11px;font-size:13px;color:var(--soft);transition:background .16s,transform .45s var(--spring)}.pk:hover{background:var(--hover)}.pk:active{transform:scale(.96)}
+.pk .ai{gap:5px;min-width:0}.pk .ai .i{width:16px;height:16px;flex:none}.pk b{font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}.pk .str{width:100%}.pk .str svg{height:7px}.pk .str i{display:none}.pk:hover .str svg{transform:scaleY(-1)}
+.pk.low b{color:oklch(.56 .15 50)}[data-theme=dark] .pk.low b{color:oklch(.8 .14 65)}.pk.none .i{opacity:.75}.pk.none:not(.low){flex:0 0 34px}
+.pfull{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows .42s var(--out),opacity .22s,visibility 0s .42s}.pfull>div{min-height:0;overflow:hidden}.left.open>.pfull{grid-template-rows:1fr;opacity:1;visibility:visible;transition:grid-template-rows .42s var(--out),opacity .3s .08s,visibility 0s}
+.still .left *{transition:none!important}@media(prefers-reduced-motion:reduce){.left *{transition:none!important}}
+.slim .ph1{display:none}.slim .pfull{grid-template-rows:1fr;opacity:1;visibility:visible}
 .slim .plans{grid-template-columns:1fr}.slim .meter{grid-template-columns:1fr;justify-items:center;gap:0;padding:6px 4px}.slim .meter .str{width:30px;margin-top:3px}.slim .meter .str svg{transform:scaleY(.3)}.slim .meter .str i{width:7px;height:7px;margin:-3.5px 0 0 -3.5px}.slim .today{display:none}
 /* a chat in your hand */
 .held{opacity:.32}

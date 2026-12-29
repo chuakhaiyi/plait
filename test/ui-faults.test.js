@@ -101,7 +101,7 @@ function bootApp({ storage = makeStorage(), sendImpl } = {}) {
     threads: { paint() {}, soon() {}, out: () => [], card: () => '', back: () => '', plan: () => '' },
     side: { soon() {}, act: {}, draw() {}, leave() {}, button: () => '' }, knots: { act: {}, draw() {} }, tail: { act: {}, draw() {} },
     settingsPage() {}, toolsPage() {}, autosPage() {}, webChats: { news() {}, page: () => '' },
-    cord: () => '', ribbon: () => '', bend: () => '', lanes: segs => segs.map(s => ({ [s.ai]: 0 })),
+    blend(el, h) { el.innerHTML = h; }, cord: () => '', ribbon: () => '', bend: () => '', lanes: segs => segs.map(s => ({ [s.ai]: 0 })),
     setAct: {}, toolAct: {}, appAct: {}, handsAct: {}, moreAct: {}, autoAct: {}, reading: { act: {}, mend: x => x, grow() {}, clean() {} },
     again: () => false, winButtons() {}, rightClick() {}, joinNews() {},
     longs: { wrap: x => x, keep() {}, line: x => x, button: () => '' },

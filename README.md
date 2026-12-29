@@ -28,7 +28,7 @@ Any AI can carry on where another stopped. It gets the newest messages whole and
 
 ### See who is doing what
 
-Every helper an AI starts opens as a thread. You can read it, talk to it or stop it. It keeps its role, so a later message about its work goes back to it instead of to a new helper. The overview beside the chat shows which threads are running, the plan, the files made, the sources to cite, and which AI did what.
+Every helper an AI starts opens as a thread. You can read it, talk to it or stop it. It keeps its role, so a later message about its work goes back to it instead of to a new helper. Finished threads can be put away on a spool and brought back at any time. The overview beside the chat shows which threads are running, the plan, the files made, the sources to cite, and which AI did what.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/overview-dark.webp">

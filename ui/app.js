@@ -120,11 +120,14 @@ setInterval(() => { if (S && R.v === 'work' && S.busy.includes(R.id) && !redoing
 const comp = ph => `<form class="comp"><div id="redo"></div><div id="clips"></div>${composer.html(ph)}<div class="tools"><button type="button" class="b ico" data-a="attach" aria-label="Attach files" title="Attach files">${ic('clip')}</button><button type="button" class="b" id="aiB" data-a="ai" aria-haspopup="true" aria-label="Choose AI"></button>${R.v === 'home' ? '<button type="button" class="b" id="spB" data-a="sp" aria-haspopup="true" aria-label="Choose space"></button>' : ''}<button type="button" class="b perm" id="permB" data-a="perm" aria-haspopup="true" aria-label="Permissions"></button><button type="button" class="b ico" data-a="cmds" aria-label="Commands and skills" title="Commands and skills">${ic('slash')}</button>${gauge.html}<span id="est" class="soft"></span><button class="b go send"></button></div></form><p class="why" id="why" aria-live="polite"></p>`;
 
 /* ---------- sidebar ---------- */
-function meter(a) {
+function meterWord(a) {
   const x = info(a), w = tight(a), l = outUntil(a);
-  const word = x.state === 'missing' ? 'Not installed' : x.state === 'signin' ? 'Sign in' : x.state === 'error' ? 'Problem' : l ? (l.resets ? `Back ${clock(l.resets)}` : 'Out') : w ? `${w.left}% left` : x.state === 'checking' ? 'Checking' : info(a).local ? 'On this PC' : 'Connected';
-  const n = l ? 0 : w?.left;
-  return `<button class="meter ${a}" data-a="usage" data-v="${a}" title="${esc(AI[a])}: ${word}, ${k(todayTokens(a))} tokens today"><span class="ai">${ic(a)}<span class="w">${esc(AI[a])}</span></span>${n === undefined || l ? `<span class="w word">${word}</span>` : `${strand([[a, 0, n]], n)}<b class="w">${n}%</b>`}</button>`;
+  return x.state === 'missing' ? 'Not installed' : x.state === 'signin' ? 'Sign in' : x.state === 'error' ? 'Problem' : l ? (l.resets ? `Back ${clock(l.resets)}` : 'Out') : w ? `${w.left}% left` : x.state === 'checking' ? 'Checking' : x.local ? 'On this PC' : 'Connected';
+}
+const meterSays = a => `${AI[a]}: ${meterWord(a)}, ${k(todayTokens(a))} tokens today`;
+function meter(a) {
+  const l = outUntil(a), word = meterWord(a), n = l ? 0 : tight(a)?.left;
+  return `<button class="meter ${a}" data-a="usage" data-v="${a}" title="${esc(meterSays(a))}"><span class="ai">${ic(a)}<span class="w">${esc(AI[a])}</span></span>${n === undefined || l ? `<span class="w word">${word}</span>` : `${strand([[a, 0, n]], n)}<b class="w">${n}%</b>`}</button>`;
 }
 // A strand of cord. Each part is [AI, from, to] in percent; what is left over stays a thin thread.
 const WAVE = 'M0 6C10 1 15 1 25 6S40 11 50 6 65 1 75 6 90 11 100 6', strand = (parts, bead) => `<span class="str" aria-hidden="true"><svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d="${WAVE}"/>${parts.map(([a, from, to]) => `<path class="on" style="stroke:var(--${a});clip-path:inset(-4px ${100 - to}% -4px ${from}%)" d="${WAVE}"/>`).join('')}</svg>${bead > 0 && bead < 100 ? `<i style="left:${bead}%"></i>` : ''}</span>`;
@@ -132,6 +135,16 @@ const WAVE = 'M0 6C10 1 15 1 25 6S40 11 50 6 65 1 75 6 90 11 100 6', strand = (p
 function today() {
   const L = [...new Set([...order(), ...Object.keys(S.spent)])].filter(a => liveAI(a) && AI[a]).map(a => [a, todayTokens(a)]).filter(x => x[1]), all = L.reduce((n, x) => n + x[1], 0); let at = 0;
   return `<button class="today w" data-a="today" title="Tokens your AIs used through Plait today"><span>Used today</span><b>${k(all)} tokens</b>${strand(L.map(([a, n]) => [a, at, at += n / all * 100]))}</button>`;
+}
+// What is left on the plans. Wound up it is one line: each AI's mark, its percent and a short strand. Unwound it has names and today's tokens.
+let plansOpen = localStorage.plans === 'open'; const PEEK = 6;
+function peek(a, bare) {
+  const x = info(a), l = outUntil(a), n = l ? 0 : tight(a)?.left, bad = l || ['missing', 'signin', 'error'].includes(x.state), word = l ? 'Out' : n !== undefined ? n + '%' : bad ? '!' : '';
+  return `<button class="pk ${a}${bad || n <= 15 ? ' low' : ''}${n === undefined || l ? ' none' : ''}" data-a="usage" data-v="${a}" title="${esc(meterSays(a))}" aria-label="${esc(meterSays(a))}"><span class="ai">${ic(a)}${bare || !word ? '' : `<b>${word}</b>`}</span>${strand(n ? [[a, 0, n]] : [])}</button>`;
+}
+function plans() {
+  const all = order(), low = a => outUntil(a) || tight(a)?.left <= 15, L = plansOpen ? all : [...all.filter(low), ...all.filter(a => !low(a))], few = L.length > PEEK ? L.slice(0, PEEK - 1) : L, more = L.length - few.length, tip = plansOpen ? 'Show less' : 'Show names and today’s tokens';
+  return `<div class="left${plansOpen ? ' open' : ''}" id="left"><div class="ph1"><p class="cap w">Left on your plans</p><div class="peek" ${plansOpen ? 'inert' : ''}>${few.map(a => peek(a, few.filter(b => outUntil(b) || tight(b)).length > 3)).join('')}${more ? `<button class="pk" data-a="plans" title="${more} more">+${more}</button>` : ''}</div><button class="b ico" data-a="plans" aria-expanded="${plansOpen}" aria-label="Left on your plans" title="${tip}">${ic('chev')}</button></div><div class="pfull"${plansOpen ? '' : ' inert'}><div><div class="plans">${all.map(meter).join('')}</div>${today()}</div></div></div>`;
 }
 // The chats of a space, unfolded below it. Which ones are open is kept for next time.
 let unfolded = new Set(); try { unfolded = new Set(JSON.parse(localStorage.unfolded || '[]')); } catch { /* all closed */ } let justOpened = '';
@@ -152,7 +165,7 @@ function nav() {
   const autoRun = S.autos.map(a => works.get(a.last?.work)).filter(w => w && away(w));
   const toolUp = S.toolUpdates?.count || 0;
   document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light'; document.body.classList.toggle('slim', st.slim || narrow.matches);
-  const down = $('spaces')?.scrollTop; $('nav').innerHTML = `<div class="brand">${LOGO}<b>Plait</b><button class="b ico" data-a="slim" aria-label="Toggle sidebar" title="Toggle sidebar">${ic('side')}</button></div>
+  const down = $('spaces')?.scrollTop; blend($('nav'), `<div class="brand">${LOGO}<b>Plait</b><button class="b ico" data-a="slim" aria-label="Toggle sidebar" title="Toggle sidebar">${ic('side')}</button></div>
   <button class="nl" data-a="home" title="New"${cur(R.v === 'home')}>${ic('pen')}<span>New</span></button><button class="nl" data-a="find" title="Find">${ic('find')}<span>Find</span><kbd>Ctrl K</kbd></button>
   <button class="nl" data-a="tools" title="${toolUp ? `Plugins and tools — ${toolUp} ${toolUp === 1 ? 'update' : 'updates'} available` : 'Plugins and tools'}"${cur(R.v === 'tools')}>${ic('plug')}<span>Plugins and tools</span>${toolUp ? '<em class="up" title="Updates available"></em>' : ''}</button>
   <button class="nl" data-a="autos" title="${autoRun.length ? `Automations — ${autoRun.length} running` : 'Automations'}"${cur(R.v === 'autos')}>${ic('auto')}<span>Automations</span>${S.autos.some(a => needs.has(a.last?.work)) ? '<em title="Needs your answer"></em>' : autoRun.length ? weave(autoRun) : ''}</button>
@@ -161,8 +174,8 @@ function nav() {
   ${del || R.v === 'bin' ? `<button class="nl" data-a="bin" title="Deleted chats"${cur(R.v === 'bin')}>${ic('bin')}<span>Deleted chats</span><kbd>${del || ''}</kbd></button>` : ''}
   <div class="sph"><span>Your spaces</span><button class="b ico plus" data-a="newsp" aria-label="New space" title="New space">${ic('plus')}</button></div>
   <ul id="spaces">${st.spaces.map(s => { const spRun = all().filter(w => w.sp === s.id && away(w)), ask = all().some(w => w.sp === s.id && needs.has(w.id)); const tip = spRun.length ? `${s.name} — ${spRun.length === 1 ? `${AI[last(spRun[0])]} is working` : `${spRun.length} chats running`}` : s.name; return `<li data-id="${s.id}" data-drop="${s.id}"><button class="nl${spRun.length ? ' live' : ''}" data-a="space" data-v="${s.id}" title="${esc(tip)}"${cur((['space', 'vault'].includes(R.v) && R.id === s.id) || (R.v === 'work' && work()?.sp === s.id))}>${spIcon(s)}<span>${esc(s.name)}</span>${ask ? '<em title="Needs your answer"></em>' : spRun.length ? weave(spRun) : ''}</button><button class="b ico edit" data-a="editsp" data-v="${s.id}" aria-label="Customize ${esc(s.name)}" title="Customize">${ic('more')}</button>${inside(s)}</li>`; }).join('')}${lift ? `<li data-drop="+"><span class="nl">${ic('plus')}<span>New space</span></span></li>` : ''}</ul>
-  <div class="room"><p class="cap w">Left on your plans</p><div class="plans">${order().map(meter).join('')}</div>${today()}
-  <button class="nl" data-a="settings" data-key="Ctrl ," title="Settings"${cur(R.v === 'settings')}>${ic('tune')}<span>Settings</span></button></div>`; if (down) $('spaces').scrollTop = down;
+  <div class="room">${plans()}
+  <button class="nl" data-a="settings" data-key="Ctrl ," title="Settings"${cur(R.v === 'settings')}>${ic('tune')}<span>Settings</span></button></div>`); if (down) $('spaces').scrollTop = down;
 }
 
 /* ---------- lists ---------- */
@@ -427,6 +440,11 @@ const act = {
   newsp() { const L = S.settings.spaces.length; S.settings.slim = false; const id = addSpace('New space', SP[L % SP.length], HUE[L % HUE.length]); R = { v: 'space', id }; draw(1); openEditor(id); },
   first(v) { const [n, i, h] = v.split('|'); R = { v: 'space', id: addSpace(n, i, +h) }; draw(1); $('ask').focus(); },
   editsp(v) { if (S.settings.slim && !(R.v === 'space' && R.id === v)) { R = { v: 'space', id: v }; draw(1); } openEditor(v); },
+  // Changed in place, so it can glide. The next drawing of the sidebar makes the same thing.
+  plans() {
+    plansOpen = !plansOpen; try { localStorage.plans = plansOpen ? 'open' : ''; } catch { /* only a preference */ }
+    const p = $('left'), b = p.querySelector('.ph1>.b'); p.classList.toggle('open', plansOpen); b.setAttribute('aria-expanded', plansOpen); b.title = plansOpen ? 'Show less' : 'Show names and today’s tokens'; p.querySelector('.peek').inert = plansOpen; p.querySelector('.pfull').inert = !plansOpen; if (p.contains(document.activeElement) || document.activeElement === document.body) b.focus({ preventScroll: true });
+  },
   today(v, el) {
     const L = [...new Set([...order(), ...Object.keys(S.spent)])].filter(a => liveAI(a) && AI[a]);
     pop(el, `<div class="use"><p><b>Tokens used today</b></p>${L.map(a => `<div class="win"><span>${nm(a)}</span><b>${todayTokens(a).toLocaleString()}</b></div>`).join('')}<p class="soft" style="font-size:13.5px">Only what went through Plait. Text an AI had already read is not counted. Plans report what is left as a percentage, so tokens do not add up to it.</p></div>`, () => {});

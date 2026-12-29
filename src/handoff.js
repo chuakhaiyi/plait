@@ -29,7 +29,7 @@ function standing(w, had, from, room) {
   had.forEach((m, i) => { if (m.r !== 'tool' && m.r !== 'check') return; const key = `${m.r === 'check' ? 'check' : m.name}|${m.t}`; if (m.ok === false) bad.set(key, i); else bad.delete(key); });
   const failed = [...bad.values()].filter(i => i < from && i >= lately).slice(-3).map(i => cut(line(had[i]), 500)); if (failed.length) out.push(`Failed, and not seen to work since:\n${failed.join('\n')}`);
   const pages = [...new Map(low.filter(m => m.r === 'page').map(m => [m.id, m])).values()].filter(m => !had.slice(from).some(x => x.r === 'page' && x.id === m.id)); if (pages.length) out.push(`Pages written (read one with the page tool): ${pages.map(m => `"${m.title}", id ${m.id}`).join('; ')}`);
-  const threads = low.filter(m => m.th && m.ref && !m.live).slice(-12); if (threads.length) out.push(`Threads (each keeps its role: give it work with pass_on or run_agents, read its report with read_work): ${threads.map(m => `"${clip(m.part || '', 60)}" by ${NAME[m.ai]}, ${m.error || m.stopped ? 'not finished' : 'done'}, id ${m.ref}`).join('; ')}`);
+  const threads = low.filter(m => m.th && m.ref && !m.live && !m.away).slice(-12); if (threads.length) out.push(`Threads (each keeps its role: give it work with pass_on or run_agents, read its report with read_work): ${threads.map(m => `"${clip(m.part || '', 60)}" by ${NAME[m.ai]}, ${m.error || m.stopped ? 'not finished' : 'done'}, id ${m.ref}`).join('; ')}`);
   const files = seat((w.files || []).slice(-40)); if (files) out.push(files);
   return cut(out.join('\n'), room);
 }

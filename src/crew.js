@@ -3,7 +3,7 @@
 const path = require('node:path'), { terms, STOP, ASK } = require('./vault-read'), { NAME, clip } = require('./lib');
 const bag = t => new Set((String(t || '').match(/[\p{L}\p{N}_-]{2,}/gu) || []).filter(x => !STOP.has(x.toLowerCase()) && !ASK.has(x.toLowerCase())).flatMap(terms).filter(x => !STOP.has(x) && !ASK.has(x)));
 // Finished ones that can go on. A helper the AI's own program started belongs to that program.
-const able = w => w.segs.flatMap(s => s.m).filter(m => m.th && m.ref && !m.own && !m.live && !m.wait && !m.stopped && !m.error && m.t);
+const able = w => w.segs.flatMap(s => s.m).filter(m => m.th && m.ref && !m.own && !m.live && !m.wait && !m.stopped && !m.error && !m.away && m.t); // away: you put it away, so it gets no new work
 const files = m => [...(m.files || []), ...(m.wrote || [])].map(f => path.basename(String(f))).join(' ');
 
 // Which threads a text is about, best first. A word counts more in a title or file name, and less when the whole chat uses it.

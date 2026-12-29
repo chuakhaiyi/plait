@@ -1,4 +1,4 @@
-/* global S, R, $, I, ic, AI, esc, clip, k, sec, pop, op, shut, sure, toast, oops, plait, act, all, works, work, space, last, dialog, saveSettings, draw, askCard, clock, pick, paint, keep1 */
+/* global blend, S, R, $, I, ic, AI, esc, clip, k, sec, pop, op, shut, sure, toast, oops, plait, act, all, works, work, space, last, dialog, saveSettings, draw, askCard, clock, pick, paint, keep1 */
 // The coordinator of a space: the switch above the message box, and the board with its jobs. What is on the board comes from src/board.js.
 Object.assign(I, { coord: 'M12 5.500v4M12 9.500C12 13 6.500 11.500 6.500 15M12 9.500c0 3.500 5.500 2 5.500 5.500M12 9.500V15M14 4.500a2 2 0 1 1-4 0 2 2 0 0 1 4 0M8.300 17a1.800 1.800 0 1 1-3.600 0 1.800 1.800 0 0 1 3.600 0M13.800 17a1.800 1.800 0 1 1-3.600 0 1.800 1.800 0 0 1 3.600 0M19.300 17a1.800 1.800 0 1 1-3.600 0 1.800 1.800 0 0 1 3.600 0', play: 'M8.500 6.500v11l9-5.500z' });
 const coord = (() => {
@@ -41,7 +41,7 @@ const coord = (() => {
   }
   const choice = s => has(s) ? `<div class="seg3 cto" role="group" aria-label="Who gets your message"><button type="button" class="b" data-a="coTo" data-v="" aria-pressed="${!on(s)}">New chat</button><button type="button" class="b" data-a="coTo" data-v="1" aria-pressed="${on(s)}">${ic('coord')}Coordinator</button></div>` : '';
   function news(b) {
-    S.boards = [...(S.boards || []).filter(x => x.sp !== b.sp), b]; if (R.v === 'space' && R.id === b.sp) { const el = $('coord'), s = space(b.sp); if (el && s && !el.contains(document.activeElement)) { const h = panel(s); if (el._h !== h) { el.outerHTML = h; $('coord')._h = h; } } else if (!el) draw(); }
+    S.boards = [...(S.boards || []).filter(x => x.sp !== b.sp), b]; if (R.v === 'space' && R.id === b.sp) { const el = $('coord'), s = space(b.sp); if (el && s && !el.contains(document.activeElement)) { const h = panel(s); if (el._h !== h) { blend(el, h, true); el._h = h; } } else if (!el) draw(); }
   }
   function redo(id, j) { dialog(`<h2>Write to “${esc(j.t)}”</h2><p class="soft hintx">${esc(now(j))}</p><label class="lbl" for="cor">What should it do now?</label><textarea class="fld" id="cor" rows="4" autofocus placeholder="For example: The date is still wrong on phones. Fix that too."></textarea><p class="note" id="pe" role="alert"></p><div class="acts"><button class="b go acc">Send</button><button type="button" class="b" data-close>Cancel</button></div>`, async () => { const t = $('cor').value.trim(); if (!t) throw new Error('Write what should be different.'); await plait.board(id, 'redo', j.id, t); }); }
   function set(s) {

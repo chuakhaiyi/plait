@@ -1,12 +1,12 @@
-/* global shots, stepRow, $, I, ic, AI, esc, md, S, R, work, doing, plait, view, oops, clip, usageLine, sync, act, elapsed, rich, toast, reduced */
+/* global shots, stepRow, $, I, ic, AI, esc, md, S, R, work, doing, plait, view, oops, clip, usageLine, sync, act, elapsed, rich, toast, reduced, side */
 // Threads: helpers that work beside the chat. In the chat they part from its cord and are tied back in when they are done.
 // The card is made once and then only its rows change, so that nothing jumps or starts again while they work.
-Object.assign(I, { spark: 'M12 4c.600 4.500 3 7.200 7.500 8-4.500.800-6.900 3.500-7.500 8-.600-4.500-3-7.200-7.500-8C9 11.200 11.400 8.500 12 4', hold: 'M7.500 7.500h9v9h-9z' });
+Object.assign(I, { spark: 'M12 4c.600 4.500 3 7.200 7.500 8-4.500.800-6.900 3.500-7.500 8-.600-4.500-3-7.200-7.500-8C9 11.200 11.400 8.500 12 4', hold: 'M7.500 7.500h9v9h-9z', spool: 'M6 4.500h12M6 19.500h12M9 4.500v15M15 4.500v15M9 8.500l6 2M9 12l6 2M9 15.500l6 2' });
 const threads = (() => {
   const all = () => work()?.segs.flatMap(s => s.m).filter(m => m.th) || [], find = ref => all().find(m => m.ref === ref), first = t => (String(t || '').split('\n').map(l => l.replace(/^[#>*\-\s]+|[*_`]+/g, '').trim()).find(Boolean) || '');
   const time = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 3600 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`; }, took = m => m.wait ? '' : time((m.live ? Date.now() : m.end || m.at) - m.at);
   const state = m => m.wait ? 'wait' : m.live ? 'live' : m.stopped ? 'off' : m.error ? 'bad' : 'done', steps = n => n ? `${n} step${n === 1 ? '' : 's'}` : '';
-  const last = m => m.log?.at(-1), now = m => {
+  const isAway = m => !!m.away && !m.live && !m.wait, last = m => m.log?.at(-1), now = m => {
     const s = state(m); if (s === 'wait') return 'Waits for its turn'; if (s === 'off') return 'Stopped by you'; if (s === 'bad') return m.error; const said = m.say?.findLast(x => x.t);
     if (s === 'live') { if (m.say?.at(-1)?.live) return 'Answering you'; const p = m.plan?.find(x => x.state === 'now'); if (p) return p.t; if (m.t && !last(m)?.name) return 'Writing its report'; if (!m.step) return last(m)?.say ? first(last(m).say) : 'Getting started'; const d = doing(m.step); return `${d.now} ${d.what}`.trim(); }
     return first(said?.r === 'ai' ? said.t : m.t) || 'Done';
@@ -22,9 +22,9 @@ const threads = (() => {
   const row = m => `<svg class="thb" viewBox="0 0 34 62" aria-hidden="true"><path d="${OUT}"/><path class="back" d="${BACK}"/><path class="run" d="${OUT}"/></svg><span class="thn">${ic(m.ai)}</span><span class="tht"><b></b><small></small></span><span class="thr"><span></span><em></em></span>`;
   const label = m => ({ wait: 'waits', live: 'works', off: 'stopped', bad: 'not finished', done: 'done' })[state(m)];
   function fill(b, m) {
-    const cls = `th ${m.ai} is-${state(m)}${m.up ? ' in' : ''}${view.showing?.(m.ref) ? ' here' : ''}`; if (b.className !== cls) b.className = cls;
+    const cls = `th ${m.ai} is-${state(m)}${m.up ? ' in' : ''}${view.showing?.(m.ref) ? ' here' : ''}${isAway(m) ? ' is-away' : ''}`; if (b.className !== cls) b.className = cls;
     const [, icon, t, r] = b.children; if (b._ai !== m.ai) { b._ai = m.ai; icon.innerHTML = ic(m.ai); }
-    const put = (e, x) => { if (e.textContent !== x) e.textContent = x; }; put(t.children[0], m.part || 'Side question'); put(t.children[1], state(m) === 'done' && b.nextElementSibling?.matches('.than') ? 'Answers you from its earlier work' : clip(now(m), 150)); put(r.children[1], [steps(m.n), took(m)].filter(Boolean).join(' · '));
+    const put = (e, x) => { if (e.textContent !== x) e.textContent = x; }; put(t.children[0], m.part || 'Side question'); put(t.children[1], state(m) === 'done' && b.nextElementSibling?.matches('.than') ? 'Answers you from its earlier work' : clip(now(m), 150)); put(r.children[1], [isAway(m) && 'Put away', steps(m.n), took(m)].filter(Boolean).join(' · '));
     const k = `${m.n}|${far(m).toFixed(3)}`; if (b._k !== k) { b._k = k; r.children[0].innerHTML = strand(m); }
     b.setAttribute('aria-label', `Thread ${m.part}, ${AI[m.ai]}, ${label(m)}. ${now(m)}`);
   }
@@ -116,13 +116,14 @@ const threads = (() => {
     const msgOf = v => { const m = find(t.th); return !m ? '' : v === 'root' ? m.t || '' : m.say?.[+v]?.t || ''; };
     const tick = () => {
       const m = find(t.th); if (!m) return; const low = box.scrollHeight - box.scrollTop - box.clientHeight < 80; if (body._ai !== m.ai) { body._ai = m.ai; body.className = 'thp ' + m.ai; form.className = `ask1 thf ${m.ai}`; }
-      sync(body, whole(parts(m))); ta.placeholder = m.live || m.wait ? `Write to it while it works` : `Ask ${AI[m.ai]} more about this`; if (low) box.scrollTop = 1e7; const key = state(m); if (was && was !== key) view.refresh(); was = key; soonTail();
+      sync(body, whole(parts(m))); ta.placeholder = m.live || m.wait ? `Write to it while it works` : isAway(m) ? 'Write to it to bring it back' : `Ask ${AI[m.ai]} more about this`; if (low) box.scrollTop = 1e7; const key = state(m) + isAway(m); if (was && was !== key) view.refresh(); was = key; soonTail();
     }; tick();
     return { text: () => { const m = find(t.th); return [m.t, ...(m.say || []).map(x => `${x.r === 'you' ? 'You' : AI[m.ai]}: ${x.t}`)].filter(Boolean).join('\n\n'); }, tick: () => { soon ||= setTimeout(() => { soon = 0; if (body.isConnected) tick(); }, 60); }, shut() { clearTimeout(soon); tb.remove(); box.removeEventListener('scroll', soonTail); ro.disconnect(); document.removeEventListener('keydown', onKey, true); },
       bar: () => { const m = find(t.th) || m0, s = state(m), sib = all().filter(x => x.group && x.group === m.group), i = sib.indexOf(m); return [`<span class="ai ${m.ai}">${ic(m.ai)}${esc(AI[m.ai])}</span><span>${({ wait: 'Waits for its turn', live: 'At work', off: 'Stopped', bad: 'Not finished', done: `Done in ${took(m)}` })[s]}${m.own ? `, started by ${esc(AI[m.by])} itself` : ''}</span>`,
-        `${sib.length > 1 ? `<button class="b ico" data-view="thprev" aria-label="Previous thread" title="Previous thread" ${i ? '' : 'disabled'}>${ic('back')}</button><button class="b ico turn" data-view="thnext" aria-label="Next thread" title="Next thread" ${i < sib.length - 1 ? '' : 'disabled'}>${ic('back')}</button>` : ''}${(s === 'live' || s === 'wait') && (!m.own || m.can) ? `<button class="b up" data-view="thstop">${ic('hold')}Stop</button>` : ''}`]; },
+        `${sib.length > 1 ? `<button class="b ico" data-view="thprev" aria-label="Previous thread" title="Previous thread" ${i ? '' : 'disabled'}>${ic('back')}</button><button class="b ico turn" data-view="thnext" aria-label="Next thread" title="Next thread" ${i < sib.length - 1 ? '' : 'disabled'}>${ic('back')}</button>` : ''}${(s === 'live' || s === 'wait') && (!m.own || m.can) ? `<button class="b up" data-view="thstop">${ic('hold')}Stop</button>` : `<button class="b up" data-view="thput" title="${isAway(m) ? 'Put it back in the overview, so that it can get new work' : 'Take it out of the overview. It stays in the chat and gets no new work.'}">${ic('spool')}${isAway(m) ? 'Bring back' : 'Put away'}</button>`}`]; },
       act: {
         thstop() { plait.endThread(R.id, t.th).catch(oops); },
+        thput() { const m = find(t.th); if (m) side.put([m.ref], !isAway(m)); },
         thprev() { go2(-1); },
         thnext() { go2(1); },
         thcopy(v) { const txt = msgOf(v), el = body.querySelector(`[data-thmsg="${CSS.escape(v)}"]`); if (el && txt) rich(el, txt); },
@@ -131,7 +132,7 @@ const threads = (() => {
     function go2(d) { const m = find(t.th), sib = all().filter(x => x.group === m.group), n = sib[sib.indexOf(m) + d]; if (n) view.thread(R.id, n.ref, t); }
   }
   return {
-    find, page, paint, soon, back, state, all, now, took, strand, label, plan, title: ref => find(ref)?.part || 'Thread', ai: ref => find(ref)?.ai,
+    find, page, paint, soon, back, state, away: isAway, all, now, took, strand, label, plan, title: ref => find(ref)?.part || 'Thread', ai: ref => find(ref)?.ai,
     out: () => all().filter(m => m.live || m.wait),
     // The card in the chat. Its text depends only on which threads it holds, so sync() leaves it alone while they work.
     card: (L, ids) => `<section class="thc" aria-label="Threads"><p class="soft"></p>${L.map((m, i) => `<button class="th ${m.ai}" id="${ids[i]}" data-a="thread" data-v="${esc(m.ref)}">${row(m)}</button>`).join('')}</section>`,

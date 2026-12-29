@@ -366,7 +366,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       const model = into?.use && !info[ai].refused?.includes(into.use) ? into.use : modelFor(ai, level, into?.th ? into.kind : '');
       if (model === undefined) { r = { ok: false, error: online(ai) ? `${NAME[ai]} offers no model that can chat. Choose one in Settings, under Your AIs.` : `${NAME[ai]} refused every model it offers. Its plan may have ended.` }; return; }
       let c;
-      try { c = await connect(w, ai, { consult, session, model, level, may, thread }); open = c; helper.add(c); if (!consult) helper.main = c; if (into?.th) lines.set(into.ref, c); const prompt = helper.stopped || into?.stopped ? null : await text(session); r = prompt === null || helper.stopped || into?.stopped ? { ok: false, error: 'Stopped.' } : await c.turn(prompt, on); } catch (e) { r = { ok: false, error: e.message, missing: e.missing }; }
+      try { c = await connect(w, ai, { consult, session, model, level, may, thread }); open = c; helper.add(c); if (!consult) helper.main = c; if (into?.th) lines.set(into.ref, c); await running.get(w.id)?.ready; /* the files as they were, before anything can change them */ const prompt = helper.stopped || into?.stopped ? null : await text(session); r = prompt === null || helper.stopped || into?.stopped ? { ok: false, error: 'Stopped.' } : await c.turn(prompt, on); } catch (e) { r = { ok: false, error: e.message, missing: e.missing }; }
       if (!consult) helper.main = null;
       helper.delete(c); if (into?.th) lines.delete(into.ref); count(ai, r.tokens); if (stuck) r = { ...r, ok: false, error: `${NAME[ai]} gave no sign for ten minutes.` };
       if (r.ok && !consult) keep(ai, c); else if (c) setTimeout(c.close, r.ok ? 5000 : 0);
@@ -436,7 +436,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
   // One more turn of a finished thread. Every AI can do it, because the thread's own record goes along.
   async function reply(w, seg, m, asked, helper) {
     const lead = asked[0].by, direct = !lead && !asked[0].id, ans = { r: 'ai', t: '', at: Date.now(), live: true, ...(asked[0].id && { of: asked[0].id }) }, was = { ...m, say: m.say.filter(x => !asked.includes(x)) }, may = m.wrote && m.may?.length ? m.may : null;
-    m.say.push(ans); delete m.stopped; m.live = true; reach(w, helper, m); save(w);
+    m.say.push(ans); delete m.stopped; delete m.away; m.live = true; reach(w, helper, m); save(w);
     const text = `<thread title="${m.part}">\nYour task was:\n${shorten(m.q, 12000)}\n\nYour report:\n${shorten(m.t || '(none)', 16000)}${shorten(talk(was), 16000)}${trail(m)}\n</thread>\n\n(${lead ? `You keep this role. ${NAME[lead]}, who leads the chat, gives you the next task in it. Build on what you did, and look at files again before you rely on them, because they may have changed. End with one line: "DONE", "ISSUES" with every problem you can prove, or "BLOCKED" with what is missing.` : asked[0].id ? 'You keep this role. The user wrote this in the main chat and it is about your work, so you answer it there yourself. Look at files again before you rely on them, because they may have changed.' : 'The user now talks to you directly in this thread, beside the main chat. Answer them. If they ask you to report back, hand off a plan, or have the main chat implement something, call send_to_main with the complete details — do not tell the user to copy and paste a prompt.'} ${may ? `You may create and change only: ${m.files.join(', ')}.` : 'You cannot change files here, so put what you make in your answer.'} ${noRuns(m.ai)} Do not start agents.)\n\n${asked.map(x => x.t).join('\n\n')}`;
     const tokens = m.tokens, r = await turn(w, seg, m.ai, async () => text, { consult: 'agent', into: m, helper, level: m.level, may: may ? mayWrite(w, m, may) : undefined, thread: direct ? m.ref : undefined });
     if (tokens && m.tokens) m.tokens = Object.fromEntries(Object.keys(tokens).map(k => [k, tokens[k] + (r.tokens?.[k] || 0)]));
@@ -472,6 +472,13 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     const w = get(id), m = threadOf(w, ref), c = lines.get(ref); if (!m.live && !m.wait) return; m.stopped = true; reach(w, running.get(id), m); save(w, running.has(id) ? null : patchOf(w, m));
     if (c?.close) c.close(); else if (m.own && c && !await c.halt()) { delete m.stopped; save(w, running.has(id) ? null : patchOf(w, m)); throw new Error('This helper cannot be stopped alone. Stop the whole answer instead.'); }
   }
+  // Put away: a finished thread leaves the overview and gets no new work. All it did stays in the chat, and it comes back when you say so or write to it.
+  function putAway(id, refs, on = true) {
+    const w = get(id), now = Date.now(), L = [...new Set(refs)].map(ref => threadOf(w, ref)).filter(m => !m.live && !m.wait && !!m.away !== on); if (!L.length) return 0;
+    for (const m of L) { if (on) m.away = now; else delete m.away; reach(w, running.get(id), m); }
+    save(w, running.has(id) ? null : { patch: L.flatMap(m => patchOf(w, m).patch || []) }); return L.length;
+  }
+  const kept = m => { if (m.away && !m.live && !m.wait) throw new Error(`The user put "${m.part}" away, so it takes no new work. Use another thread or do it yourself. If the user wants this one, they can bring it back in the overview.`); return m; };
   // Sends a conclusion or plan from a thread straight to the main chat, either from the thread AI (send_to_main) or from the user pressing a button in the thread.
   async function toMain(id, ref, text, at) {
     text = String(text || '').trim(); if (!text) throw new Error('Write a message first.');
@@ -584,7 +591,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       // Work that belongs to a thread goes back to it, also when the lead forgot that there is one.
       const idle = crew.able(w), taken1 = new Set();
       for (const t of tasks) {
-        const m = t.thread ? threadOf(w, t.thread) : !t.ai && !t.use && crew.same(t, idle); if (!m || (!t.thread && taken1.has(m))) continue;
+        const m = t.thread ? kept(threadOf(w, t.thread)) : !t.ai && !t.use && crew.same(t, idle); if (!m || (!t.thread && taken1.has(m))) continue;
         if (m.live || m.wait) throw new Error(`"${m.part}" is still at work. Its report comes by itself. Give it the next task after that.`); if (taken1.has(m)) throw new Error(`Give "${m.part}" one task at a time.`); taken1.add(m);
         if (t.ai && t.ai !== m.ai) { m.ai = t.ai; delete m.use; } if (t.files.length) t.files = [...new Set([...(m.files || []), ...t.files])]; else t.files = m.files || []; Object.assign(t, { back: m, ai: m.ai, title: m.part || t.title, kind: m.kind || t.kind }); if (!t.want && !t.use) t.want = m.level || '';
       }
@@ -616,7 +623,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     }
     // The user's message goes to the thread whose work it is about. That thread answers in the chat, and the lead need not read or repeat it.
     if (name === 'pass_on') {
-      const m = threadOf(w, String(a.thread || '').trim()), h = running.get(w.id), you = w.segs.flatMap(s => s.m).findLast(x => x.r === 'you' && !x.btw); if (!h || h.stopped || !you) throw new Error('There is no message to pass on.');
+      const m = kept(threadOf(w, String(a.thread || '').trim())), h = running.get(w.id), you = w.segs.flatMap(s => s.m).findLast(x => x.r === 'you' && !x.btw); if (!h || h.stopped || !you) throw new Error('There is no message to pass on.');
       const more = crew.adds(a.note || '', you.t), given = (you.files || []).map(n => w.files.findLast(f => f.name === n || path.basename(f.path) === n)?.path).filter(Boolean), text = `${you.t}${given.length ? `\n\nAttached files: ${given.join(', ')}` : ''}${more ? `\n\n(${NAME[ai]}, who leads the chat, adds: ${more})` : ''}`, END = ' End your turn now and write nothing: the user reads its answer in this chat.';
       if ((h.passed ||= new Set()).has(m.ref)) return 'It has this message already.' + END;
       if (m.live || m.wait) { h.passed.add(m.ref); await tell(w.id, m.ref, text); return `"${m.part}" is still at work and reads this now. Its report comes by itself.`; }
@@ -700,7 +707,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
   }
 
   async function runCheck(w, seg, command, helper) {
-    let c; const h = running.get(w.id), r = await check.run(command, folderFor(w), stop => { c = { close: stop }; helper.add(c); if (helper.stopped) stop(); }); helper.delete(c);
+    let c; const h = running.get(w.id); await h?.ready; const r = await check.run(command, folderFor(w), stop => { c = { close: stop }; helper.add(c); if (helper.stopped) stop(); }); helper.delete(c);
     const m = { r: 'check', t: command, ok: r.ok, out: r.out, at: Date.now() }; seg.m.push(m); if (h) { h.checked = h.writes; h.passed = r.ok; } save(w); return m;
   }
   // No two agents may own the same file, or one would silently undo the other's work.
@@ -846,16 +853,16 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     w.at = Date.now(); w.limit = null; if (!self) delete w.resume;
     running.set(w.id, helper); emit('busy', [...running.keys()]); save(w); watchNow(); if (off) emit('open', { ...w, again: true });
     const cwd = folderFor(w), canWrite = !['ask', 'btw'].includes(cmd?.cmd) && (!threadM || !!(threadM.wrote && threadM.may?.length));
-    helper.before = !canWrite || wide(cwd) ? null : changes.look(cwd); helper.cwd = cwd; helper.wrote = new Map(); helper.writes = 0; helper.near = new Set();
+    const eyes = !canWrite || wide(cwd) ? null : changes.watch(cwd); helper.before = null; helper.ready = eyes?.ready.then(b => { helper.before = b; }); helper.cwd = cwd; helper.wrote = new Map(); helper.writes = 0; helper.near = new Set();
     const over = (a, b) => { const x = path.relative(a, b); return !x.startsWith('..') && !path.isAbsolute(x); };
     for (const [k, h] of running) if (k !== w.id && h.near && (over(h.cwd, cwd) || over(cwd, h.cwd))) { h.near.add(helper); helper.near.add(h); }
-    go(w, seg, ai, plain, cmd, added, before, helper, from).catch(e => { w.error = e.message; }).then(async () => { helper.shut = true; helper.held.forEach(go => go()); if (helper.teams) helper.aborts?.forEach(a => a.abort()); while (helper.sides.size) await Promise.all(helper.sides); }).finally(() => {
+    go(w, seg, ai, plain, cmd, added, before, helper, from).catch(e => { w.error = e.message; }).then(async () => { helper.shut = true; helper.held.forEach(go => go()); if (helper.teams) helper.aborts?.forEach(a => a.abort()); while (helper.sides.size) await Promise.all(helper.sides); if (eyes) helper.changed = await eyes.end(); }).finally(() => {
       for (const q of w.queue || []) { delete q.now; delete q.id; } // not read in time: it is sent as the next message
       if (closed) { finish(); return; } // the store is closed too, and the next start picks this up from what is saved
       if (dead.has(w)) {
         store.del('wip:' + w.id); dropAsks(w.id); if (running.get(w.id) === helper) { running.delete(w.id); emit('busy', [...running.keys()]); } if (full.get(w.id) === w) full.delete(w.id); finish(); return;
       }
-      if (heads.has(w.id)) { try { const L = w.segs.flatMap((s, i) => i < helper.at[0] ? [] : i === helper.at[0] ? s.m.slice(helper.at[1]) : s.m); keepShown(w, [...L, ...w.segs.flatMap(s => s.m).filter(m => m.th && !L.includes(m) && m.say?.some(x => x.at >= helper.since))]); } catch { /* only pictures */ } const list = mine(helper, changes.compare(helper.before, helper.before && changes.look(cwd))), told = flat(w).length, ses = w.sessions[kind(w, ai)], a = list.length && 'undo:' + w.id + ':' + crypto.randomUUID(); if (a) store.set(a, list); store.del('wip:' + w.id);
+      if (heads.has(w.id)) { try { const L = w.segs.flatMap((s, i) => i < helper.at[0] ? [] : i === helper.at[0] ? s.m.slice(helper.at[1]) : s.m); keepShown(w, [...L, ...w.segs.flatMap(s => s.m).filter(m => m.th && !L.includes(m) && m.say?.some(x => x.at >= helper.since))]); } catch { /* only pictures */ } const list = mine(helper, helper.changed || []), told = flat(w).length, ses = w.sessions[kind(w, ai)], a = list.length && 'undo:' + w.id + ':' + crypto.randomUUID(); if (a) store.set(a, list); store.del('wip:' + w.id);
         if (a) { const card = withPictures(w, filesCard(a, list)); if (spaceOf(w)?.check && helper.writes) card.check = helper.checked !== helper.writes ? 'none' : helper.passed ? 'passed' : 'failed'; seg.m.push(card); if (ses?.seen === told) ses.seen++; } }
       const finalSnap = heads.has(w.id) ? tail(w) : null;
       dropAsks(w.id); if (helper.hands) emit('hands', { on: false }); running.delete(w.id); if (finalSnap && heads.has(w.id)) save(w, finalSnap); full.delete(w.id); emit('busy', [...running.keys()]); for (const sp of new Set([helper.sp, w.sp])) learn(sp, seen.has(sp) ? 400 : 3000); finish();
@@ -1173,7 +1180,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
 
   return {
     state: () => ({ settings, builtIn, services: SERVICES.map(({ url, gh, ...s }) => ({ ...s, can: !!url })), signing: apps?.now() || {}, servers: serverStates(), toolUpdates, works: [...heads.values()], boards: boards.list(), bin: binList(), info, spent: spent(), busy: [...running.keys()], asks: [...asks.values()].map(a => a.show), autos, chats: { claude: chats('claude'), chatgpt: chats('chatgpt'), gemini: chats('gemini') } }),
-    refresh, send: ({ thread, from, job, name, ...x }) => send(x), board: (sp, what, id, text) => boards.hand(String(sp), String(what), id, text), takeBack, tell, toMain, endThread, saveAuto, dropAuto, runAuto: id => runAuto(id), tick, forget(id) { const a = autos.find(x => x.id === id); if (a) { delete a.always; sayAutos(); } }, addProvider, saveServer, dropServer, checkServer, checkToolUpdates, updateTool, dropApp, addApp, setHands, async connectApp(id, install) { try { await connectApp(id, install === true); return { ok: true }; } catch (e) { if (e.need || e.no) return { need: e.need, no: e.no }; throw e; } }, cancelApp(id) { apps?.cancel(id); },
+    refresh, send: ({ thread, from, job, name, ...x }) => send(x), board: (sp, what, id, text) => boards.hand(String(sp), String(what), id, text), takeBack, tell, toMain, endThread, putAway, saveAuto, dropAuto, runAuto: id => runAuto(id), tick, forget(id) { const a = autos.find(x => x.id === id); if (a) { delete a.always; sayAutos(); } }, addProvider, saveServer, dropServer, checkServer, checkToolUpdates, updateTool, dropApp, addApp, setHands, async connectApp(id, install) { try { await connectApp(id, install === true); return { ok: true }; } catch (e) { if (e.need || e.no) return { need: e.need, no: e.no }; throw e; } }, cancelApp(id) { apps?.cancel(id); },
     serverText(id) { const s = settings.mcp.find(x => x.id === id); return s ? servers.line(s) : ''; },
     dropProvider(id) { const p = provider(id); if (!p) return; keys.set(p, ''); const list = settings.custom.map(c => c.id === id ? { id, name: c.name, hue: c.hue, gone: true } : c), { [id]: _c, ...compactOf } = settings.compactOf || {}; register(list); setSettings({ ...settings, custom: list, order: settings.order.filter(a => a !== id), spaces: settings.spaces.map(s => s.ai === id ? { ...s, ai: '' } : s), compactOf }); },
     async open(id) { viewing = id; if (isChat(id)) return showChat(id); emit('open', get(id)); },

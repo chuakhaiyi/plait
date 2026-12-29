@@ -1,21 +1,25 @@
 // What a turn did to the files in its folder, whichever AI or command did it, and how to take it back.
-const fs = require('node:fs'), path = require('node:path'), { diff } = require('./diff');
+const fs = require('node:fs'), path = require('node:path'), { Worker, parentPort, workerData } = require('node:worker_threads'), { diff } = require('./diff');
 const SKIP = /^(node_modules|\.git|\.svn|\.venv|venv|__pycache__|dist|build|out|target|\.next|\.cache)$/i, MANY = 3000, EACH = 1e6, ALL = 3e7;
 
 // Text files with their contents. null when the folder is too large to watch.
 function look(cwd) {
-  const got = new Map(); let n = 0, size = 0;
+  const got = new Map(), L = []; let size = 0;
   const walk = dir => {
     for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
       if (f.isSymbolicLink()) continue; const p = path.join(dir, f.name);
       if (f.isDirectory()) { if (!SKIP.test(f.name)) walk(p); continue; }
-      if (!f.isFile()) continue; if (++n > MANY) throw new Error('many');
+      if (f.isFile() && L.push(p) > MANY) throw new Error('many'); // counted before any is read
+    }
+  };
+  try {
+    walk(cwd);
+    for (const p of L) {
       const s = fs.statSync(p), key = `${s.size}:${s.mtimeMs}`; let text = null;
       if (s.size <= EACH && (size += s.size) <= ALL) { const b = fs.readFileSync(p); if (!b.subarray(0, 8000).includes(0)) text = b.toString('utf8'); }
       got.set(path.relative(cwd, p), { key, text });
     }
-  };
-  try { walk(cwd); } catch { return null; } return got;
+  } catch { return null; } return got;
 }
 function compare(before, after) {
   if (!before || !after) return []; const out = [];
@@ -43,4 +47,32 @@ function undo(cwd, list, inside) {
   }
   return left;
 }
-module.exports = { look, compare, since, undo };
+// The same two looks, away from the window's thread: with a slow disk or a virus scanner they can take many seconds.
+let t = null, n = 0, open = 0, idle; const wait = new Map();
+function call(op, id, cwd) {
+  return new Promise((ok, no) => {
+    if (!t) {
+      const w = t = new Worker(__filename, { workerData: 'plait-changes' });
+      const end = e => { if (t === w) t = null; for (const [k, x] of wait) if (x.w === w) { wait.delete(k); x.no(e || new Error('It ended.')); } };
+      w.on('message', m => { const x = wait.get(m.n); wait.delete(m.n); if (!wait.size) w.unref(); if (m.e) x?.no(new Error(m.e)); else x?.ok(m.r); }); w.on('error', end); w.on('exit', () => end());
+    }
+    clearTimeout(idle); wait.set(++n, { ok, no, w: t }); t.ref(); t.postMessage({ n, op, id, cwd });
+  });
+}
+const rest = () => { clearTimeout(idle); idle = setTimeout(() => { if (!open && !wait.size) { t?.terminate(); t = null; } }, 60000); idle.unref?.(); };
+// ready: the files as they are now. end(): what changed since then. Without the helper thread it is done here.
+function watch(cwd) {
+  const id = ++n; let before = null; open++;
+  const ready = call('look', id, cwd).catch(() => look(cwd)).then(r => before = r);
+  return { ready, async end() { await ready; try { return before ? await call('end', id, cwd).catch(() => compare(before, look(cwd))) : []; } finally { open--; rest(); } } };
+}
+if (workerData === 'plait-changes') {
+  const had = new Map();
+  parentPort.on('message', ({ n, op, id, cwd }) => {
+    try {
+      if (op === 'look') { const r = look(cwd); if (r) had.set(id, r); parentPort.postMessage({ n, r }); return; }
+      const b = had.get(id); had.delete(id); if (!b) throw new Error('Unknown'); parentPort.postMessage({ n, r: compare(b, look(cwd)) });
+    } catch (e) { parentPort.postMessage({ n, e: e.message }); }
+  });
+}
+module.exports = { look, compare, since, undo, watch };

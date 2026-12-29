@@ -1,5 +1,6 @@
 // Setup, update and removal run instead of the app.
 const setup = require('./setup'), where = require('./where'), { createUpdater } = require('./update'), { createUpkeep } = require('./upkeep');
+const { step: timed, watchStalls } = require('./stall');
 const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, clipboard, safeStorage, Notification, net, protocol, nativeImage, ClipboardItem } = require('electron');
 const path = require('node:path'), fs = require('node:fs'), os = require('node:os');
 const { createStore } = require('./store'), shots = require('./shots'), { createHub } = require('./hub'), { createEngine, DEFAULTS } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom'), browser = require('./browser'), programs = require('./programs'), plugins = require('./plugins'), restore = require('./restore'), skills = require('./skills'), { createPastes } = require('./pastes'), viewer = require('./viewer'), { createVault } = require('./vault'), { setTray } = require('./tray'), { createHandsOverlay } = require('./hands-overlay');
@@ -86,8 +87,9 @@ app.whenReady().then(() => {
   };
 
   // Only our own page may call these.
+  watchStalls({ store });
   const vendor = ai => { if (!Object.hasOwn(ais.PROGRAM, ai)) throw new Error('Unknown AI'); return ai; };
-  const on = (name, fn) => ipcMain.handle(name, (e, ...a) => { if (e.senderFrame !== win.webContents.mainFrame) throw new Error('Refused'); return fn(...a); });
+  const on = (name, fn) => ipcMain.handle(name, (e, ...a) => { if (e.senderFrame !== win.webContents.mainFrame) throw new Error('Refused'); return timed(name, () => fn(...a)); });
   on('win', v => v === 'close' ? win.close() : v === 'min' ? win.minimize() : win.isMaximized() ? win.unmaximize() : win.maximize());
   on('clip', (v, x) => { const c = win.webContents; if (['cut', 'copy', 'paste'].includes(v)) c[v](); else if (v === 'replace') c.replaceMisspelling(String(x)); else if (v === 'learn') c.session.addWordToSpellCheckerDictionary(String(x)); else if (v === 'link') clipboard.writeText(String(x)); });
   const upkeep = createUpkeep({ programs, get: (u, o) => net.fetch(u, o), on: () => settings().update && settings().programs !== false && !process.env.PLAIT_DATA, idle: engine.idle, freed: engine.freed, saved: engine.kept(), keep: engine.keepPrograms, tell: x => tell('programs', x), refreshed: ai => { const ids = settings().custom.filter(c => !c.gone && c.kind === ai).map(c => c.id); if (ids.length) ids.forEach(id => engine.refresh(id)); else engine.refresh(ai); } });
@@ -96,7 +98,7 @@ app.whenReady().then(() => {
   on('state', () => ({ ...engine.state(), update: updater.now, programs: upkeep.now() }));
   on('checkUpdate', () => updater.check());
   on('installUpdate', () => { if (updater.install()) app.quit(); });
-  for (const f of ['open', 'send', 'takeBack', 'tell', 'toMain', 'endThread', 'stop', 'answer', 'edit', 'remove', 'restore', 'purge', 'preview', 'context', 'compact', 'refresh', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'checkToolUpdates', 'updateTool', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff', 'memory', 'dropNote', 'addNote', 'board', 'front', 'connectApp', 'dropApp', 'cancelApp', 'addApp', 'setHands']) on(f, (...a) => engine[f](...a));
+  for (const f of ['open', 'send', 'takeBack', 'tell', 'toMain', 'endThread', 'putAway', 'stop', 'answer', 'edit', 'remove', 'restore', 'purge', 'preview', 'context', 'compact', 'refresh', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'checkToolUpdates', 'updateTool', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff', 'memory', 'dropNote', 'addNote', 'board', 'front', 'connectApp', 'dropApp', 'cancelApp', 'addApp', 'setHands']) on(f, (...a) => engine[f](...a));
   on('find', q => engine.find(String(q)));
   on('settings', s => { engine.settings(s); look(settings()); engine.startSync(); });
   // Signing in to an AI, or installing its program. One at a time for each, and it can be stopped.
@@ -162,7 +164,7 @@ app.whenReady().then(() => {
   });
   on('showSaved', () => { if (saved) shell.showItemInFolder(saved); });
   // For a bug report: no chat text, no names, no paths.
-  on('report', () => { const s = engine.state(); return [`Plait ${app.getVersion()}`, `Windows ${os.release()}, Electron ${process.versions.electron}`, `${s.works.length} conversations, ${size()} MB`, ...Object.entries(s.info).map(([a, x]) => `${ais.PROGRAM[a] || 'added AI'}: ${x.state}${x.error ? ' (has an error message)' : ''}, ${x.models.length} models`)].join('\n'); });
+  on('report', () => { const s = engine.state(); return [`Plait ${app.getVersion()}`, `Windows ${os.release()}, Electron ${process.versions.electron}`, `${s.works.length} conversations, ${size()} MB`, ...store.get('stalls', []).slice(-5).map(x => `Held up ${x.ms} ms (busy ${x.busy} ms) on ${new Date(x.at).toLocaleString('sv')}: ${x.ran.map(r => r.join(' ')).join(', ') || 'no known step'}`), ...Object.entries(s.info).map(([a, x]) => `${ais.PROGRAM[a] || 'added AI'}: ${x.state}${x.error ? ' (has an error message)' : ''}, ${x.models.length} models`)].join('\n'); });
 
   createWindow(); look(settings());
   win.on('focus', () => engine.focus(true)); win.on('blur', () => engine.focus(false));

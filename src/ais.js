@@ -1,6 +1,6 @@
 // The three AIs. Each one is the vendor's own program, unmodified, signed in by the user.
 // Plait never sees or stores a password or login token.
-const { spawn, execFile } = require('node:child_process');
+const { spawn, execFile } = require('node:child_process'), { step } = require('./stall');
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { find, PROGRAM } = require('./find'), { privateIp } = require('./address'), opencode = require('./opencode'), { steps, view, acpView, acpMcp, acpInit, acpSession } = require('./acp'), { claudeHelpers, codexHelpers, geminiHelpers } = require('./helpers'), { pictures } = require('./shots');
 
 const home = os.homedir();
@@ -9,7 +9,7 @@ function open(ai, args, opts = {}) {
   const cmd = find(PROGRAM[ai]);
   if (!cmd) throw Object.assign(new Error(`${PROGRAM[ai]} is not installed on this computer.`), { missing: true });
   const env = { ...(opts.env || process.env) }; for (const k in env) if (/^(CLAUDECODE|CLAUDE_CODE_(ENTRYPOINT|SSE_PORT|SESSION\w*))$/.test(k)) delete env[k]; // Plait may itself be started from Claude Code
-  const child = spawn(cmd[0], [...cmd.slice(1), ...args], { windowsHide: true, ...opts, env });
+  const child = step('start ' + PROGRAM[ai], () => spawn(cmd[0], [...cmd.slice(1), ...args], { windowsHide: true, ...opts, env }));
   live.add(child); opts.born?.(child);
   child.errors = '';
   child.stderr.setEncoding('utf8').on('data', d => { child.errors = (child.errors + d).slice(-2000); });

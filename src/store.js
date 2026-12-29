@@ -1,5 +1,5 @@
 const { DatabaseSync, backup } = require('node:sqlite');
-const { clip } = require('./lib');
+const { clip } = require('./lib'), { step } = require('./stall');
 
 // What lists need: everything but the messages.
 const head = (w, run) => ({ ...w, segs: w.segs.map(s => ({ ai: s.ai, m: [] })), last: clip(w.segs.flatMap(s => s.m).findLast(m => m.r === 'you')?.t || '', 90), run });
@@ -26,10 +26,10 @@ function build(db) {
     // run: still being answered, so the search index waits
     save(w, run) {
       const h = head(w, run);
-      s.together(() => {
+      step('save', () => s.together(() => {
         s.set('work:' + w.id, w); s.set('head:' + w.id, h);
         if (!run) index.run(row.get('work:' + w.id).n, w.t + ' ' + w.segs.flatMap(x => x.m.map(m => m.r === 'page' ? `${m.title} ${m.t}` : m.t)).join(' '));
-      });
+      }));
       return h;
     },
     // Move to the bin in one transaction; undo records stay until purge.

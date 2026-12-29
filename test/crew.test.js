@@ -376,3 +376,18 @@ test('send_to_main targets live AI reply, falls back from removed AI, and rolls 
   assert.equal(threads(s.one())[0].say[idx].sent, undefined, 'rolled back sent after error');
   s.end();
 });
+
+test('a thread put away gets no new work, keeps its record, and comes back when asked or written to', async () => {
+  const s = setup(async (r, on) => {
+    if (!r.hub) { on.text('Found it.\nDONE'); return ok; } on.session('s');
+    if (/^go$/m.test(r.text)) await call(r, 'run_agents', { tasks: [{ title: 'Papers on sleep', brief: 'Find papers on sleep', kind: 'find' }, { title: 'Prices of rivals', brief: 'Compare the prices', kind: 'find' }] });
+    if (/^again$/m.test(r.text)) r.got = [await call(r, 'run_agents', { tasks: [{ thread: threads(s.one())[0].ref, title: 'x', brief: 'More papers', kind: 'find' }] }), await call(r, 'pass_on', { thread: threads(s.one())[0].ref })];
+    on.text('ok'); return ok;
+  });
+  await s.engine.refresh(); const id = await s.engine.send({ ai: 'claude', text: 'go' }); await s.idle(); const refs = threads(s.one()).map(m => m.ref), at = s.engine.state().works[0].at;
+  assert.equal(s.engine.putAway(id, refs), 2); assert.equal(s.engine.putAway(id, refs), 0, 'only once'); assert.ok(threads(s.one()).every(m => m.away && m.t)); assert.equal(s.engine.state().works[0].at, at, 'the chat does not move up'); assert.equal(crew.able(s.one()).length, 0);
+  assert.doesNotMatch(require('../src/handoff').catchUp(s.one(), 'gemini').text, /Threads \(each keeps/);
+  await s.engine.send({ id, ai: 'claude', text: 'again' }); await s.idle(); const got = s.runs.find(r => r.got).got; for (const g of got) assert.match(JSON.stringify(g), /put \\*"Papers on sleep\\*" away/);
+  assert.equal(s.engine.putAway(id, [refs[1]], false), 1); assert.deepEqual(threads(s.one()).map(m => !!m.away), [true, false]);
+  await s.engine.tell(id, refs[0], 'One more question'); await s.idle(); assert.ok(!threads(s.one())[0].away, 'writing to it brings it back'); assert.throws(() => s.engine.putAway(id, ['nope']), /no longer/); s.end();
+});
