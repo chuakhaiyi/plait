@@ -1,7 +1,7 @@
 // Runs pieces of work: who is speaking, what is saved, what needs your yes.
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const { AIS, NAME, register, slug, flat, line, compose, brief, command, title, clip, cut: shorten, estimate, LEVELS, levelOf, pickModel } = require('./lib');
-const { tools: hubTools, PAGE } = require('./hub'), skillsMod = require('./skills'), { builtIn, part: skillPart } = skillsMod, servers = require('./mcp'), { diff } = require('./diff'), changes = require('./changes'), check = require('./check'), { SERVICES, service, useOwn } = require('./connect'), { HANDS, entry, renew, bumpArgs, checkToolUpdates: checkTools } = require('./hands'), bgHands = require('./hands-bg'), { createApps } = require('./apps'), { createLive } = require('./live');
+const { tools: hubTools, PAGE, SEND_TO_MAIN } = require('./hub'), skillsMod = require('./skills'), { builtIn, part: skillPart } = skillsMod, servers = require('./mcp'), { diff } = require('./diff'), changes = require('./changes'), check = require('./check'), { SERVICES, service, useOwn } = require('./connect'), { HANDS, entry, renew, bumpArgs, checkToolUpdates: checkTools } = require('./hands'), bgHands = require('./hands-bg'), { createApps } = require('./apps'), { createLive } = require('./live');
 const { SHAPE, NEXT, PICTURES, THREADS } = require('./style'), pages = require('./pages'), { teamwork } = require('./lib'), os = require('node:os'), plan = require('./autos'), { catchUp } = require('./handoff'), fold = require('./fold'), route = require('./route'), { spark } = require('./spark'), shotsMod = require('./shots'), crew = require('./crew');
 
 const today = () => new Date().toLocaleDateString('sv'); // local date, YYYY-MM-DD
@@ -35,7 +35,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
   const known = s => store.get('mcp:' + s.id, {}), serverStates = () => Object.fromEntries(settings.mcp.map(s => { const k = known(s); return [s.id, { state: k.state || 'checking', error: k.error || '', tools: (k.tools || []).map(t => t.name) }]; }));
   // Each tool of your servers gets the server's name in front, because two servers may use the same name.
   const extra = () => settings.mcp.filter(s => s.on && !s.app).flatMap(s => (known(s).tools || []).map(t => ({ s, t, name: `${slug(s.name).replace(/[^\w-]/g, '_').slice(0, 20)}__${t.name.replace(/[^\w-]/g, '_')}`.slice(0, 60) })));
-  const offer = ({ work, ai }) => hubTools(others({ ai }), { ask: ai !== 'claude', mind: !!mindOf(full.get(work) || heads.get(work)), web: !!web && settings.web !== 'off', screen: !!web && settings.screen, skill: !!running.get(work)?.skill?.dir, installSkill: true, auto: !running.get(work)?.auto && new Date().toLocaleDateString('en', { weekday: 'long' }) + ', ' + today(), check: checkOf(work), apps: apps && { on: settings.mcp.filter(s => s.app && s.on).map(s => s.name), can: SERVICES.filter(s => s.url && !settings.mcp.some(m => m.app === s.id)).map(s => s.name) }, more: [...(hasWindowsHands() ? [bgHands.TOOL] : []), ...extra().map(x => ({ name: x.name, description: x.t.description, inputSchema: x.t.inputSchema }))] });
+  const offer = ({ work, ai, thread }) => thread ? [SEND_TO_MAIN] : hubTools(others({ ai }), { ask: ai !== 'claude', mind: !!mindOf(full.get(work) || heads.get(work)), web: !!web && settings.web !== 'off', screen: !!web && settings.screen, skill: !!running.get(work)?.skill?.dir, installSkill: true, auto: !running.get(work)?.auto && new Date().toLocaleDateString('en', { weekday: 'long' }) + ', ' + today(), check: checkOf(work), apps: apps && { on: settings.mcp.filter(s => s.app && s.on).map(s => s.name), can: SERVICES.filter(s => s.url && !settings.mcp.some(m => m.app === s.id)).map(s => s.name) }, more: [...(hasWindowsHands() ? [bgHands.TOOL] : []), ...extra().map(x => ({ name: x.name, description: x.t.description, inputSchema: x.t.inputSchema }))] });
   // A chat moved while an AI works in it: that answer is finished with the space and folder it began in.
   const spaceOf = w => settings.spaces.find(s => s.id === (running.get(w?.id)?.sp ?? w?.sp)), checkOf = id => spaceOf(full.get(id) || heads.get(id))?.check || '';
   const hub = createHub(callTool, offer);
@@ -240,16 +240,16 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     return info[ai].fits !== undefined && !no.includes(info[ai].fits) ? info[ai].fits : may.find(m => !no.includes(m.id))?.id;
   }
   const given = w => { const cwd = folderFor(w); return [...new Set([...(spaceOf(w)?.shelf || []), ...w.files.filter(f => !f.by).map(f => path.relative(cwd, f.path))])].filter(f => !f.startsWith('..') && fs.existsSync(path.join(cwd, f))).slice(-10); };
-  async function connect(w, ai, { consult, session, model, level, may }) {
+  async function connect(w, ai, { consult, session, model, level, may, thread }) {
     const light = !!consult || mode(w, ai) === 'light', cwd = folderFor(w), o = { cwd, model, light, consult, may, web: settings.web, run: !consult && !!running.get(w.id)?.run, effort: level === 'light' ? 'low' : settings.effort[ai], system: about(ai, light, w, !!consult), edits: settings.edits, session: session?.id, fork: session?.fork, files: online(ai) ? given(w) : [], room: info[ai].models.find(m => m.id === model)?.room, sees: online(ai) && info[ai].models.find(m => m.id === model)?.sees };
     const sig = JSON.stringify([w.id, ai, cwd, model, light, o.effort, o.system, o.edits, o.web, o.run, consult ? 0 : offer({ work: w.id, ai })]), old = warm.get(ai);
     if (old && !consult) { clearTimeout(old.timer); warm.delete(ai); if (old.sig === sig && !old.dead && session?.id) return old; old.close(); }
     const p = online(ai);
     if (p) {
-      const tools = (!consult ? offer({ work: w.id, ai }) : web && settings.web !== 'off' ? [PAGE] : []).map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } })); let job;
-      return { sig, dead: true, turn: (text, on) => { job = custom.run({ ...o, provider: { ...p, key: keys.get(p) }, text, tools, tool: (name, a) => callTool({ work: w.id, ai, aside: !!consult }, name, a) }, on); return job.done; }, steer: async (text, heard, id) => !!await job?.steer(text, heard, id), unsteer: async id => !!await job?.unsteer(id), close: () => job?.stop() };
+      const tools = (!consult ? offer({ work: w.id, ai }) : [...(web && settings.web !== 'off' ? [PAGE] : []), ...(thread ? [SEND_TO_MAIN] : [])]).map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } })); let job;
+      return { sig, dead: true, turn: (text, on) => { job = custom.run({ ...o, provider: { ...p, key: keys.get(p) }, text, tools, tool: (name, a) => callTool({ work: w.id, ai, aside: !!consult, ...(thread && { thread }) }, name, a) }, on); return job.done; }, steer: async (text, heard, id) => !!await job?.steer(text, heard, id), unsteer: async id => !!await job?.unsteer(id), close: () => job?.stop() };
     }
-    await programs?.updating?.(provider(ai)?.kind || ai); const pass = consult ? null : await hub.open({ work: w.id, ai });
+    await programs?.updating?.(provider(ai)?.kind || ai); const pass = !consult ? await hub.open({ work: w.id, ai }) : thread ? await hub.open({ work: w.id, ai, thread }) : null;
     const c = ais.connect(provider(ai)?.kind || ai, { ...o, hub: pass, light: light && ai === 'gemini' ? path.join(data, 'gemini-light') : light }), close = c.close;
     return Object.assign(c, { sig, close: () => { pass?.close(); close(); } });
   }
@@ -290,7 +290,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
   }
   const QUIET = 180000, STUCK = 600000, GONE = /(no|not|unknown|invalid|missing)\b.{0,40}(conversation|session|thread|rollout)|(conversation|session|thread|rollout)\b.{0,80}(not found|not exist|no longer|unknown|expired|missing)/i, SIGN = /log ?in|sign ?in|auth|credential|token/i;
   // One AI, one turn, written into `seg` as it arrives.
-  async function turn(w, seg, ai, text, { consult, into, helper, level, may } = {}) {
+  async function turn(w, seg, ai, text, { consult, into, helper, level, may, thread } = {}) {
     const cwd = folderFor(w), at = kind(w, ai);
     let cur = into || null, lastSave = 0, any = false, r, note = '', last = Date.now(), quiet = false, stuck = false; const used = new Map(), kids = new Map(), h = running.get(w.id), early = [];
     const sign = () => { last = Date.now(); if (h) h.last = last; if (quiet) { quiet = false; emit('quiet', { id: w.id, at: 0 }); } };
@@ -335,7 +335,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       const model = into?.use && !info[ai].refused?.includes(into.use) ? into.use : modelFor(ai, level, into?.th ? into.kind : '');
       if (model === undefined) { r = { ok: false, error: online(ai) ? `${NAME[ai]} offers no model that can chat. Choose one in Settings, under Your AIs.` : `${NAME[ai]} refused every model it offers. Its plan may have ended.` }; return; }
       let c;
-      try { c = await connect(w, ai, { consult, session, model, level, may }); open = c; helper.add(c); if (!consult) helper.main = c; if (into?.th) lines.set(into.ref, c); r = helper.stopped || into?.stopped ? { ok: false, error: 'Stopped.' } : await c.turn(await text(session), on); } catch (e) { r = { ok: false, error: e.message, missing: e.missing }; }
+      try { c = await connect(w, ai, { consult, session, model, level, may, thread }); open = c; helper.add(c); if (!consult) helper.main = c; if (into?.th) lines.set(into.ref, c); r = helper.stopped || into?.stopped ? { ok: false, error: 'Stopped.' } : await c.turn(await text(session), on); } catch (e) { r = { ok: false, error: e.message, missing: e.missing }; }
       if (!consult) helper.main = null;
       helper.delete(c); if (into?.th) lines.delete(into.ref); count(ai, r.tokens); if (stuck) r = { ...r, ok: false, error: `${NAME[ai]} gave no sign for ten minutes.` };
       if (r.ok && !consult) keep(ai, c); else if (c) setTimeout(c.close, r.ok ? 5000 : 0);
@@ -403,10 +403,10 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
   const threadOf = (w, ref) => { const m = w && flat(w).some(x => x.th && x.ref === ref) && w.segs.flatMap(s => s.m).find(x => x.th && x.ref === ref); if (!m) throw new Error('That thread is no longer in this chat.'); return m; };
   // One more turn of a finished thread. Every AI can do it, because the thread's own record goes along.
   async function reply(w, seg, m, asked, helper) {
-    const lead = asked[0].by, ans = { r: 'ai', t: '', at: Date.now(), live: true, ...(asked[0].id && { of: asked[0].id }) }, was = { ...m, say: m.say.filter(x => !asked.includes(x)) }, may = m.wrote && m.may?.length ? m.may : null;
+    const lead = asked[0].by, direct = !lead && !asked[0].id, ans = { r: 'ai', t: '', at: Date.now(), live: true, ...(asked[0].id && { of: asked[0].id }) }, was = { ...m, say: m.say.filter(x => !asked.includes(x)) }, may = m.wrote && m.may?.length ? m.may : null;
     m.say.push(ans); delete m.stopped; m.live = true; reach(w, helper, m); save(w);
-    const text = `<thread title="${m.part}">\nYour task was:\n${shorten(m.q, 12000)}\n\nYour report:\n${shorten(m.t || '(none)', 16000)}${shorten(talk(was), 16000)}${trail(m)}\n</thread>\n\n(${lead ? `You keep this role. ${NAME[lead]}, who leads the chat, gives you the next task in it. Build on what you did, and look at files again before you rely on them, because they may have changed. End with one line: "DONE", "ISSUES" with every problem you can prove, or "BLOCKED" with what is missing.` : asked[0].id ? 'You keep this role. The user wrote this in the main chat and it is about your work, so you answer it there yourself. Look at files again before you rely on them, because they may have changed.' : 'The user now talks to you directly in this thread, beside the main chat. Answer them.'} ${may ? `You may create and change only: ${m.files.join(', ')}.` : 'You cannot change files here, so put what you make in your answer.'} ${noRuns(m.ai)} Do not start agents.)\n\n${asked.map(x => x.t).join('\n\n')}`;
-    const tokens = m.tokens, r = await turn(w, seg, m.ai, async () => text, { consult: 'agent', into: m, helper, level: m.level, may: may ? mayWrite(w, m, may) : undefined });
+    const text = `<thread title="${m.part}">\nYour task was:\n${shorten(m.q, 12000)}\n\nYour report:\n${shorten(m.t || '(none)', 16000)}${shorten(talk(was), 16000)}${trail(m)}\n</thread>\n\n(${lead ? `You keep this role. ${NAME[lead]}, who leads the chat, gives you the next task in it. Build on what you did, and look at files again before you rely on them, because they may have changed. End with one line: "DONE", "ISSUES" with every problem you can prove, or "BLOCKED" with what is missing.` : asked[0].id ? 'You keep this role. The user wrote this in the main chat and it is about your work, so you answer it there yourself. Look at files again before you rely on them, because they may have changed.' : 'The user now talks to you directly in this thread, beside the main chat. Answer them. If they ask you to report back, hand off a plan, or have the main chat implement something, call send_to_main with the complete details — do not tell the user to copy and paste a prompt.'} ${may ? `You may create and change only: ${m.files.join(', ')}.` : 'You cannot change files here, so put what you make in your answer.'} ${noRuns(m.ai)} Do not start agents.)\n\n${asked.map(x => x.t).join('\n\n')}`;
+    const tokens = m.tokens, r = await turn(w, seg, m.ai, async () => text, { consult: 'agent', into: m, helper, level: m.level, may: may ? mayWrite(w, m, may) : undefined, thread: direct ? m.ref : undefined });
     if (tokens && m.tokens) m.tokens = Object.fromEntries(Object.keys(tokens).map(k => [k, tokens[k] + (r.tokens?.[k] || 0)]));
     delete ans.live; delete m.live; delete m.cut; delete m.step; if (!r.ok || !ans.t.trim()) { ans.error = r.limit ? `${NAME[m.ai]} has reached its limit.` : m.stopped || helper.stopped ? 'Stopped.' : clip(r.error || 'No answer.', 300); } save(w);
   }
@@ -435,6 +435,17 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
   async function endThread(id, ref) {
     const w = get(id), m = threadOf(w, ref), c = lines.get(ref); if (!m.live && !m.wait) return; m.stopped = true; save(w);
     if (c?.close) c.close(); else if (m.own && c && !await c.halt()) { delete m.stopped; save(w); throw new Error('This helper cannot be stopped alone. Stop the whole answer instead.'); }
+  }
+  // Sends a conclusion or plan from a thread straight to the main chat, either from the thread AI (send_to_main) or from the user pressing a button in the thread.
+  async function toMain(id, ref, text, at) {
+    text = String(text || '').trim(); if (!text) throw new Error('Write a message first.');
+    const w = get(id), m = threadOf(w, ref), from = { ref: m.ref, part: m.part || 'Thread', ai: m.ai }, ai = w.segs.at(-1)?.ai || settings.order.find(ready) || AIS[0];
+    if (at === 'root') m.sent = true;
+    else if (at != null && m.say?.[+at]) m.say[+at].sent = true;
+    m.told = m.say?.length || 0;
+    if (running.has(id)) { (w.queue ||= []).push({ ai, text, files: [], from }); save(w); return id; }
+    save(w);
+    return send({ id, ai, text, from });
   }
 
   // A quick question beside the work. The AI at work is not disturbed and never sees it, so it goes to a second copy with the record so far.
@@ -505,8 +516,19 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     const hit = L.find(x => low(x.m.id) === q || low(x.m.name) === q) || L.find(x => ` ${low(x.m.name)} `.includes(` ${q} `) || ` ${low(x.m.id)} `.includes(` ${q} `)); if (hit) return { ai: hit.a, use: hit.m.id };
     throw new Error(`No model "${want}" here. These can be used: ${clip(can.map(a => `${NAME[a]}: ${L.filter(x => x.a === a).map(x => x.m.name || x.m.id).join(', ')}`).filter(x => !x.endsWith(': ')).join('; '), 1500)}. Or leave model out.`);
   }
-  async function useTool({ work, ai }, name, a, signal) {
+  async function useTool({ work, ai, thread }, name, a, signal) {
     const w = get(work);
+    if (name === 'send_to_main') {
+      if (!thread) throw new Error('Only a thread talking with the user can send to the main chat.');
+      const m = threadOf(w, thread), last = m.say?.at(-1);
+      if (last?.sent) return 'Already sent to the main chat for this reply. Confirm briefly to the user.';
+      const msg = String(a.message || '').trim(); if (!msg) throw new Error('Include the message for the main chat.');
+      if (last) last.sent = true;
+      try { await toMain(w.id, thread, msg); } catch (e) { if (last) delete last.sent; throw e; }
+      save(w);
+      return 'Sent to the main chat. The main AI will pick it up right after you finish your reply. Briefly confirm to the user what you sent.';
+    }
+    if (thread && name !== 'open_page') throw new Error('Unknown tool');
     if (name === 'run_agents') {
       const can = settings.relay === 'off' ? [ai] : [ai, ...AIS.filter(x => x !== ai && ready(x))];
       if (a.tasks?.length > 8) throw new Error(`${a.tasks.length} parts are too many. Give at most 8, and send the rest when these are done.`);
@@ -713,7 +735,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     return off;
   }
   // redo: when the message being edited was sent. It must still be the last one.
-  async function send({ id, sp = '', ai, text, files: extra = [], self = false, auto, steps, redo, thread }) {
+  async function send({ id, sp = '', ai, text, files: extra = [], self = false, auto, steps, redo, thread, from }) {
     if (!AIS.includes(ai)) throw new Error('Unknown AI');
     text = String(text).trim();
     if (!text && extra.length) text = extra.length > 1 ? 'Look at the attached files.' : 'Look at the attached file.';
@@ -725,7 +747,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       same(); const h = running.get(id); if (h) { h.stopped = true; dropAsks(id); h.forEach(c => c.close()); await h.done; }
       off = structuredClone(same()); // a copy, so that nothing is lost when the message cannot be sent
     }
-    let plain = text, w = off || (id && get(id)), cmd = thread ? { cmd: 'thread', ref: thread, ai: threadOf(get(id), thread).ai, text } : command(plain = lift(text, ai)) || mentions(text, ai) || teamwork(text, ai, AIS.filter(a => a !== ai && ready(a)));
+    let plain = text, w = off || (id && get(id)), cmd = thread ? { cmd: 'thread', ref: thread, ai: threadOf(get(id), thread).ai, text } : from ? null : command(plain = lift(text, ai)) || mentions(text, ai) || teamwork(text, ai, AIS.filter(a => a !== ai && ready(a)));
     if (cmd?.cmd === 'btw') { if (cmd.ai) ai = cmd.ai; if (!w) { text = cmd.text || text; cmd = null; } } // nothing to be beside yet
     if (off) off = rewind(w);
     const h = w && running.get(w.id);
@@ -765,13 +787,13 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     if (!seg || (seg.ai !== ai && !['ask', 'btw', 'thread'].includes(cmd?.cmd))) { seg = { ai, m: [] }; w.segs.push(seg); }
     const helper = new Set(); Object.assign(helper, { ai, talks: provider(ai)?.kind !== 'opencode' && !['ask', 'btw', 'thread'].includes(cmd?.cmd), sides: new Set(), posts: new Set(), sent: new Set(), held: new Map(), mail: [], owned: [], teams: 0 }); helper.auto = auto; helper.since = Date.now(); helper.sp = w.sp || ''; helper.at = [w.segs.length - 1, seg.m.length];
     let finish; helper.done = new Promise(r => { finish = r; });
-    if (!thread) seg.m.push({ r: 'you', t: text, at: Date.now(), files: added.map(f => path.basename(f)), ...(cmd?.cmd === 'btw' && { btw: true }) });
+    if (!thread) seg.m.push({ r: 'you', t: text, at: Date.now(), files: added.map(f => path.basename(f)), ...(cmd?.cmd === 'btw' && { btw: true }), ...(from && { from }) });
     w.at = Date.now(); w.limit = null; if (!self) delete w.resume;
     running.set(w.id, helper); emit('busy', [...running.keys()]); save(w); watchNow(); if (off) emit('open', { ...w, again: true });
     const cwd = folderFor(w); helper.before = wide(cwd) ? null : changes.look(cwd); helper.cwd = cwd; helper.wrote = new Map(); helper.writes = 0; helper.near = new Set();
     const over = (a, b) => { const x = path.relative(a, b); return !x.startsWith('..') && !path.isAbsolute(x); };
     for (const [k, h] of running) if (k !== w.id && h.near && (over(h.cwd, cwd) || over(cwd, h.cwd))) { h.near.add(helper); helper.near.add(h); }
-    go(w, seg, ai, plain, cmd, added, before, helper).catch(e => { w.error = e.message; }).then(async () => { helper.shut = true; while (helper.sides.size) await Promise.all(helper.sides); }).finally(() => {
+    go(w, seg, ai, plain, cmd, added, before, helper, from).catch(e => { w.error = e.message; }).then(async () => { helper.shut = true; while (helper.sides.size) await Promise.all(helper.sides); }).finally(() => {
       for (const q of w.queue || []) { delete q.now; delete q.id; } // not read in time: it is sent as the next message
       if (dead.has(w)) {
         store.del('wip:' + w.id); dropAsks(w.id); if (running.get(w.id) === helper) { running.delete(w.id); emit('busy', [...running.keys()]); } if (full.get(w.id) === w) full.delete(w.id); finish(); return;
@@ -794,7 +816,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
 
   // Which of the changes are this answer's own. A file nobody's tool wrote is shown only when a command ran that may have made it, and is never undone.
   const mine = (h, list) => list.flatMap(c => { const f = c.f.toLowerCase(), own = h.wrote.has(f) && ![...h.near].some(x => x.wrote.has(f)); return own ? [{ ...c, sure: true }] : h.wrote.has(f) || h.loose ? [{ ...c, sure: false }] : []; });
-  async function go(w, seg, ai, text, cmd, added, before, helper) {
+  async function go(w, seg, ai, text, cmd, added, before, helper, from) {
     delete w.error; let after = '';
     const rest = AIS.filter(a => a !== ai && ready(a) && (!cmd?.only || cmd.only.includes(a)));
     if (cmd?.cmd === 'ask') { await consult(w, seg, cmd.ai, cmd.text, 'you').catch(() => {}); return; }
@@ -840,7 +862,8 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     if (held && !own && fold.due(settings.compact, weigh(held))) { const f = tighten(w, at, 'auto'); folded = true; seg.m.push({ r: 'fold', t: '', at: f.at, ai, from: f.from, to: f.to }); save(w); }
     // Its own program has just shortened the chat with a summary of its own. What you asked for goes along once more, word for word.
     const again = !folded && held?.remind && !own; if (again) { delete held.remind; store.set('ctx:' + w.id, mindsOf(w.id)); }
-    const hint = !own && !sk && !cmd && !helper.auto && heads.has(w.id) && canLead(ai) ? spark(text, settings.threads) : null, team0 = !own && !sk && !cmd && !helper.auto && heads.has(w.id) && canLead(ai) ? crew.match(text, crew.able(w), flat(w).slice(0, before).filter(m => m.r === 'you' && !m.btw).map(m => m.t)) : []; if (team0.length) ask += `\n\n${crew.note(team0)}`; if (hint && (!team0.length || hint.id === 'big')) { ask += `\n\n${hint.text}`; helper.hint = hint.id; }
+    const hint = !own && !sk && !cmd && !helper.auto && heads.has(w.id) && canLead(ai) ? spark(text, settings.threads) : null, team0 = !own && !sk && !cmd && !from && !helper.auto && heads.has(w.id) && canLead(ai) ? crew.match(text, crew.able(w), flat(w).slice(0, before).filter(m => m.r === 'you' && !m.btw).map(m => m.t)) : []; if (team0.length) ask += `\n\n${crew.note(team0)}`; if (hint && (!team0.length || hint.id === 'big')) { ask += `\n\n${hint.text}`; helper.hint = hint.id; }
+    if (from) ask = `(Plait: sent from the thread "${from.part}" (${NAME[from.ai] || from.ai}, id ${from.ref}) at the user's request. Carry this out in the main chat — do not pass it back to that thread.)\n\n${ask}`;
     const wants = cmd?.text || text, notes = session => session?.id && !again ? catchUp(w, at, before, HISTORY[settings.history], { ask: wants, look: true }).text : catchUp({ ...w, sessions: {} }, at, before, again ? 7000 : folded || mindsOf(w.id)[at]?.folded ? notesFor(mindsOf(w.id)[at]) : HISTORY[settings.history], { ask: wants, look: true }).text;
     let r = await turn(w, seg, ai, async session => { const t = (await mindful(w, seg, at, wants, !session?.id)) + compose(ask, notes(session)); if (!session?.id) helper.first = estimate(t); return t; }, { helper });
     if (helper.first && holding(w, at) && !holding(w, at).sent) { holding(w, at).sent = helper.first; store.set('ctx:' + w.id, mindsOf(w.id)); }
@@ -1082,7 +1105,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
 
   return {
     state: () => ({ settings, builtIn, services: SERVICES.map(({ url, gh, ...s }) => ({ ...s, can: !!url })), signing: apps?.now() || {}, servers: serverStates(), toolUpdates, works: [...heads.values()], bin: binList(), info, spent: spent(), busy: [...running.keys()], asks: [...asks.values()].map(a => a.show), autos, chats: { claude: chats('claude'), chatgpt: chats('chatgpt'), gemini: chats('gemini') } }),
-    refresh, send: ({ thread, ...x }) => send(x), takeBack, tell, endThread, saveAuto, dropAuto, runAuto: id => runAuto(id), tick, forget(id) { const a = autos.find(x => x.id === id); if (a) { delete a.always; sayAutos(); } }, addProvider, saveServer, dropServer, checkServer, checkToolUpdates, updateTool, dropApp, addApp, setHands, async connectApp(id, install) { try { await connectApp(id, install === true); return { ok: true }; } catch (e) { if (e.need || e.no) return { need: e.need, no: e.no }; throw e; } }, cancelApp(id) { apps?.cancel(id); },
+    refresh, send: ({ thread, from, ...x }) => send(x), takeBack, tell, toMain, endThread, saveAuto, dropAuto, runAuto: id => runAuto(id), tick, forget(id) { const a = autos.find(x => x.id === id); if (a) { delete a.always; sayAutos(); } }, addProvider, saveServer, dropServer, checkServer, checkToolUpdates, updateTool, dropApp, addApp, setHands, async connectApp(id, install) { try { await connectApp(id, install === true); return { ok: true }; } catch (e) { if (e.need || e.no) return { need: e.need, no: e.no }; throw e; } }, cancelApp(id) { apps?.cancel(id); },
     serverText(id) { const s = settings.mcp.find(x => x.id === id); return s ? servers.line(s) : ''; },
     dropProvider(id) { const p = provider(id); if (!p) return; keys.set(p, ''); const list = settings.custom.map(c => c.id === id ? { id, name: c.name, hue: c.hue, gone: true } : c); register(list); setSettings({ ...settings, custom: list, order: settings.order.filter(a => a !== id), spaces: settings.spaces.map(s => s.ai === id ? { ...s, ai: '' } : s) }); },
     async open(id) { viewing = id; if (isChat(id)) return showChat(id); emit('open', get(id)); },
@@ -1151,8 +1174,13 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       return { ai, used: c.used, size: c.size || 0, at: c.at, parts, mode: settings.compact, fold: off ? 0 : fold.point(settings.compact, weigh(c)), auto: fold.point('auto', weigh(c)), own: c.auto || 0, next: c.folded ? c.used : Math.min(c.used, fixed + estimate(catchUp({ ...w, sessions: {} }, at, Infinity, notesFor(c), { look: true }).text)), folds: c.folds || [], busy: running.has(id),
         others: AIS.filter(a => a !== ai).flatMap(a => { const y = of(a); return y ? [{ ai: a, used: y.c.used, size: y.c.size || 0, unseen: unseen(a, y.at) }] : []; }) };
     },
-    // For keeping the programs up to date: nothing may work with this one. peek: only look, and let nothing go.
-    idle(ai, peek) { if ([...running.values()].some(h => h.ai === ai || peek) || [...running.keys()].some(id => flat(full.get(id) || { segs: [] }).some(m => m.live && m.ai === ai))) return false; if (!peek) { const c = warm.get(ai); if (c) { clearTimeout(c.timer); warm.delete(ai); c.close(); } sync?.hold?.(ai, true); } return true; }, freed: ai => sync?.hold?.(ai, false),
+    // For keeping the programs up to date: nothing may work with this one (including added providers backed by that program's kind). peek: only look, and let nothing go.
+    idle(ai, peek) {
+      const same = id => id === ai || provider(id)?.kind === ai;
+      if ([...running.values()].some(h => same(h.ai) || peek) || [...running.keys()].some(id => flat(full.get(id) || { segs: [] }).some(m => m.live && same(m.ai)))) return false;
+      if (!peek) { for (const [k, c] of [...warm]) if (same(k)) { clearTimeout(c.timer); warm.delete(k); c.close(); } sync?.hold?.(ai, true); }
+      return true;
+    }, freed: ai => sync?.hold?.(ai, false),
     kept: () => store.get('programs', {}), keepPrograms: x => { if (!closed) store.set('programs', x); },
     compact(id, ai) {
       if (running.has(id)) throw new Error('Wait until this answer is done, then compact.'); const w = get(id), at = kind(w, ai), c = holding(w, at); if (!c?.used) throw new Error(`${NAME[ai]} holds nothing of this chat yet.`);

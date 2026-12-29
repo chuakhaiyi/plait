@@ -54,3 +54,54 @@ test('when the AI of a thread is gone, another takes the role over', async () =>
   await s.engine.refresh(); const id = await s.engine.send({ ai: 'claude', text: 'go' }); await s.idle(); ref = threads(s.one())[0].ref; assert.equal(threads(s.one())[0].ai, 'chatgpt'); s.engine.settings({ off: { chatgpt: true } });
   await s.engine.send({ id, ai: 'claude', text: 'and now?' }); await s.idle(); const t = threads(s.one())[0]; assert.equal(t.ai, 'claude'); assert.match(t.say.at(-1).t, /claude here/); s.end();
 });
+
+test('a thread talking directly with the user can send its conclusion straight to the main chat via send_to_main', async () => {
+  let offered = null, handoffReply = '', dupReply = '';
+  const listTools = async r => { const x = await fetch(r.hub.url, { method: 'POST', headers: { authorization: 'Bearer ' + r.hub.token }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) }); return (await x.json()).result.tools.map(t => t.name); };
+  const s = setup(async (r, on, n) => {
+    if (n === 1) { on.session('s'); await call(r, 'run_agents', { tasks: [{ title: 'Architecture plan', brief: 'Plan the ACP refactor', kind: 'ideas' }] }); on.text('Plan thread opened.'); return ok; }
+    if (n === 2) { assert.equal(r.hub, null); on.text('Initial plan ready.\nDONE'); return ok; }
+    if (n === 3) {
+      // Direct user reply in the thread gets a hub with ONLY send_to_main.
+      assert.ok(r.hub);
+      offered = await listTools(r);
+      const [first, second] = await Promise.all([
+        said(r, 'send_to_main', { message: 'Implement src/acp.js and track OpenCode in upkeep.js.' }),
+        said(r, 'send_to_main', { message: 'Duplicate should be ignored.' }),
+      ]);
+      handoffReply = first;
+      dupReply = second;
+      on.text('Sent the plan to the main chat.');
+      return ok;
+    }
+    // Main chat automatically picks up the handoff right after the thread turn ends.
+    on.session('s');
+    on.text('Implemented src/acp.js and upkeep.js.');
+    return ok;
+  });
+  await s.engine.refresh();
+  const id = await s.engine.send({ ai: 'claude', text: 'plan it' });
+  await s.idle();
+  const ref = threads(s.one())[0].ref;
+  await s.engine.tell(id, ref, 'Tell the main chat to implement our conclusion');
+  await s.idle();
+  assert.deepEqual(offered, ['send_to_main']);
+  assert.match(handoffReply, /Sent to the main chat/);
+  assert.match(dupReply, /Already sent/);
+  const w = s.one(), msgs = w.segs.flatMap(x => x.m), handoffMsg = msgs.find(m => m.r === 'you' && m.from);
+  assert.ok(handoffMsg, 'handoff message recorded in main chat');
+  assert.equal(handoffMsg.from.ref, ref);
+  assert.equal(handoffMsg.from.part, 'Architecture plan');
+  assert.equal(handoffMsg.t, 'Implement src/acp.js and track OpenCode in upkeep.js.');
+  assert.equal(threads(w)[0].say.at(-1).sent, true);
+  const mainRun = s.runs.at(-1);
+  assert.match(mainRun.text, /sent from the thread "Architecture plan"/);
+  assert.ok(!/pass_on/.test(mainRun.text), 'must not bounce handoff back to thread');
+  assert.equal(msgs.at(-1).t, 'Implemented src/acp.js and upkeep.js.');
+  // Manual toMain from UI when idle also starts the main chat directly and marks root sent.
+  await s.engine.toMain(id, ref, 'Follow-up from thread button', 'root');
+  await s.idle();
+  assert.equal(threads(s.one())[0].sent, true);
+  assert.equal(s.one().segs.flatMap(x => x.m).filter(m => m.from).length, 2);
+  s.end();
+});

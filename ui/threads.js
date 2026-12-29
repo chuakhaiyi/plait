@@ -1,4 +1,4 @@
-/* global shots, stepRow, $, I, ic, AI, esc, md, S, R, work, doing, plait, view, oops, clip, usageLine, sync, act, elapsed */
+/* global shots, stepRow, $, I, ic, AI, esc, md, S, R, work, doing, plait, view, oops, clip, usageLine, sync, act, elapsed, rich, toast, reduced */
 // Threads: helpers that work beside the chat. In the chat they part from its cord and are tied back in when they are done.
 // The card is made once and then only its rows change, so that nothing jumps or starts again while they work.
 Object.assign(I, { spark: 'M12 4c.600 4.500 3 7.200 7.500 8-4.500.800-6.900 3.500-7.500 8-.600-4.500-3-7.200-7.500-8C9 11.200 11.400 8.500 12 4', hold: 'M7.500 7.500h9v9h-9z' });
@@ -52,15 +52,16 @@ const threads = (() => {
   /* ---------- one thread, open beside the chat ---------- */
   const step = x => x.say ? `<p class="ths-say">${esc(x.say)}</p>` : stepRow(x);
   const plan = (L, open) => `<ul class="plan">${L.map(p => `<li class="p-${p.state}">${p.state === 'done' ? ic('ok') : '<i></i>'}<span>${esc(p.t)}</span></li>`).join('')}</ul>`;
+  const msgBar = (key, sent) => `<p class="tok thtok">${sent ? `<span class="thsent">${ic('ok')}Sent to main chat</span>` : ''}<button class="b ico" data-view="thcopy" data-v="${key}" aria-label="Copy" title="Copy">${ic('copy')}</button>${sent ? '' : `<button class="b thsend" data-view="thmain" data-v="${key}" title="Send this to the main chat so the main AI acts on it">${ic('back')}<span>Send to main chat</span></button>`}</p>`;
   const parts = m => {
     const s = state(m), log = m.log || [], L = [`<details class="thq"><summary>The task it got${ic('chev', 'chev')}</summary><div>${esc(m.q || 'Its program did not say.')}</div></details>`];
     if (m.tries?.length) L.push(`<p class="soft thx">${m.tries.filter(t => s !== 'bad' || t !== m.tries.at(-1)).map(t => `${AI[t.ai] || 'An AI'} tried first: ${esc(t.error)}`).join('<br>')}</p>`);
     if (m.plan?.length) L.push(plan(m.plan));
     if (log.length) { const n = log.filter(x => x.name).length; if (s === 'live' && !m.t) L.push('<div class="thl">', ...log.map(step), '</div>'); else L.push(`<details class="thl"><summary>${n ? `What it did, ${steps(m.n || n)}` : 'What it said on the way'}${ic('chev', 'chev')}</summary>${log.map(step).join('')}</details>`); }
     if (m.pics?.length) L.push(shots.strip(m.pics.map(p => ({ ...p, n: m.part || 'Picture' })), m.ai));
-    if (m.t) L.push(`<div class="msg md ${m.live && !m.say?.length ? 'wait' : ''}">${md(m.t, { live: m.live, shown: m.shown })}</div>`);
+    if (m.t) L.push(`<div class="msg md ${m.live && !m.say?.length ? 'wait' : ''}" data-thmsg="root">${md(m.t, { live: m.live, shown: m.shown })}</div>${m.live && !m.say?.length ? '' : msgBar('root', m.sent)}`);
     if (m.wrote?.length) L.push(`<p class="soft thw">${ic('file')}Changed ${m.wrote.map(p => `<button class="b" data-view="file" data-v="${esc(p)}">${esc(p.split(/[\\/]/).pop())}</button>`).join('')}</p>`);
-    for (const x of m.say || []) L.push(x.r === 'you' ? `${x.by ? `<p class="soft thx mid">${esc(AI[x.by])} gave it the next task</p>` : ''}<div class="msg you">${esc(x.t)}</div>${!x.heard && m.live && m.later?.some(y => y.at === x.at) ? '<p class="soft thx mid">Answered when this part is done</p>' : ''}` : `<div class="msg md ${x.live ? 'wait' : ''}">${md(x.t, { live: x.live, shown: x.shown })}</div>${x.error ? `<p class="soft thx">${esc(x.error)}</p>` : ''}`);
+    (m.say || []).forEach((x, i) => L.push(x.r === 'you' ? `${x.by ? `<p class="soft thx mid">${esc(AI[x.by])} gave it the next task</p>` : ''}<div class="msg you">${esc(x.t)}</div>${!x.heard && m.live && m.later?.some(y => y.at === x.at) ? '<p class="soft thx mid">Answered when this part is done</p>' : ''}` : `<div class="msg md ${x.live ? 'wait' : ''}" data-thmsg="${i}">${md(x.t, { live: x.live, shown: x.shown })}</div>${x.error ? `<p class="soft thx">${esc(x.error)}</p>` : ''}${!x.live && x.t ? msgBar(String(i), x.sent) : ''}`));
     if (m.error && s === 'bad') L.push(`<p class="thx bad">${ic('warn')}${esc(m.error)}</p>`); if (s === 'off') L.push('<p class="soft thx">You stopped this thread.</p>');
     if (s === 'live' && !(m.say?.at(-1)?.live)) { L.push(`<p class="thnow ${m.ai}"><span class="wait"></span>${esc(now(m))}</p>`); } if (s === 'wait') L.push('<p class="soft thx">It starts when one of the others is done.</p>');
     if (usageLine(m)) L.push(`<p class="tok">${usageLine(m)}</p>`); return L;
@@ -74,15 +75,52 @@ const threads = (() => {
     const [body, form] = box.children, ta = form.firstChild, go = form.lastChild; ta.value = typed.get(t.th) || ''; const can = () => { typed.set(t.th, ta.value); go.disabled = !ta.value.trim(); }; can(); ta.oninput = can;
     const send = async () => { const x = ta.value.trim(); if (!x) return; ta.value = ''; can(); try { await plait.tell(R.id, t.th, x); } catch (e) { ta.value = x; can(); oops(e); } };
     form.addEventListener('submit', e => { e.preventDefault(); e.stopPropagation(); send(); }); ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && (S.settings.enter !== 'ctrl' || e.ctrlKey)) { e.preventDefault(); send(); } };
-    let was = '', soon;
+    let was = '', soon, away = false, had = 0, tq = false;
+    const host = box.parentElement, tb = document.createElement('button');
+    tb.className = 'tail thtail'; tb.type = 'button'; tb.inert = true;
+    tb.innerHTML = '<svg viewBox="0 0 20 24" aria-hidden="true"><path d="M10 1.500C15 5 5 9 10 14V21"/><path class="tip" d="M4.500 15.800 10 21.300 15.500 15.800"/></svg><span></span>';
+    host.append(tb);
+    const sizeOf = m => (m.t?.length || 0) + (m.say || []).reduce((n, x) => n + (x.t?.length || 0) + 1, 0);
+    const placeTail = () => {
+      tq = false; const m = find(t.th); if (!m || !box.isConnected) { tb.classList.remove('on'); tb.inert = true; return; }
+      const left = box.scrollHeight - box.scrollTop - box.clientHeight, on = left > (away ? 120 : Math.max(220, box.clientHeight * .45));
+      if (on && !away) had = sizeOf(m); away = on;
+      tb.classList.toggle('on', on); tb.inert = !on; if (!on) return;
+      const live = state(m) === 'live', txt = live ? `${AI[m.ai]} is at work` : sizeOf(m) > had ? 'New answer' : '';
+      const cls = `tail thtail on ${m.ai}${live ? ' live' : ''}${txt ? ' tells' : ''}`; if (tb.className !== cls) tb.className = cls;
+      if (txt && tb.lastChild.textContent !== txt) tb.lastChild.textContent = txt;
+      tb.setAttribute('aria-label', `Go to the newest message${txt ? `. ${txt}` : ''}`); tb.title = 'Newest message (Alt+End)';
+      const o = host.getBoundingClientRect(), r = box.getBoundingClientRect(), f = form.getBoundingClientRect();
+      tb.style.left = `${(f.width ? f.left + f.width / 2 : r.left + r.width / 2) - o.left}px`;
+      tb.style.top = `${(f.width ? Math.min(f.top, r.bottom) : r.bottom) - o.top - 52}px`;
+    };
+    const soonTail = () => { if (!tq) { tq = true; requestAnimationFrame(placeTail); } };
+    const goEnd = () => {
+      const end = () => { box.scrollTop = 1e7; }; end(); requestAnimationFrame(() => { end(); requestAnimationFrame(end); });
+      if (!reduced.matches && !S.settings.still) body.animate([{ transform: 'translateY(22px)', opacity: .35 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      ta.focus({ preventScroll: true }); soonTail();
+    };
+    tb.addEventListener('click', goEnd);
+    box.addEventListener('scroll', soonTail, { passive: true });
+    const ro = new ResizeObserver(soonTail); ro.observe(box);
+    const onKey = e => { if (e.key === 'End' && e.altKey && !e.ctrlKey && away && host.contains(document.activeElement) && !document.querySelector('dialog[open]')) { e.preventDefault(); e.stopPropagation(); goEnd(); } };
+    document.addEventListener('keydown', onKey, true);
+    const sending = new Set();
+    const msgOf = v => { const m = find(t.th); return !m ? '' : v === 'root' ? m.t || '' : m.say?.[+v]?.t || ''; };
     const tick = () => {
       const m = find(t.th); if (!m) return; const low = box.scrollHeight - box.scrollTop - box.clientHeight < 80; if (body._ai !== m.ai) { body._ai = m.ai; body.className = 'thp ' + m.ai; form.className = `ask1 thf ${m.ai}`; }
-      sync(body, whole(parts(m))); ta.placeholder = m.live || m.wait ? `Write to it while it works` : `Ask ${AI[m.ai]} more about this`; if (low) box.scrollTop = 1e7; const key = state(m); if (was && was !== key) view.refresh(); was = key;
+      sync(body, whole(parts(m))); ta.placeholder = m.live || m.wait ? `Write to it while it works` : `Ask ${AI[m.ai]} more about this`; if (low) box.scrollTop = 1e7; const key = state(m); if (was && was !== key) view.refresh(); was = key; soonTail();
     }; tick();
-    return { text: () => { const m = find(t.th); return [m.t, ...(m.say || []).map(x => `${x.r === 'you' ? 'You' : AI[m.ai]}: ${x.t}`)].filter(Boolean).join('\n\n'); }, tick: () => { soon ||= setTimeout(() => { soon = 0; if (body.isConnected) tick(); }, 60); }, shut() { clearTimeout(soon); },
+    return { text: () => { const m = find(t.th); return [m.t, ...(m.say || []).map(x => `${x.r === 'you' ? 'You' : AI[m.ai]}: ${x.t}`)].filter(Boolean).join('\n\n'); }, tick: () => { soon ||= setTimeout(() => { soon = 0; if (body.isConnected) tick(); }, 60); }, shut() { clearTimeout(soon); tb.remove(); box.removeEventListener('scroll', soonTail); ro.disconnect(); document.removeEventListener('keydown', onKey, true); },
       bar: () => { const m = find(t.th) || m0, s = state(m), sib = all().filter(x => x.group && x.group === m.group), i = sib.indexOf(m); return [`<span class="ai ${m.ai}">${ic(m.ai)}${esc(AI[m.ai])}</span><span>${({ wait: 'Waits for its turn', live: 'At work', off: 'Stopped', bad: 'Not finished', done: `Done in ${took(m)}` })[s]}${m.own ? `, started by ${esc(AI[m.by])} itself` : ''}</span>`,
         `${sib.length > 1 ? `<button class="b ico" data-view="thprev" aria-label="Previous thread" title="Previous thread" ${i ? '' : 'disabled'}>${ic('back')}</button><button class="b ico turn" data-view="thnext" aria-label="Next thread" title="Next thread" ${i < sib.length - 1 ? '' : 'disabled'}>${ic('back')}</button>` : ''}${(s === 'live' || s === 'wait') && (!m.own || m.can) ? `<button class="b up" data-view="thstop">${ic('hold')}Stop</button>` : ''}`]; },
-      act: { thstop() { plait.endThread(R.id, t.th).catch(oops); }, thprev() { go2(-1); }, thnext() { go2(1); } } };
+      act: {
+        thstop() { plait.endThread(R.id, t.th).catch(oops); },
+        thprev() { go2(-1); },
+        thnext() { go2(1); },
+        thcopy(v) { const txt = msgOf(v), el = body.querySelector(`[data-thmsg="${CSS.escape(v)}"]`); if (el && txt) rich(el, txt); },
+        async thmain(v) { const txt = msgOf(v), k = `${t.th}:${v}`; if (!txt || sending.has(k)) return; sending.add(k); try { await plait.toMain(R.id, t.th, txt, v); toast('Sent to the main chat.'); } catch (e) { oops(e); } finally { sending.delete(k); } },
+      } };
     function go2(d) { const m = find(t.th), sib = all().filter(x => x.group === m.group), n = sib[sib.indexOf(m) + d]; if (n) view.thread(R.id, n.ref, t); }
   }
   return {

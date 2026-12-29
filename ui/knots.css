@@ -21,10 +21,10 @@
 .still #knots,.still #knots *{transition:none!important}.still .ks *,.still .msg.tied{animation:none!important}.still .msg.tied{box-shadow:0 0 0 3px var(--ai)}
 @media(prefers-reduced-motion:reduce){#knots,#knots *{transition:none!important}.ks *,.msg.tied{animation:none!important}.msg.tied{box-shadow:0 0 0 3px var(--ai)}}
 
-/* the loose end of the cord: back to the newest message */
-#tail{position:absolute;z-index:5;display:flex;align-items:center;justify-content:center;min-width:40px;height:40px;padding:0 11px;border-radius:20px;background:var(--lift);box-shadow:var(--edge),var(--s3);color:var(--ink);font-size:14px;font-weight:600;white-space:nowrap;opacity:0;visibility:hidden;transform:translate(-50%,12px) scale(.9);transition:opacity .2s,visibility .2s,transform .35s var(--spring)}
-#tail.on{opacity:1;visibility:visible;transform:translate(-50%,0)}#tail.on:active{transform:translate(-50%,2px) scale(.96)}
-#tail svg{flex:none;width:18px;height:22px;fill:none;stroke:var(--ai);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;overflow:visible;transition:transform .35s var(--spring)}#tail:hover svg{transform:translateY(2px)}
-#tail span{flex:none;max-width:0;overflow:hidden;opacity:0;transition:max-width .35s var(--out),margin .35s var(--out),opacity .2s}#tail.tells span{max-width:190px;margin:0 5px 0 8px;opacity:1}
-#tail.live path:first-child{stroke-dasharray:4 4;animation:tailrun .9s linear infinite}@keyframes tailrun{to{stroke-dashoffset:-16}}
-.still #tail,.still #tail *{transition:none;animation:none}@media(prefers-reduced-motion:reduce){#tail,#tail *{transition:none!important;animation:none!important}}
+/* the loose end of the cord: back to the newest message (main chat and threads) */
+#tail,.tail{position:absolute;z-index:5;display:flex;align-items:center;justify-content:center;min-width:40px;height:40px;padding:0 11px;border-radius:20px;background:var(--lift);box-shadow:var(--edge),var(--s3);color:var(--ink);font-size:14px;font-weight:600;white-space:nowrap;opacity:0;visibility:hidden;transform:translate(-50%,12px) scale(.9);transition:opacity .2s,visibility .2s,transform .35s var(--spring)}
+#tail.on,.tail.on{opacity:1;visibility:visible;transform:translate(-50%,0)}#tail.on:active,.tail.on:active{transform:translate(-50%,2px) scale(.96)}
+#tail svg,.tail svg{flex:none;width:18px;height:22px;fill:none;stroke:var(--ai);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;overflow:visible;transition:transform .35s var(--spring)}#tail:hover svg,.tail:hover svg{transform:translateY(2px)}
+#tail span,.tail span{flex:none;max-width:0;overflow:hidden;opacity:0;transition:max-width .35s var(--out),margin .35s var(--out),opacity .2s}#tail.tells span,.tail.tells span{max-width:190px;margin:0 5px 0 8px;opacity:1}
+#tail.live path:first-child,.tail.live path:first-child{stroke-dasharray:4 4;animation:tailrun .9s linear infinite}@keyframes tailrun{to{stroke-dashoffset:-16}}
+.still #tail,.still #tail *,.still .tail,.still .tail *{transition:none;animation:none}@media(prefers-reduced-motion:reduce){#tail,#tail *,.tail,.tail *{transition:none!important;animation:none!important}}

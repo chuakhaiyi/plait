@@ -47,10 +47,17 @@ const reading = (() => {
     q.replaceWith(box); return true;
   }
   function quote(q) {
-    const p = q.firstElementChild; if (p?.nodeName !== 'P') return; if (/^\[!next\]/i.test(p.textContent)) { if (!next(q)) q.remove(); return; } const m = p.firstChild?.nodeType === 3 && GIT.exec(p.firstChild.data);
-    if (!m) { const kind = label(p); if (kind) call(q, kind); return; }
-    p.firstChild.data = p.firstChild.data.slice(m[0].length); if (p.childNodes[1]?.nodeName === 'BR' && !p.firstChild.data) p.childNodes[1].remove();
-    const kind = KIND[m[1].toLowerCase()]; p.before(make('strong', 'rd-tag rd-own', m[1][0].toUpperCase() + m[1].slice(1).toLowerCase())); if (!p.textContent.trim() && !p.children.length) p.remove(); call(q, kind);
+    const p = q.firstElementChild;
+    if (p?.nodeName === 'P') {
+      if (/^\[!next\]/i.test(p.textContent)) { if (!next(q)) q.remove(); return; }
+      const m = p.firstChild?.nodeType === 3 && GIT.exec(p.firstChild.data);
+      if (m) {
+        p.firstChild.data = p.firstChild.data.slice(m[0].length); if (p.childNodes[1]?.nodeName === 'BR' && !p.firstChild.data) p.childNodes[1].remove();
+        const kind = KIND[m[1].toLowerCase()]; p.before(make('strong', 'rd-tag rd-own', m[1][0].toUpperCase() + m[1].slice(1).toLowerCase())); if (!p.textContent.trim() && !p.children.length) p.remove(); call(q, kind); return;
+      }
+      const kind = label(p); if (kind) { call(q, kind); return; }
+    }
+    q.append(button('copyQuote', 'copy', 'Copy', 'rd-qcopy'));
   }
   function para(p) {
     const n = p.textContent.length, one = p.childNodes.length === 1 && p.firstChild;
@@ -98,7 +105,8 @@ const reading = (() => {
     for (const l of all('ul,ol')) list(l);
     for (const t of all('table')) table(t, live);
     for (const a of all('a[href]')) site(a);
-    for (const e of [...box.children]) if (e.nodeName === 'P') para(e); else if (e.nodeName === 'BLOCKQUOTE') quote(e); else if (e.nodeName === 'OL') e.classList.add('rd-steps');
+    for (const e of [...box.children]) if (e.nodeName === 'P') para(e); else if (e.nodeName === 'OL') e.classList.add('rd-steps');
+    for (const e of [...all('blockquote')]) if (!e.parentElement?.closest('blockquote')) quote(e);
     for (const e of all('p:not(.rd-h),li')) split(e);
     if (!live && box.textContent.length > 1800) { const h = [...box.children].filter(e => e.matches(HEADS)); if (h.length > 2) for (const e of h) { const b = button('foldPart', 'chev', 'Fold this part', 'rd-fb'); b.setAttribute('aria-expanded', 'true'); e.append(b); } }
     return box;
@@ -122,8 +130,31 @@ const reading = (() => {
   const value = s => { const m = /[+\-−]?\s?[$€£¥₹]?\s?\d[\d,\u00a0 ]*(?:\.\d+)?/.exec(s); if (!m) return -Infinity; const n = +m[0].replace(/−/g, '-').replace(/[^\d.-]/g, ''), u = s.slice(m.index + m[0].length).trim()[0]; return n * ({ k: 1e3, K: 1e3, M: 1e6, B: 1e9, T: 1e12 }[u] || 1); }, words = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
   const calm = () => reduced.matches || document.documentElement.classList.contains('still');
   const level = h => +h.nodeName[1] || 7;
+  const inlineText = el => [...el.childNodes].map(x => x.nodeName === 'BR' ? '\n' : x.nodeType === 3 ? x.data : x.nodeName === 'UL' || x.nodeName === 'OL' ? '' : inlineText(x)).join('').trim();
+  const quoteText = el => {
+    const out = [], walk = (node, pad = '') => {
+      for (const c of node.childNodes) {
+        if (c.nodeType === 3) { const t = c.data.trim(); if (t) out.push(pad + t); continue; }
+        const n = c.nodeName;
+        if (n === 'OL' || n === 'UL') {
+          [...c.children].forEach((li, i) => {
+            const pre = n === 'OL' ? `${i + 1}. ` : '- ', t = inlineText(li).replace(/[ \t]+/g, ' ');
+            if (t) out.push(pad + pre + t);
+            for (const sub of li.children) if (sub.nodeName === 'UL' || sub.nodeName === 'OL') walk({ childNodes: [sub] }, pad + '  ');
+          });
+        }
+        else if (n === 'PRE') { out.push(c.textContent.replace(/\n$/, '')); }
+        else if (n === 'BLOCKQUOTE') { walk(c, pad); }
+        else if (n === 'P' || /^H[1-6]$/.test(n)) { const t = inlineText(c); if (t) out.push(pad + t); }
+        else { const t = inlineText(c); if (t) out.push(pad + t); }
+      }
+    };
+    walk(el);
+    return out.join('\n\n');
+  };
   reading.act = {
     nextStep(v, b) { const t = $('ask'); if (!t) return; const x = b.querySelector('span').textContent; t.value = t.value.trim() ? `${t.value.trimEnd()}\n${x}` : x; t.focus(); t.setSelectionRange(t.value.length, t.value.length); t.dispatchEvent(new InputEvent('input', { bubbles: true })); },
+    copyQuote(v, b) { const q = b.closest('blockquote'); if (!q) return; const box = reading.bare(q.cloneNode(true)), text = quoteText(box); navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([box.innerHTML], { type: 'text/html' }) })]).then(() => toast('Copied'), () => navigator.clipboard.writeText(text).then(() => toast('Copied'), () => toast('Could not copy. Select the text instead.'))); },
     wrapCode(v, b) { b.setAttribute('aria-pressed', String(b.closest('.cb').classList.toggle('wrap'))); },
     openCode(v, b) { const box = b.closest('.cb'), on = box.classList.toggle('all'); b.setAttribute('aria-expanded', String(on)); b.setAttribute('aria-label', on ? 'Show less' : b.dataset.t); if (!on) box.scrollIntoView({ block: 'nearest' }); },
     copyTable(v, b) { const t = b.closest('.rd-tab').querySelector('table'), text = [...t.rows].map(r => [...r.cells].map(c => c.textContent.trim().replace(/\s+/g, ' ')).join('\t')).join('\n'), box = make('div', '', t.cloneNode(true)); navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([reading.bare(box).innerHTML], { type: 'text/html' }) })]).then(() => toast('Table copied'), () => toast('Could not copy. Select the table instead.')); },

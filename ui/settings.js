@@ -46,9 +46,29 @@ function aiCard(a, i) {
   <div class="acts">${joinBtn(a)}<button class="b up" data-a="refresh" data-v="${a}">Check connection</button>${added ? `<button class="b" data-a="provider" data-v="${a}">Edit</button><button class="b" data-a="dropai" data-v="${a}">Remove</button>` : `<button class="b" data-a="toolsof" data-v="${a}">See its plugins and tools</button>`}</div>` : ''}</div></div></li>`;
 }
 const updateText = () => { const u = S.update || {}; return ({ checking: 'Looking for a new version.', loading: `Downloading ${esc(u.version || '')}${u.percent ? `, ${u.percent}%` : ''}.`, ready: `${esc(u.version || '')} is ready. It installs when you restart.`, latest: 'You have the newest version.', error: esc(u.error || '') })[u.state] || ''; };
-// Claude Code, Codex and the Antigravity CLI, with their versions.
-const progList = () => { const L = BUILT.filter(a => S.programs?.[a]?.version || S.programs?.[a]?.state), any = L.some(a => ['checking', 'updating'].includes(S.programs[a].state)), tell = p => ({ checking: 'Looking for a new version.', updating: `Updating${p.latest ? ` to ${esc(p.latest)}` : ''}.`, latest: p.was ? `Updated from ${esc(p.was)}.` : 'Newest version.', waiting: `${p.latest ? esc(p.latest) + ' is out' : 'Waiting to look'}. It updates when the program is not in use.`, held: `${esc(p.latest || '')} is a big change. Plait waits until it works with it.`, error: esc(p.error || 'The update did not work.') })[p.state] || (p.at ? `Checked ${clock(p.at)}.` : '');
-  return line(L.length ? L.map(a => `<span class="progv">${nm(a)} <span class="soft">${esc(PROG[a])} ${esc(S.programs[a].version)}. ${tell(S.programs[a])}</span></span>`).join('') : 'Versions', L.length ? '' : 'Look now to see which versions you have.', `<button class="b up" data-a="checkPrograms" ${any ? 'disabled' : ''}>${any ? 'Checking…' : 'Check for updates'}</button>`); };
+// Claude Code, Codex, Antigravity CLI, and any added CLI programs (such as OpenCode), with their versions.
+const progList = () => {
+  const seen = new Set();
+  const rows = [
+    ...BUILT.map(id => ({ id, key: id })),
+    ...S.settings.custom.filter(c => !c.gone && c.kind).map(c => ({ id: c.id, key: c.kind })),
+  ].filter(({ key }) => !seen.has(key) && (S.programs?.[key]?.version || S.programs?.[key]?.state) && seen.add(key));
+  const any = rows.some(({ key }) => ['checking', 'updating'].includes(S.programs[key].state));
+  const tell = p => ({
+    checking: 'Looking for a new version.',
+    updating: `Updating${p.latest ? ` to ${esc(p.latest)}` : ''}.`,
+    latest: p.was ? `Updated from ${esc(p.was)}.` : 'Newest version.',
+    pinned: 'Managed by Plait (pinned for compatibility).',
+    waiting: `${p.latest ? esc(p.latest) + ' is out' : 'Waiting to look'}. It updates when the program is not in use.`,
+    held: `${esc(p.latest || '')} is a big change. Plait waits until it works with it.`,
+    error: esc(p.error || 'The update did not work.'),
+  })[p.state] || (p.at ? `Checked ${clock(p.at)}.` : '');
+  return line(
+    rows.length ? rows.map(({ id, key }) => `<span class="progv">${nm(id)} <span class="soft">${esc(PROG[key] || key)}${S.programs[key].version ? ` ${esc(S.programs[key].version)}` : ''}. ${tell(S.programs[key])}</span></span>`).join('') : 'Versions',
+    rows.length ? '' : 'Look now to see which versions you have.',
+    `<button class="b up" data-a="checkPrograms" ${any ? 'disabled' : ''}>${any ? 'Checking…' : 'Check for updates'}</button>`,
+  );
+};
 const PARTS = {
   ais: () => `<p class="lead">The first one answers new work. When it is out or turned off, the next one is offered. Drag to reorder.</p><ul id="ais" class="sort">${S.settings.order.map(aiCard).join('')}</ul><button class="b up addai" data-a="provider">${ic('plus')}Add another AI</button>
     <div class="set tall"><div><b>What every AI should know about you</b><p>Added to every AI’s instructions, so keep it short.</p></div><textarea class="fld" data-text="about" rows="3" maxlength="2000" placeholder="For example: I study biology. Keep answers short and show your sources." aria-label="What every AI should know about you">${esc(S.settings.about)}</textarea></div>`,
@@ -124,7 +144,7 @@ function spy() {
 function mark(id) { spot = id; document.querySelectorAll('.rail button').forEach(b => b.dataset.v === id ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')); thread2(); }
 function changed(key) {
   saveSettings(); applyLook(); nav(); if (key === 'enter') part('keys');
-  part(({ theme: 'look', zoom: 'look', still: 'look', slim: 'look', tintc: 'look', depth: 'look', relay: 'together', history: 'together', edits: 'ask', web: 'ask', screen: 'ask', startup: 'about', tray: 'about', update: 'about', lean: 'about' })[key] || (/^notify/.test(key) ? 'alerts' : /^(enter|suggest)/.test(key) ? 'write' : /^sync/.test(key) ? 'sync' : 'ais'));
+  part(({ theme: 'look', zoom: 'look', still: 'look', slim: 'look', tintc: 'look', depth: 'look', relay: 'together', history: 'together', threads: 'together', edits: 'ask', web: 'ask', screen: 'ask', startup: 'about', tray: 'about', update: 'about', programs: 'about', lean: 'about' })[key] || (/^notify/.test(key) ? 'alerts' : /^(enter|suggest)/.test(key) ? 'write' : /^sync/.test(key) ? 'sync' : 'ais'));
 }
 const setAct = {
   async set(v) { const i = v.indexOf('='); if (v.startsWith('edits=') && !await allowAll(v.slice(i + 1))) return; put(v.slice(0, i), v.slice(i + 1)); changed(v.slice(0, i)); },

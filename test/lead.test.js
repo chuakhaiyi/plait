@@ -15,9 +15,21 @@ const callHub = async (r, name, a) => { const x = await fetch(r.hub.url, { metho
 test('a message that several heads do better is seen, a small one is left alone', () => {
   const of = t => spark(t)?.id;
   for (const [t, id] of [['Find me five peer reviewed sources on sleep and memory', 'find'], ['Do a literature review about coral bleaching', 'find'], ['Give me some ideas for a science fair project', 'ideas'], ['Can you fact-check this paragraph about the French revolution?', 'check'], ['What are the pros and cons of SQLite for a small shop?', 'choose'], ['Rename this setting across the whole codebase and fix what breaks', 'wide'],
-    ['I want the sign in to be easy, please look into why it fails on a clean computer today.\n\nAlso, I want you to add a page that shows how much is left of every plan and make it pretty.\n\nThen can you change how chats are imported, because it does not work for my friend at all.', 'big']]) assert.equal(of(t), id, t);
-  for (const t of ['hi', 'Thanks, that works', 'What is a mitochondrion?', 'Fix the typo in line 3', 'Just give me one idea for a title', 'Rewrite this paragraph so that it sounds friendlier', 'Find sources on sleep, but do it yourself', 'Explain how photosynthesis works for my exam', '/compare which source is best for this essay', 'Continue where you stopped', 'Why does this function return undefined?']) assert.equal(of(t), undefined, t);
+    ['I want the sign in to be easy, please look into why it fails on a clean computer today.\n\nAlso, I want you to add a page that shows how much is left of every plan and make it pretty.\n\nThen can you change how chats are imported, because it does not work for my friend at all.', 'big'],
+    ['Make the multi-part thread hint stronger so AIs delegate more reliably\nHave a fresh review thread check all these changes\nAfter all is done, build and publish these changes as 1.17.0', 'big'],
+    ['Add a copy button to blockquotes and handoff prompts so they are easy to grab. Also, fix the jump to newest button inside threads so it matches the main chat. Separately, track OpenCode in upkeep and display it under About.', 'big']]) assert.equal(of(t), id, t);
+  for (const t of ['hi', 'Thanks, that works', 'What is a mitochondrion?', 'Fix the typo in line 3', 'Just give me one idea for a title', 'Rewrite this paragraph so that it sounds friendlier', 'Find sources on sleep, but do it yourself', 'Explain how photosynthesis works for my exam', '/compare which source is best for this essay', 'Continue where you stopped', 'Why does this function return undefined?',
+    'I have no idea about this error message in the terminal.',
+    'Current stack overview:\n- React 19 on the frontend with custom CSS\n- Electron 45 desktop runtime for Windows\n- SQLite 3 local storage database\n- Node 22 LTS runtime with native tests\n- Bundled NSIS installer via 7-Zip compression',
+    'When I open the settings window and click on the About tab, I think it should\nalso show the version of OpenCode that Plait installed because I want to know\nif it needs an update or if it is pinned to an older version right now.']) assert.equal(of(t), undefined, t);
   assert.equal(spark('Find me five sources on sleep and memory', 'off'), null);
+  const two = 'Add a copy button to blockquotes and handoff prompts in reading.js.\n\nAlso, track OpenCode in upkeep.js and list it under About in settings.js.';
+  assert.equal(spark(two, 'auto'), null);
+  assert.equal(spark(two, 'more')?.id, 'big');
+  const big = spark('Extract the shared ACP v1 session core into src/acp.js and migrate opencode.\nTrack opencode pinned to OPENCODE in src/upkeep.js and About.\nRun the unit tests and add tests covering the kill-switch.');
+  assert.equal(big?.id, 'big');
+  assert.match(big.text, /in parallel with run_agents before you start/);
+  assert.match(big.text, /disjoint files/);
 });
 test('parts are spread over the AIs where other heads are the point, and kept with able ones otherwise', () => {
   const can = [{ ai: 'claude', web: true, model: l => 'c-' + l }, { ai: 'chatgpt', web: true, model: l => 'g-' + l }, { ai: 'x', web: false, model: l => 'x-' + l }], batch = (kind, n, c = can, rows = []) => { const taken = {}; return Array.from({ length: n }, () => { const p = route.pick({ kind, can: c, lead: 'claude', taken, rows }); taken[p.ai] = (taken[p.ai] || 0) + 1; return p.ai; }); };
@@ -79,6 +91,42 @@ test('the programs update while nothing uses them, and a broken one is put right
 test('a new first number waits for Plait', async () => {
   const did = [], u = createUpkeep({ programs: { has: a => a === 'claude' ? ['claude'] : null, starts: async () => ({ ok: true, say: '2.1.0' }), run: async () => { did.push(1); return { code: 0, out: '' }; } }, get: async () => ({ ok: true, json: async () => ({ version: '3.0.0' }) }), idle: () => true, on: () => true, tell() {} });
   await u.check(); assert.equal(u.now().claude.state, 'held'); assert.equal(did.length, 0);
+});
+test('pinned programs like OpenCode report version and pinned state without self-updating', async () => {
+  const did = []; let ok = true, ver = find.OPENCODE;
+  const u = createUpkeep({ programs: { has: a => a === 'opencode' ? ['C:\\plait\\opencode.exe'] : null, starts: async () => ok ? { ok: true, say: 'opencode ' + ver } : { ok: false }, run: async () => { did.push('run'); return { code: 0, out: '' }; }, install: async () => { did.push('install'); } }, get: async () => { did.push('get'); return { ok: true, json: async () => ({ version: '2.0.0' }) }; }, idle: () => true, on: () => true, tell() {} });
+  await u.check('opencode');
+  assert.equal(u.now().opencode.state, 'pinned');
+  assert.equal(u.now().opencode.version, find.OPENCODE);
+  assert.equal(u.now().opencode.pinned, find.OPENCODE);
+  assert.deepEqual(did, []);
+  ver = '2.1.0';
+  await u.check('opencode');
+  assert.equal(u.now().opencode.state, 'error');
+  assert.match(u.now().opencode.error, /not supported yet/);
+  ok = false;
+  await u.check('opencode');
+  assert.equal(u.now().opencode.state, 'error');
+  assert.match(u.now().opencode.error, /Repair/);
+});
+test('engine.idle matches kind-backed custom providers by their program kind', async () => {
+  let release;
+  const s = setup(async (r, on) => {
+    on.text('hi');
+    if (r.text.includes('hold')) await new Promise(go => { release = go; });
+    return ok;
+  });
+  const ocId = s.engine.addProvider({ name: 'OpenCode', kind: 'opencode', hue: 145 });
+  await s.engine.refresh(ocId);
+  assert.equal(s.engine.idle('opencode', true), true);
+  const p = s.engine.send({ ai: ocId, text: 'hold please' });
+  while (!release) await new Promise(r => setTimeout(r, 10));
+  assert.equal(s.engine.idle('opencode', true), false);
+  assert.equal(s.engine.idle('opencode'), false);
+  release();
+  await p; await s.idle();
+  assert.equal(s.engine.idle('opencode'), true);
+  s.end();
 });
 test('a long message that is shortened says how to read the rest', () => {
   const w = { t: 'x', files: [], sessions: {}, segs: [{ ai: 'claude', m: [{ r: 'you', t: 'Row. '.repeat(9000) }, { r: 'ai', t: 'ok' }] }] };

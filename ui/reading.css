@@ -39,8 +39,9 @@
 .md .rd-steps>li:not(:last-child)::after{content:"";position:absolute;left:-29.500px;top:28px;bottom:2px;width:8px;background:color-mix(in oklch,var(--ai,var(--soft)) 50%,transparent);-webkit-mask:var(--rd-strand) 0 0/8px 100% no-repeat;mask:var(--rd-strand) 0 0/8px 100% no-repeat}
 
 /* quotes, notes and warnings */
-.md blockquote{position:relative;margin-left:0;margin-right:0;padding:2px 0 2px 22px;background:none;border-radius:0;color:color-mix(in oklch,var(--ink) 86%,var(--soft))}.md blockquote::before{content:"";position:absolute;left:3px;top:4px;bottom:4px;width:8px;background:color-mix(in oklch,var(--soft) 55%,transparent);-webkit-mask:var(--rd-cord) 0 0/8px 11px no-repeat round;mask:var(--rd-cord) 0 0/8px 11px no-repeat round}
+.md blockquote{position:relative;margin-left:0;margin-right:0;padding:2px 34px 2px 22px;background:none;border-radius:0;color:color-mix(in oklch,var(--ink) 86%,var(--soft))}.md blockquote::before{content:"";position:absolute;left:3px;top:4px;bottom:4px;width:8px;background:color-mix(in oklch,var(--soft) 55%,transparent);-webkit-mask:var(--rd-cord) 0 0/8px 11px no-repeat round;mask:var(--rd-cord) 0 0/8px 11px no-repeat round}
 .md blockquote>*,.rd-call>div>*{margin:0 0 .6em}.md blockquote>:last-child,.rd-call>div>:last-child{margin-bottom:0}
+.rd-qcopy{position:absolute!important;top:0;right:0;z-index:2;width:30px!important;min-height:30px!important;background:var(--lift)!important;box-shadow:var(--edge),var(--s1);opacity:0;transition:opacity .15s}.rd-qcopy .i{width:16px;height:16px}.md blockquote:hover>.rd-qcopy,.rd-qcopy:focus-visible{opacity:1}.md.wait blockquote>.rd-qcopy{opacity:0;pointer-events:none}
 .rd-call{--c:var(--rd-note);display:grid;grid-template-columns:20px minmax(0,1fr);gap:11px;padding:11px 15px 12px 13px;border-radius:14px;background:color-mix(in oklch,var(--c) 9%,transparent)}.rd-call>.i{width:20px;height:20px;margin-top:2px;color:var(--c)}
 .rd-tip{--c:var(--rd-tip)}.rd-point{--c:var(--rd-point)}.rd-warn{--c:var(--rd-warn)}.rd-tag{color:var(--c)}.rd-own{display:block;margin-bottom:.1em!important}
 

@@ -1,0 +1,145 @@
+// Shared Agent Client Protocol (ACP v1) session core used by CLI backends such as OpenCode and Antigravity.
+const { randomUUID } = require('node:crypto'), { acpPictures } = require('./shots');
+
+/* What an AI shows of its work, for every vendor. It is never part of the answer, and anything unexpected in it is skipped. */
+const STATE = { completed: 'done', inProgress: 'now', in_progress: 'now', pending: 'todo' };
+// null when there is nothing usable, so that a broken plan does not wipe the last good one. A long plan loses its oldest finished steps first.
+function steps(list, name) {
+  if (!Array.isArray(list)) return null;
+  const L = list.filter(x => typeof x?.[name] === 'string' && x[name].trim() && Object.hasOwn(STATE, x.status)).map(x => ({ t: x[name].trim().slice(0, 200), state: STATE[x.status] }));
+  let over = L.length - 20;
+  return L.length || !list.length ? L.filter(x => !(over > 0 && x.state === 'done' && over--)).slice(0, 20) : null;
+}
+// rest(): the thought has ended. A new id also starts a new thought.
+function view(on) {
+  let said = false, gap = false, last, was;
+  return {
+    think(text, id) { if (typeof text !== 'string' || !text) return; const fresh = said && (gap || id !== last); said = true; gap = false; last = id; on.think?.(fresh ? '\n\n' + text : text); },
+    rest() { gap = true; },
+    plan(list) { const now = JSON.stringify(list); if (!list || now === was) return; was = now; on.plan?.(list); },
+  };
+}
+// The Agent Client Protocol, version 1. messageId is optional there, so an answer or a tool also ends a thought.
+function acpView(on) {
+  const v = view(on);
+  return u => {
+    if (u?.sessionUpdate === 'agent_thought_chunk' && u.content?.type === 'text') v.think(u.content.text, u.messageId);
+    if (u?.sessionUpdate === 'agent_message_chunk' || u?.sessionUpdate === 'tool_call') v.rest();
+    if (u?.sessionUpdate === 'plan') v.plan(steps(u.entries, 'content'));
+  };
+}
+
+const acpMcp = hub => hub ? [{ type: 'http', name: 'plait', url: hub.url, headers: [{ name: 'Authorization', value: `Bearer ${hub.token}` }] }] : [];
+const acpInit = (c, version = '1') => c.call('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'plait', version } });
+
+// Shared ACP v1 connection: JSON-RPC handshake, session/new or session/resume, permission gating,
+// session/update routing, optional unapproved edit/execute kill-switch, and turn/steer lifecycle.
+function acpSession({
+  label, rpc, kill, spawn, clientVersion = '1', onChild, session: resumeId, sessionParams, configure,
+  permit, allowAlways = false, strictGuard = false, guardError, onToolCall, onToolUpdate, failText,
+  helpers, messageId = false, canSteer = false, hold = 0, patient = false, onTurnEnd, onError, closeError, consult = false,
+}) {
+  let child, c, cur = null, session, model = '';
+  const conn = { dead: false };
+  const end = r => { const x = cur; if (!x) return; x.kids?.close(r.ok); cur = null; x.resolve({ model, ...r }); };
+  const request = async (method, p) => {
+    if (method !== 'session/request_permission') throw new Error('Not supported');
+    const t = p.toolCall || {}, x = cur, ok = !!(await permit(p, x));
+    if (ok && t.toolCallId && x) x.allowed.set(t.toolCallId, t.kind || '*');
+    const pick = k => (p.options || []).find(x => x.kind === k);
+    const choice = pick(ok ? 'allow_once' : 'reject_once') || (ok && allowAlways && pick('allow_always'));
+    return { outcome: choice ? { outcome: 'selected', optionId: choice.optionId } : { outcome: 'cancelled' } };
+  };
+  // Belt and braces: if an ACP backend ever completes an edit or execute tool without Plait approving it, stop immediately.
+  const guard = u => {
+    if (!strictGuard || u.status !== 'completed') return false;
+    const id = u.toolCallId, k = (id && cur.kinds.get(id)) || u.kind, permitted = id ? cur.allowed.get(id) : undefined;
+    if (['edit', 'execute'].includes(k)) {
+      if (permitted === k || permitted === '*') { cur.allowed.delete(id); return false; }
+      end({ ok: false, error: guardError || `${label} changed something without asking Plait first, so Plait stopped it. Look at what it did, and update Plait before you use ${label} again.` });
+      conn.close();
+      return true;
+    }
+    if (id) cur.allowed.delete(id);
+    return false;
+  };
+  const note = (method, p) => {
+    const u = p.update;
+    if (method !== 'session/update' || !u || !cur?.asked || (p.sessionId && p.sessionId !== session)) return;
+    cur.show(u);
+    cur.kids?.got(u);
+    const isTool = u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update';
+    if (isTool && u.toolCallId && u.kind) cur.kinds.set(u.toolCallId, u.kind);
+    if (isTool && guard(u)) return;
+    if (cur.kids?.mine(u) || cur.kids?.has?.(u.toolCallId)) return;
+    if (u.sessionUpdate === 'usage_update' && u.used > 0) return cur.on.context?.({ used: u.used, size: u.size || 0 });
+    if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') return cur.on.text(u.content.text);
+    if (u.sessionUpdate === 'tool_call') {
+      if (u.toolCallId && u.kind) cur.seen.set(u.toolCallId, u.kind);
+      return onToolCall?.(u, cur);
+    }
+    if (u.sessionUpdate !== 'tool_call_update') return;
+    const id = u.toolCallId;
+    onToolUpdate?.(u, cur);
+    if (id && u.kind && !cur.seen.has(id)) cur.seen.set(id, u.kind);
+    if (u.status === 'completed') cur.on.result?.(id, true, '', acpPictures({ content: u.content, locations: u.locations }));
+    if (u.status === 'failed') cur.on.result?.(id, false, failText ? failText(u) : String(u.rawOutput?.error || u.content?.[0]?.content?.text || ''));
+  };
+  const ready = (async () => {
+    child = spawn();
+    if (conn.dead) { kill(child); throw new Error('Stopped.'); }
+    c = rpc(child, { request, note });
+    onChild?.(child, { end, close: () => conn.close(), active: () => !!cur });
+    child.on('error', () => { conn.dead = true; }).on('close', () => {
+      conn.dead = true;
+      end({ ok: false, error: (closeError ? closeError(child) : child.errors.trim()) || `${label} closed before it finished.` });
+    });
+    await acpInit(c, clientVersion);
+    if (conn.dead) { kill(child); throw new Error('Stopped.'); }
+    const at = sessionParams();
+    const s = resumeId ? { sessionId: resumeId, ...(await c.call('session/resume', { sessionId: resumeId, ...at })) } : await c.call('session/new', at);
+    session = s.sessionId;
+    model = (await configure?.(c, s)) ?? '';
+  })();
+  ready.catch(() => {});
+  const failed = (x, n) => async e => {
+    if (cur !== x || (n !== undefined && x.n !== n)) return;
+    let info = { error: e.message, missing: e.missing };
+    if (onError) try { info = await onError(e, x.on); } catch { /* keep original error */ }
+    end({ ok: false, ...info });
+    conn.close();
+  };
+  const prompt = (x, text) => {
+    const n = ++x.n, { on } = x;
+    (async () => {
+      const r = await c.call('session/prompt', { sessionId: session, ...(messageId && { messageId: randomUUID() }), prompt: [{ type: 'text', text }] });
+      const u = r.usage || {}, ok = r.stopReason === 'end_turn', t = x.tokens;
+      t.in += (u.inputTokens || 0) + (u.cachedReadTokens || 0);
+      t.cached += u.cachedReadTokens || 0;
+      t.out += (u.outputTokens || 0) + (u.thoughtTokens || 0);
+      if (cur !== x || x.n !== n) return;
+      end({ ok, error: ok ? '' : `${label} stopped: ${r.stopReason}`, tokens: t });
+      await onTurnEnd?.(on);
+    })().catch(failed(x, n));
+  };
+  conn.turn = (text, on) => new Promise(resolve => {
+    const x = cur = { on, resolve, n: 0, seen: new Map(), kinds: new Map(), allowed: new Map(), tokens: { in: 0, cached: 0, out: 0 }, show: acpView(on) };
+    (async () => {
+      await ready;
+      if (cur !== x) return;
+      if (helpers) x.kids = helpers(on, () => session);
+      if (!consult) on.session?.(session);
+      x.asked = true;
+      prompt(x, text);
+    })().catch(failed(x));
+  });
+  if (canSteer) {
+    conn.hold = hold;
+    conn.patient = patient;
+    conn.steer = async (text, heard) => { if (!cur?.asked || conn.dead) return false; prompt(cur, text); heard(); return true; };
+  }
+  conn.close = () => { conn.dead = true; end({ ok: false, error: 'Stopped.' }); kill(child); };
+  return conn;
+}
+
+module.exports = { steps, view, acpView, acpMcp, acpInit, acpSession };

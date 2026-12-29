@@ -1,7 +1,7 @@
 // The three AIs. Each one is the vendor's own program, unmodified, signed in by the user.
 // Plait never sees or stores a password or login token.
 const { spawn, execFile } = require('node:child_process');
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { find, PROGRAM } = require('./find'), { privateIp } = require('./address'), opencode = require('./opencode'), { steps, view, acpView } = opencode, { claudeHelpers, codexHelpers, geminiHelpers } = require('./helpers'), { pictures, acpPictures } = require('./shots');
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { find, PROGRAM } = require('./find'), { privateIp } = require('./address'), opencode = require('./opencode'), { steps, view, acpView, acpMcp, acpInit, acpSession } = require('./acp'), { claudeHelpers, codexHelpers, geminiHelpers } = require('./helpers'), { pictures } = require('./shots');
 
 const home = os.homedir();
 const live = new Set();
@@ -261,6 +261,7 @@ function chatgpt(o) {
   let c, early, cur = null, thread, model = ''; const conn = { dead: false };
   const end = r => { const x = cur; if (!x) return; x.kids.close(r.ok); cur = null; x.resolve({ tokens: x.tokens, model, ...r }); };
   const request = async (method, p) => {
+    if (method === 'mcpServer/elicitation/request' && p.serverName === 'plait') return { action: 'accept', content: {} }; // Plait asks for itself, see engine.js
     if (o.consult && cur && o.may && method === 'item/fileChange/requestApproval' && !p.grantRoot) { const files = cur.files.get(p.itemId) || []; return { decision: files.length && o.may(files.flatMap(f => [f.path, f.kind?.move_path].filter(Boolean))) ? 'accept' : 'decline' }; }
     if (o.consult || !cur) { if (method === 'mcpServer/elicitation/request') return { action: 'decline' }; if (method === 'item/permissions/requestApproval') return { permissions: {} }; return { decision: 'decline' }; }
     const { on } = cur;
@@ -376,72 +377,45 @@ const agyWindows = u => (u?.command?.data?.groups || []).filter(g => /gemini/i.t
 const agyUsage = async () => agyWindows(await json('gemini', ['usage', '--json']));
 async function agyOpen(cwd, handlers, dir, born) {
   const child = open('gemini', ['acp', ...(dir ? ['--gemini-dir', dir] : [])], { cwd, born }), c = rpc(child, handlers);
-  await c.call('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'plait', version: '0.1.0' } });
+  await acpInit(c, '0.1.0');
   return { child, ...c, close: () => kill(child) };
 }
 const geminiOnly = s => (s.models?.availableModels || []).filter(m => /^gemini/.test(m.modelId));
 let agyAsked = 0;
 // Any address on this computer or the home network in a request, so that it is never opened without asking.
-const nearby = raw => { const links = JSON.stringify(raw).match(/https?:\/\/[^\s"'\\]+/gi) || []; return !links.length || links.some(l => { try { const h = new URL(l).hostname.replace(/^\[|\]$/g, ''); return privateIp(h) || !h.includes('.') || /\.(local|lan|home|internal|localhost)$/i.test(h); } catch { return true; } }); };
+const nearby = raw => { const links = JSON.stringify(raw).match(/https?:\/\/[^\s"'\\]+/gi) || []; return !links.length || links.some(l => { try { const h = new URL(l).hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, ''); return !h || privateIp(h) || !h.includes('.') || /\.(local|lan|home|internal|localhost)$/i.test(h); } catch { return true; } }); };
 // light is a folder of Plait's own here: Antigravity reads plugins and rules from the folder it is given, and has no switch for them.
 function gemini(o) {
-  let c, early, cur = null, session, model = ''; const conn = { dead: false };
-  const end = r => { const x = cur; if (!x) return; x.kids?.close(r.ok); cur = null; x.resolve({ model, ...r }); };
-  const request = async (method, p) => {
-    if (method !== 'session/request_permission') throw new Error('Plait does not support this request.');
-    const t = p.toolCall || {}, pick = k => p.options.find(x => x.kind === k), file = t.kind === 'edit' ? t.locations?.[0]?.path : undefined;
-    // Plait asks for its own tools itself, see engine.js. The whole call must look right, so that no other tool can pass by naming Plait in its input.
-    const raw = t.rawInput || {}, plait = o.hub && t.name === 'call_mcp_tool' && raw.ServerName === 'plait' && /^[\w-]+$/.test(raw.ToolName) && Object.keys(raw).every(k => ['ServerName', 'ToolName', 'Arguments'].includes(k));
-    const wants = [...(t.locations || []).map(l => l.path), ...Object.entries(raw).filter(([k, v]) => /(file|path)$/i.test(k) && typeof v === 'string').map(([, v]) => v)];
-    const ok = plait || (o.web === 'allow' && t.kind === 'fetch' && !nearby(raw)) || (o.consult && t.kind === 'edit' && t.locations?.length && !!o.may?.(wants)) || (o.consult || !cur ? (t.kind === 'search' && !(t.locations || []).some(l => path.relative(o.cwd, path.resolve(o.cwd, l.path)).startsWith('..') || path.isAbsolute(path.relative(o.cwd, path.resolve(o.cwd, l.path))))) || (o.consult === 'agent' && t.kind === 'read' && t.locations?.length && t.locations.every(l => !path.relative(o.cwd, path.resolve(o.cwd, l.path)).startsWith('..') && !path.isAbsolute(path.relative(o.cwd, path.resolve(o.cwd, l.path))))) : (await cur.on.ask({ kind: 'tool', name: (t.name || t.kind || 'Tool').replace(/_/g, ' '), detail: t.title || '', path: file, paths: t.kind === 'edit' ? wants : undefined, full: t.rawInput ? JSON.stringify(t.rawInput, null, 2) : t.title || '' })).ok);
-    const choice = pick(ok ? 'allow_once' : 'reject_once') || (ok && pick('allow_always'));
-    return { outcome: choice ? { outcome: 'selected', optionId: choice.optionId } : { outcome: 'cancelled' } };
-  };
-  const note = (method, p) => {
-    const u = p.update; if (method !== 'session/update' || !u || !cur?.asked || (p.sessionId && p.sessionId !== session)) return; cur.show(u); cur.kids.got(u); if (cur.kids.mine(u)) return; if (u.sessionUpdate === 'usage_update' && u.used > 0) cur.on.context?.({ used: u.used, size: u.size || 0 });
-    if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') cur.on.text(u.content.text);
-    if (u.sessionUpdate === 'tool_call') cur.on.tool?.({ id: u.toolCallId, name: (u.name || u.kind || 'Tool').replace(/_/g, ' '), detail: (u.title || '').slice(0, 300), path: u.kind === 'edit' ? u.locations?.[0]?.path : undefined }); if (u.sessionUpdate === 'tool_call_update' && u.status === 'failed') cur.on.result?.(u.toolCallId, false, JSON.stringify(u.rawOutput || u.content || '')); else if (u.sessionUpdate === 'tool_call_update' && u.status === 'completed') cur.on.result?.(u.toolCallId, true, '', acpPictures(u));
-  };
-  const ready = (async () => {
-    if (o.light) fs.mkdirSync(o.light, { recursive: true });
-    c = await agyOpen(o.cwd, { request, note }, o.light, x => { early = x; });
-    if (conn.dead) { c.close(); throw new Error('Stopped.'); }
-    c.child.on('close', () => { conn.dead = true; end({ ok: false, error: c.child.errors.trim() || 'Gemini closed before it finished.' }); });
-    const setup = { cwd: o.cwd, mcpServers: o.hub ? [{ type: 'http', name: 'plait', url: o.hub.url, headers: [{ name: 'Authorization', value: `Bearer ${o.hub.token}` }] }] : [], ...(o.system && { _meta: { antigravity: { systemPrompt: { append: o.system } } } }) };
-    const s = o.session ? { sessionId: o.session, ...(await c.call('session/resume', { sessionId: o.session, ...setup })) } : await c.call('session/new', setup);
-    const own = geminiOnly(s), current = s.models?.currentModelId;
-    // Antigravity can also serve other companies' models. Here "Gemini" must mean Gemini.
-    const want = o.model || (own.length && !own.some(m => m.modelId === current) ? own[0].modelId : '');
-    if (want) await c.call('session/set_model', { sessionId: s.sessionId, modelId: want });
-    session = s.sessionId; model = want || current || '';
-  })();
-  ready.catch(() => {});
-  conn.turn = (text, on) => new Promise(resolve => {
-    cur = { on, resolve, n: 0, tokens: { in: 0, cached: 0, out: 0 }, show: acpView(on) };
-    (async () => { await ready; if (!o.consult) on.session?.(session); if (cur) { cur.kids = geminiHelpers(on, path.join(o.light || path.join(home, '.gemini'), 'antigravity-cli', 'brain'), () => session); cur.asked = true; prompt(text); } })().catch(failed(on));
-  });
-  // A second prompt joins the running work: Antigravity ends the first call at once and goes on with both. So only the newest call ends the turn.
-  const prompt = text => {
-    const x = cur, n = ++x.n, { on } = x;
-    (async () => {
-      const r = await c.call('session/prompt', { sessionId: session, prompt: [{ type: 'text', text }] }), u = r.usage || {}, ok = r.stopReason === 'end_turn', t = x.tokens;
-      t.in += (u.inputTokens || 0) + (u.cachedReadTokens || 0); t.cached += u.cachedReadTokens || 0; t.out += u.outputTokens || 0;
-      if (cur !== x || x.n !== n) return;
-      end({ ok, error: ok ? '' : `Gemini stopped: ${r.stopReason}`, tokens: t });
-      if (Date.now() - agyAsked > 300000) { agyAsked = Date.now(); on.usage?.(await agyUsage()); } // asking starts another program
-    })().catch(e => { if (cur === x && x.n === n) return failed(on)(e); });
-  };
-  const failed = on => async e => {
+  return acpSession({
+    label: 'Gemini', rpc, kill, clientVersion: '0.1.0', consult: !!o.consult, session: o.session, allowAlways: true, strictGuard: false, canSteer: true, hold: HOLD, patient: true,
+    spawn: () => { if (o.light) fs.mkdirSync(o.light, { recursive: true }); return open('gemini', ['acp', ...(o.light ? ['--gemini-dir', o.light] : [])], { cwd: o.cwd }); },
+    sessionParams: () => ({ cwd: o.cwd, mcpServers: acpMcp(o.hub), ...(o.system && { _meta: { antigravity: { systemPrompt: { append: o.system } } } }) }),
+    async configure(c, s) {
+      const own = geminiOnly(s), current = s.models?.currentModelId;
+      // Antigravity can also serve other companies' models. Here "Gemini" must mean Gemini.
+      const want = o.model || (own.length && !own.some(m => m.modelId === current) ? own[0].modelId : '');
+      if (want) await c.call('session/set_model', { sessionId: s.sessionId, modelId: want });
+      return want || current || '';
+    },
+    async permit(p, cur) {
+      const t = p.toolCall || {}, file = t.kind === 'edit' ? t.locations?.[0]?.path : undefined;
+      // Plait asks for its own tools itself, see engine.js. The whole call must look right, so that no other tool can pass by naming Plait in its input.
+      const raw = t.rawInput || {}, plait = o.hub && t.name === 'call_mcp_tool' && raw.ServerName === 'plait' && /^[\w-]+$/.test(raw.ToolName) && Object.keys(raw).every(k => ['ServerName', 'ToolName', 'Arguments'].includes(k));
+      const wants = [...(t.locations || []).map(l => l.path), ...Object.entries(raw).filter(([k, v]) => /(file|path)$/i.test(k) && typeof v === 'string').map(([, v]) => v)];
+      return plait || (o.web === 'allow' && t.kind === 'fetch' && !nearby(raw)) || (o.consult && t.kind === 'edit' && t.locations?.length && !!o.may?.(wants)) || (o.consult || !cur ? (t.kind === 'search' && !(t.locations || []).some(l => path.relative(o.cwd, path.resolve(o.cwd, l.path)).startsWith('..') || path.isAbsolute(path.relative(o.cwd, path.resolve(o.cwd, l.path))))) || (o.consult === 'agent' && t.kind === 'read' && t.locations?.length && t.locations.every(l => !path.relative(o.cwd, path.resolve(o.cwd, l.path)).startsWith('..') && !path.isAbsolute(path.relative(o.cwd, path.resolve(o.cwd, l.path))))) : (await cur.on.ask({ kind: 'tool', name: (t.name || t.kind || 'Tool').replace(/_/g, ' '), detail: t.title || '', path: file, paths: t.kind === 'edit' ? wants : undefined, full: t.rawInput ? JSON.stringify(t.rawInput, null, 2) : t.title || '' })).ok);
+    },
+    onToolCall: (u, cur) => cur.on.tool?.({ id: u.toolCallId, name: (u.name || u.kind || 'Tool').replace(/_/g, ' '), detail: (u.title || '').slice(0, 300), path: u.kind === 'edit' ? u.locations?.[0]?.path : undefined }),
+    failText: u => JSON.stringify(u.rawOutput || u.content || ''),
+    helpers: (on, getSession) => geminiHelpers(on, path.join(o.light || path.join(home, '.gemini'), 'antigravity-cli', 'brain'), getSession),
+    // asking starts another program
+    async onTurnEnd(on) { if (Date.now() - agyAsked > 300000) { agyAsked = Date.now(); on.usage?.(await agyUsage()); } },
+    async onError(e, on) {
       // Antigravity reports a used-up quota as plain text, so the usage figures decide.
       let limit = null;
       if (/quota|limit|exhaust|429/i.test(e.message)) { const w = await agyUsage(); on.usage?.(w); const out = w.find(x => x.left <= 0); if (out) limit = { resets: out.resets }; }
-      end({ ok: false, error: e.message, limit, refused: !limit && refusal(e.message) }); conn.close();
-  };
-  // It drops the whole turn when a message arrives while it waits for a yes, so messages wait for your answer first.
-  conn.hold = HOLD; conn.patient = true;
-  conn.steer = async (text, heard) => { if (!cur?.asked || conn.dead) return false; prompt(text); heard(); return true; };
-  conn.close = () => { conn.dead = true; end({ ok: false, error: 'Stopped.' }); kill(c?.child || early); };
-  return conn;
+      return { error: e.message, missing: e.missing, limit, refused: !limit && refusal(e.message) };
+    },
+  });
 }
 async function agyInfo(cwd) {
   let commands = [];
@@ -463,4 +437,4 @@ async function info(ai, cwd) {
   try { return await INFO[ai](cwd); } catch (e) { return { state: e.missing ? 'missing' : 'error', error: ODD.test(e.message) ? `The ${PROGRAM[ai]} program on this computer is too old or damaged, and does not know what Plait asks for. Press Repair.` : e.message, windows: [], commands: [], models: [], mcp: [], plugins: [] }; }
 }
 
-module.exports = { find, PROGRAM, codexOpen, agyOpen, connect, refusal, info, codexLogin, kill, killAll, claudeWindows, codexWindows, agyWindows, toolLine, claudeView, codexView };
+module.exports = { find, PROGRAM, codexOpen, agyOpen, connect, refusal, info, codexLogin, kill, killAll, claudeWindows, codexWindows, agyWindows, toolLine, claudeView, codexView, nearby };

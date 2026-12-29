@@ -484,7 +484,11 @@ button.aim,.aim>.nl{background:var(--lift);box-shadow:var(--edge),var(--s2);tran
 @keyframes cordFlow{to{stroke-dashoffset:-40}}
 @keyframes knotBreathe{50%{transform:scale(1.13)}}
 
-/* recall & edit on the last sent message */
+/* recall & edit on the last sent message, and messages handed off from a thread */
+.from-th{display:flex;justify-content:flex-end;margin:6px 0 -2px}
+.from-th .b{min-height:26px;padding:0 9px;border-radius:9px;font-size:12.5px;font-weight:550;color:var(--soft);gap:5px;max-width:100%}
+.from-th .b .i{width:14px;height:14px;color:var(--ai)}.from-th .b span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.from-th .b:hover,.from-th .b:focus-visible{color:var(--ink)}
 .you-acts{display:flex;justify-content:flex-end;align-items:center;gap:4px;margin:-2px 0 6px}
 .b.recall{min-height:28px;padding:0 9px;border-radius:9px;font-size:13px;font-weight:500;color:var(--soft);gap:5px}
 .b.recall .i{width:14px;height:14px}

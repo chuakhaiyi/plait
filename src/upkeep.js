@@ -1,8 +1,9 @@
 // Keeps the AIs' own programs up to date, as Plait does with itself. Each program updates the way it was installed. It happens only while nothing works with it,
 // and afterwards it has to start: if it does not, it is put in again from its makers.
-const { execFile } = require('node:child_process'), os = require('node:os'), path = require('node:path'), { newer } = require('./update');
+const { execFile } = require('node:child_process'), os = require('node:os'), path = require('node:path'), { newer } = require('./update'), { OPENCODE } = require('./find');
 const NPM = { claude: '@anthropic-ai/claude-code', chatgpt: '@openai/codex' }; // where their newest version can be looked up without starting anything
-const WINGET = { claude: 'Anthropic.ClaudeCode', chatgpt: 'OpenAI.Codex', gemini: 'Google.AntigravityCLI' }, IMAGE = { chatgpt: 'codex.exe', gemini: 'agy.exe' }; // Claude Code keeps each version in a file of its own, so it may run
+const WINGET = { claude: 'Anthropic.ClaudeCode', chatgpt: 'OpenAI.Codex', gemini: 'Google.AntigravityCLI' }, PINNED = { opencode: OPENCODE }, IMAGE = { chatgpt: 'codex.exe', gemini: 'agy.exe' }; // Claude Code keeps each version in a file of its own, so it may run
+const TRACKED = [...Object.keys(WINGET), ...Object.keys(PINNED)];
 const DAY = 864e5, REST = 3 * 60000, num = s => String(s || '').match(/\d+\.\d+\.\d+/)?.[0] || '';
 // Only this copy counts: the ChatGPT app, for example, brings a codex.exe of its own that is always running.
 function homes(cmd) {
@@ -13,13 +14,18 @@ const runningNow = (image, cmd) => new Promise(ok => execFile('powershell', ['-N
 
 // programs: programs.js. idle(ai, now): whether the AI may be taken away for a minute; it also lets go of a program kept open. on(): the setting. saved: what was known before, keep(x) stores it.
 function createUpkeep({ programs, get, idle, on, tell, saved = {}, keep = () => {}, alive = runningNow, freed = () => {}, settle = 1500, clock = Date.now, refreshed = () => {} }) {
-  const now = Object.fromEntries(Object.keys(WINGET).map(a => [a, { version: saved[a]?.version || '', at: saved[a]?.at || 0, state: '' }])), busy = new Map(); let quietSince = clock();
+  const now = Object.fromEntries(TRACKED.map(a => [a, { version: saved[a]?.version || '', at: saved[a]?.at || 0, state: '' }])), busy = new Map(); let quietSince = clock();
   const say = (a, x) => { Object.assign(now[a], x); keep(Object.fromEntries(Object.entries(now).map(([k, v]) => [k, { version: v.version, at: v.at }]))); tell(now); };
   async function latest(a, signal) { if (!NPM[a]) return ''; try { const r = await get(`https://registry.npmjs.org/${NPM[a]}/latest`, { signal: signal || AbortSignal.timeout(15000) }); return r.ok ? num((await r.json()).version) : ''; } catch { return ''; } }
   async function one(a) {
     const cmd = programs.has(a); if (!cmd) return say(a, { state: '', version: '' });
-    say(a, { state: 'checking', error: '' }); const was = await programs.starts(a), v = was.version || num(was.say), top = await latest(a);
+    say(a, { state: 'checking', error: '' }); const was = await programs.starts(a), v = was.version || num(was.say);
     if (!was.ok) return say(a, { state: 'error', version: '', at: clock(), error: 'It does not start. Press Repair under Your AIs.' });
+    if (PINNED[a]) {
+      if (v && v.split('.')[0] !== PINNED[a].split('.')[0]) return say(a, { state: 'error', version: v, pinned: PINNED[a], at: clock(), error: `Version ${v} is not supported yet. Press Repair under Your AIs to add ${PINNED[a]} beside it.` });
+      return say(a, { state: 'pinned', version: v, pinned: PINNED[a], at: clock(), error: '' });
+    }
+    const top = await latest(a);
     if (top && !newer(top, v)) return say(a, { state: 'latest', version: v, latest: top, at: clock(), error: '' });
     // A new first number may work differently, and then Plait has to be ready for it.
     if (top && top.split('.')[0] !== v.split('.')[0]) return say(a, { state: 'held', version: v, latest: top, at: clock() });
