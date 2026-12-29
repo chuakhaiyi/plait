@@ -377,17 +377,46 @@ test('send_to_main targets live AI reply, falls back from removed AI, and rolls 
   s.end();
 });
 
-test('a thread put away gets no new work, keeps its record, and comes back when asked or written to', async () => {
+test('one thread answer sent by hand does not swallow the ones before it', async () => {
+  let n = 0; const s = setup(async (r, on) => {
+    if (r.hub && !r.thread && /^go$/m.test(r.text)) { on.session('s'); await call(r, 'run_agents', { tasks: [{ title: 'Sleep', brief: 'Find papers', kind: 'find' }] }); }
+    on.text(/talks to you directly/.test(r.text) ? `Reply ${++n}.` : 'ok'); return ok;
+  });
+  await s.engine.refresh(); const id = await s.engine.send({ ai: 'claude', text: 'go' }); await s.idle(); const ref = threads(s.one())[0].ref;
+  for (const q of ['first question', 'second question']) { await s.engine.tell(id, ref, q); await s.idle(); }
+  const m = () => threads(s.one())[0], base = m().told; assert.equal(base, 0, 'talking to a thread leaves the main AI unaware');
+  await s.engine.toMain(id, ref, 'Reply 2.', 3); await s.idle();
+  const got = s.runs.at(-1).text.match(/<thread_updates>[^]*<\/thread_updates>/)?.[0] || ''; assert.match(got, /Reply 1\./, 'the unsent one goes along'); assert.doesNotMatch(got, /Reply 2\./, 'the sent one is not told twice'); assert.equal(m().told, 4);
+  await s.engine.send({ id, ai: 'claude', text: 'thanks' }); await s.idle(); assert.doesNotMatch(s.runs.at(-1).text, /<thread_updates>/); s.end();
+});
+
+test('a thread put away only leaves your list: the AI still knows it, gives it work, and then it comes back', async () => {
   const s = setup(async (r, on) => {
     if (!r.hub) { on.text('Found it.\nDONE'); return ok; } on.session('s');
     if (/^go$/m.test(r.text)) await call(r, 'run_agents', { tasks: [{ title: 'Papers on sleep', brief: 'Find papers on sleep', kind: 'find' }, { title: 'Prices of rivals', brief: 'Compare the prices', kind: 'find' }] });
-    if (/^again$/m.test(r.text)) r.got = [await call(r, 'run_agents', { tasks: [{ thread: threads(s.one())[0].ref, title: 'x', brief: 'More papers', kind: 'find' }] }), await call(r, 'pass_on', { thread: threads(s.one())[0].ref })];
+    if (/^again$/m.test(r.text)) r.got = await said(r, 'run_agents', { tasks: [{ title: 'Papers on sleep', brief: 'More papers', kind: 'find' }] });
     on.text('ok'); return ok;
   });
   await s.engine.refresh(); const id = await s.engine.send({ ai: 'claude', text: 'go' }); await s.idle(); const refs = threads(s.one()).map(m => m.ref), at = s.engine.state().works[0].at;
-  assert.equal(s.engine.putAway(id, refs), 2); assert.equal(s.engine.putAway(id, refs), 0, 'only once'); assert.ok(threads(s.one()).every(m => m.away && m.t)); assert.equal(s.engine.state().works[0].at, at, 'the chat does not move up'); assert.equal(crew.able(s.one()).length, 0);
-  assert.doesNotMatch(require('../src/handoff').catchUp(s.one(), 'gemini').text, /Threads \(each keeps/);
-  await s.engine.send({ id, ai: 'claude', text: 'again' }); await s.idle(); const got = s.runs.find(r => r.got).got; for (const g of got) assert.match(JSON.stringify(g), /put \\*"Papers on sleep\\*" away/);
-  assert.equal(s.engine.putAway(id, [refs[1]], false), 1); assert.deepEqual(threads(s.one()).map(m => !!m.away), [true, false]);
+  assert.equal(s.engine.putAway(id, refs), 2); assert.equal(s.engine.putAway(id, refs), 0, 'only once'); assert.ok(threads(s.one()).every(m => m.away && m.t)); assert.equal(s.engine.state().works[0].at, at, 'the chat does not move up'); assert.equal(crew.able(s.one()).length, 2);
+  await s.engine.send({ id, ai: 'claude', text: 'again' }); await s.idle(); assert.match(s.runs.find(r => r.got).got, /thread \w{8}, next task/); assert.equal(threads(s.one()).length, 2, 'no new thread'); assert.deepEqual(threads(s.one()).map(m => !!m.away), [false, true]);
+  assert.equal(s.engine.putAway(id, [refs[1]], false), 1); assert.equal(s.engine.putAway(id, refs), 2);
   await s.engine.tell(id, refs[0], 'One more question'); await s.idle(); assert.ok(!threads(s.one())[0].away, 'writing to it brings it back'); assert.throws(() => s.engine.putAway(id, ['nope']), /no longer/); s.end();
+});
+
+test('before a new thread opens for work an earlier one knows, the lead is asked once', async () => {
+  const s = setup(async (r, on) => {
+    if (!r.hub) { on.text('Slow wave sleep strengthens memory in students.\nDONE'); return ok; } on.session('s');
+    if (/^go$/m.test(r.text)) await call(r, 'run_agents', { tasks: [{ title: 'Papers on sleep and memory', brief: 'Find papers about how sleep helps students remember', kind: 'find' }] });
+    if (/^more$/m.test(r.text)) { const T = [{ title: 'Newer sleep papers', brief: 'Look for newer papers about sleep and how students remember', kind: 'find' }, { title: 'Bus times', brief: 'When the last bus leaves', kind: 'find' }]; r.got = [await said(r, 'run_agents', { tasks: T })]; r.count = threads(s.one()).length; r.got.push(await said(r, 'run_agents', { tasks: T })); }
+    on.text('ok'); return ok;
+  });
+  await s.engine.refresh(); const id = await s.engine.send({ ai: 'claude', text: 'go' }); await s.idle(); const ref = threads(s.one())[0].ref; s.engine.putAway(id, [ref]);
+  await s.engine.send({ id, ai: 'claude', text: 'more' }); await s.idle(); const r = s.runs.find(r => r.got); assert.match(r.got[0], /^Nothing is started yet/); assert.ok(r.got[0].includes(ref)); assert.doesNotMatch(r.got[0], /Bus times/); assert.equal(r.count, 1);
+  assert.doesNotMatch(r.got[1], /Nothing is started/, 'the lead decides'); assert.equal(threads(s.one()).length, 3); s.end();
+});
+
+test('an AI that joins later is told of the threads, also of the ones put away', () => {
+  const long = 'Something about the essay that takes room. '.repeat(400), m = [{ r: 'you', t: 'go' }, { r: 'aside', th: true, ref: 'aaaa1111', ai: 'claude', part: 'Papers on sleep', q: 'q', t: 'Found.', away: 5 }]; for (let i = 0; i < 40; i++) m.push({ r: 'you', t: long }, { r: 'ai', t: long });
+  assert.match(require('../src/handoff').catchUp({ id: 'w', t: 'Essay', files: [], sessions: {}, segs: [{ ai: 'claude', m }] }, 'gemini').text, /Threads \(each keeps[^\n]*Papers on sleep[^\n]*aaaa1111/);
 });

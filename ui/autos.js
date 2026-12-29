@@ -28,7 +28,7 @@ function whenParts(w) {
   if (d === 'sun,sat') return [t('Every weekend'), time];
   if (w.days.length === 6) return [t('Every day but {day}', { day: new Date(2024, 0, 7 + DAYS.findIndex(x => !w.days.includes(x))).toLocaleDateString(loc, { weekday: 'long' }) }), time];
   const ns = [...w.days].sort((a, b) => (DAYS.indexOf(a) + 6) % 7 - (DAYS.indexOf(b) + 6) % 7).map(x => new Date(2024, 0, 7 + DAYS.indexOf(x)).toLocaleDateString(loc, { weekday: w.days.length > 2 ? 'short' : 'long' }));
-  const days = loc === 'en' ? `${ns.length > 1 ? ns.slice(0, -1).join(', ') + ' and ' : ''}${ns.at(-1)}` : new Intl.ListFormat(loc, { style: 'long', type: 'conjunction' }).format(ns);
+  const days = loc.startsWith('en') ? `${ns.length > 1 ? ns.slice(0, -1).join(', ') + ' and ' : ''}${ns.at(-1)}` : new Intl.ListFormat(loc, { style: 'long', type: 'conjunction' }).format(ns);
   return [t('Every {days}', { days }), time];
 }
 function flow(a, id) {

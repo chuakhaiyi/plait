@@ -513,3 +513,23 @@ test('composer.js failed long paste inserts at original spot if unchanged, or at
   assert.equal(a2.s, 3);
   assert.equal(a2.e, 3);
 });
+
+test('a thread with steps can be drawn: the real step functions of app.js fit how threads.js calls them', () => {
+  const app = fs.readFileSync(path.join(__dirname, '../ui/app.js'), 'utf8'), from = app.indexOf('const stepDetail ='), end = app.indexOf('function stepsText'); assert.ok(from > 0 && end > from);
+  let drawn; const el = () => ({ className: '', style: {}, classList: makeClassList(), firstChild: null, lastChild: { textContent: '' }, setAttribute() {}, addEventListener() {}, remove() {}, append() {}, animate() {}, getBoundingClientRect: () => ({}) });
+  const m = { r: 'aside', th: true, ref: 't1', ai: 'claude', part: 'P', q: 'q', t: 'Done.', at: 1, end: 2, log: [{ name: 'recall', t: 'sleep' }, { name: 'recall', t: 'memory' }, { say: 'Now I look closer.' }, { name: 'Read', t: 'a.md' }] };
+  const form = { ...el(), firstChild: { ...el(), value: '' }, lastChild: el() }, box = { ...el(), children: [el(), form], parentElement: el(), scrollTop: 0, scrollHeight: 1, clientHeight: 1 };
+  const sandbox = { console, setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, requestAnimationFrame() {}, ResizeObserver: class { observe() {} disconnect() {} }, I: {}, AI: { claude: 'Claude' }, S: { settings: {} }, R: { v: 'work', id: 'w' }, work: () => ({ id: 'w', segs: [{ ai: 'claude', m: [m] }] }), esc: String, ic: () => '', md: x => x, clip: x => x, usageLine: () => '', sync: (_, L) => { drawn = L.join(''); }, doing: x => ({ kind: x.name === 'recall' ? 'recall' : 'read', now: x.name === 'recall' ? 'Looking in the memory' : 'Reading', did: x.name === 'recall' ? 'Looked in the memory' : 'Read', what: x.name === 'recall' ? '' : x.t, icon: 'x' }), view: { showing: () => false, refresh() {} }, reduced: { matches: true }, document: { createElement: el, addEventListener() {}, removeEventListener() {}, querySelector: () => null, querySelectorAll: () => [] } };
+  for (const [k, v] of Object.entries(require('../ui/i18n'))) sandbox[k] = v;
+  vm.createContext(sandbox); vm.runInContext(app.slice(from, end) + fs.readFileSync(path.join(__dirname, '../ui/threads.js'), 'utf8') + '\nthis.__th = threads;', sandbox); sandbox.__th.page({ th: 't1' }, box);
+  const draw = o => { Object.assign(m, o); sandbox.__th.page({ th: 't1' }, box); return drawn; };
+  // The button stands only under what the main AI does not know yet.
+  const first = drawn; assert.doesNotMatch(draw({ told: 0 }), /thmain/, 'the report of its own task'); const talk = [{ r: 'you', t: 'and?' }, { r: 'ai', t: 'More.' }];
+  assert.match(draw({ told: 0, say: talk }), /thmain" data-v="1"/); assert.doesNotMatch(drawn, /data-view="thmain" data-v="root"/);
+  assert.doesNotMatch(draw({ told: 2 }), /thmain/); assert.match(drawn, /The main chat knows this/);
+  assert.doesNotMatch(draw({ told: 2, say: [{ r: 'you', by: 'claude', t: 'next' }, { r: 'ai', t: 'Did it.' }] }), /thmain|knows this/, 'a next task from the main AI');
+  assert.match(draw({ told: undefined, stopped: true, say: undefined }), /thmain" data-v="root"/, 'stopped before it could report');
+  // While it searches, the live line says so and the list above does not repeat it.
+  draw({ stopped: false, live: true, t: '', step: { name: 'recall', t: 'b' }, log: [{ name: 'Read', t: 'a.md' }, { name: 'recall', t: 'a' }, { name: 'recall', t: 'b' }] }); assert.doesNotMatch(drawn, /Looked in the memory/); assert.equal(drawn.split('Looking in the memory: a, b').length, 2); assert.match(drawn, /a\.md/);
+  drawn = first; assert.equal(drawn.split('Looked in the memory').length, 2, 'said once'); assert.match(drawn, /sleep, memory/); assert.ok(drawn.indexOf('memory') < drawn.indexOf('look closer') && drawn.indexOf('look closer') < drawn.indexOf('a.md'));
+});

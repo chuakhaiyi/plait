@@ -2,7 +2,9 @@
  * English strings are the source keys. Missing keys fall back to English cleanly. */
 (function (root) {
   const LANGS = [['en', 'English'], ['ms', 'Bahasa Melayu'], ['zh', '简体中文']];
-  const LOCALES = { en: 'en', ms: 'ms-MY', zh: 'zh-CN' };
+  // English follows the computer: 20:00 and 30 Dec in Britain, 08:00 PM and Dec 30 in America.
+  const here = (typeof navigator !== 'undefined' && navigator.language) || Intl.DateTimeFormat().resolvedOptions().locale;
+  const LOCALES = { en: /^en\b/i.test(here) ? here : 'en', ms: 'ms-MY', zh: 'zh-CN' };
   const PACKS = { en: {} };
   if (typeof module !== 'undefined' && module.exports) {
     try { PACKS.ms = require('./lang/ms'); } catch { PACKS.ms = {}; }
@@ -30,6 +32,7 @@
 
   // Translates dynamic strings emitted by backend modules (errors, rate windows, board statuses, built-in routes/skills).
   const PATTERNS = [
+    [/^Run \/([\w-]+) with (.+)$/, m => t('Run /{skill} with {ais}', { skill: m[1], ais: m[2] })],
     [/^Waits for (.+)$/, m => t('Waits for {what}', { what: m[1] })],
     [/^Waiting on (.+)$/, m => t('Waiting on {what}', { what: m[1] })],
     [/^(\d+) hours?$/, m => t('{n} hours', { n: m[1] })],
@@ -51,7 +54,12 @@
     [/^(\d+) findings?$/, m => t(m[1] === '1' ? '1 finding' : '{n} findings', { n: m[1] })],
     [/^Plait shows this type up to (.+)\. This file has (.+)\.$/, m => t('Plait shows this type up to {most}. This file has {size}.', { most: m[1], size: m[2] })],
     [/^(\d+) questions?, (.+)$/, m => t(m[1] === '1' ? '1 question, {ago}' : '{n} questions, {ago}', { n: m[1], ago: m[2] })],
-    [/^(.+) was dropped, and this one needs it$/, m => t('{id} was dropped, and this one needs it', { id: m[1] })],
+    [/^(.+) was dropped, and this one needs it\.?$/, m => t('{id} was dropped, and this one needs it', { id: m[1] })],
+    [/^No AI has enough of its plan left \(you keep (\d+)%\)$/, m => t('No AI has enough of its plan left (you keep {n}%)', { n: m[1] })],
+    [/^(.+) has reached its limit\.$/, m => t('{ai} reached its limit.', { ai: m[1] })],
+    [/^(.+) reached its limit\.$/, m => t('{ai} reached its limit.', { ai: m[1] })],
+    [/^It changed (a file|files) it was not given: (.+)$/, m => t(m[1] === 'files' ? 'It changed files it was not given: {files}' : 'It changed a file it was not given: {files}', { files: m[2] })],
+    [/^(\d+) requests were refused, so something may be missing$/, m => t('{n} requests were refused, so something may be missing', { n: m[1] })],
     [/^(.+) works on the same files$/, m => t('{id} works on the same files', { id: m[1] })],
   ];
 

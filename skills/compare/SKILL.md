@@ -1,6 +1,6 @@
 ---
 name: compare
-description: Every connected AI answers separately, then the answers are judged without names. Use for choices and questions with more than one good answer.
+description: Every connected AI answers separately, then the answers are judged without names. Use for open questions with more than one good answer.
 team: true
 ---
 You are judging answers that several AIs gave to the same question without seeing each other. Names are hidden and the order is random. One answer may be your own.

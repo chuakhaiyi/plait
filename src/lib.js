@@ -58,7 +58,7 @@ function command(text) {
   if (ai) return { cmd: 'ask', ai, text: at[2].trim() };
   const side = text.match(/^\/btw(?=\s|$)\s*(?:@([^\s,:]+)[\s,:]*)?([\s\S]*)/i);
   if (side) { const who = side[1] && find(side[1]); return { cmd: 'btw', ...(who && { ai: who }), text: `${side[1] && !who ? `@${side[1]} ` : ''}${side[2]}`.trim() }; }
-  const c = text.match(/^\/(compare|review|swarm)(?=\s|$)\s*([\s\S]*)/i);
+  const c = text.match(/^\/(compare|debate|review|swarm)(?=\s|$)\s*([\s\S]*)/i);
   if (!c) return null;
   // "/compare @claude @mistral question" asks only those. Without names, everyone connected is asked.
   let rest = c[2]; const only = [];

@@ -23,8 +23,9 @@ const knots = (() => {
     for (const k of out) k.g = Math.round(Math.min(30, 9 + Math.max(0, Math.log2(k.n / 300 + 1)) * 5)); return out;
   }
   function build(w) {
-    const all = w.segs.reduce((n, s) => n + s.m.length, 0); if (of === w.id && count === all && Date.now() - read < 500) return; if (of !== w.id) { held = -1; fold(true); } of = w.id; count = all; read = Date.now(); const N = list(w), was = key; key = `${w.id}|${N.map(k => `${k.s}.${k.m}${k.ai}${k.g}${k.t.length}`).join()}`; if (key === was) return; L = N; cur = -1;
-    if (!nav) { nav = document.createElement('nav'); nav.id = 'knots'; nav.setAttribute('aria-label', t('Your messages in this chat')); stage.append(nav); wire(); }
+    const all = w.segs.reduce((n, s) => n + s.m.length, 0); if (of === w.id && count === all && Date.now() - read < 500) return; if (of !== w.id) { held = -1; fold(true); } of = w.id; count = all; read = Date.now(); const N = list(w), was = key; key = `${locale()}|${w.id}|${N.map(k => `${k.s}.${k.m}${k.ai}${k.g}${k.t.length}`).join()}`; if (key === was) return; L = N; cur = -1;
+    if (!nav) { nav = document.createElement('nav'); nav.id = 'knots'; stage.append(nav); wire(); }
+    nav.setAttribute('aria-label', t('Your messages in this chat'));
     const had = nav.contains(document.activeElement); nav.innerHTML = L.map((k, i) => `<button type="button" class="${k.ai}" data-a="knot" data-v="${i}" tabindex="-1" aria-label="${t('{message}, answered by {ai}', { message: esc(clip(k.t, 120)), ai: esc(AI[k.ai] || t('an AI')) })}"><i></i><span>${esc(clip(k.t.replace(/\s+/g, ' '), 140))}</span></button>`).join(''); if (had) nav.children[Math.min(L.length - 1, held < 0 ? L.length - 1 : held)]?.focus({ preventScroll: true });
   }
   const box = () => { const s = stage.getBoundingClientRect(), r = main.getBoundingClientRect(), d = main.querySelector('.dock')?.getBoundingClientRect(); return { r, x: r.left - s.left, top: r.top - s.top + 78, room: Math.max(120, (d?.height ? Math.min(d.top, r.bottom) : r.bottom) - r.top - 78 - 26) }; };

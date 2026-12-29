@@ -28,8 +28,8 @@
 .thx{font-size:14px;padding:4px 0;overflow-wrap:anywhere}.thx.bad{display:flex;gap:9px;color:var(--risk)}.thx.mid{text-align:right}.thw{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:14px}.thw .b{min-height:30px;padding:0 8px;color:var(--ink)}
 .thnow{display:flex;align-items:center;gap:8px;padding:8px 0;color:var(--soft);font-size:14px;overflow-wrap:anywhere}
 .thtok{gap:4px;margin:2px 0 8px}.thtok .b{opacity:.62;color:var(--soft)}.thtok:hover .b,.thtok .b:focus-visible{opacity:1;color:var(--ink)}
-.thtok .thsend{width:auto;padding:0 9px;font-size:13px;font-weight:500;gap:5px;border-radius:9px}.thtok .thsend .i{width:14px;height:14px;transform:scaleX(-1)}
-.thsent{display:inline-flex;align-items:center;gap:4px;margin-right:4px;font-size:13px;color:var(--ai);font-weight:550}.thsent .i{width:15px;height:15px}
+.thtok .thsend{opacity:1;color:var(--ink);width:auto;padding:0 9px;font-size:13px;font-weight:500;gap:5px;border-radius:9px}.thtok .thsend .i{width:14px;height:14px;transform:scaleX(-1)}
+.thsent{display:inline-flex;align-items:center;gap:4px;margin-right:4px;font-size:13px;color:var(--ai);font-weight:550}.thsent .i{width:15px;height:15px}.thsent.quiet{color:var(--soft);font-weight:400}
 .thf{position:sticky;bottom:12px;flex:none;width:calc(100% - 36px);max-width:calc(70ch - 20px);margin:0 auto 12px;padding:7px 7px 7px 18px;align-items:center}.thf textarea{flex:1;min-width:0;padding:6px 0;resize:none;field-sizing:content;max-height:180px;line-height:1.5}.thf .b{width:36px;padding:0;justify-content:center;border-radius:50%;flex:none}.thf .b:disabled{opacity:.4}
 .turn .i{transform:scaleX(-1)}
 
@@ -39,7 +39,7 @@
 .planc{margin:8px 0}.planc .plan{padding-left:4px}
 
 /* what the AI does now */
-.now{display:grid;grid-template-columns:20px minmax(0,1fr);gap:4px 12px;margin:10px 0 12px 44px;max-width:66ch}.now>.i{width:19px;height:19px;margin-top:2px;color:var(--ai);animation:nowdo 1.8s ease-in-out infinite}@keyframes nowdo{50%{opacity:.45;transform:scale(.9)}}
+.now{display:grid;grid-template-columns:18px minmax(0,1fr);gap:4px 8px;margin:10px 0 12px 44px;max-width:66ch}.now>i{display:grid;height:1lh;align-items:center}.now>i .i{width:18px;height:18px;color:var(--ai);animation:nowdo 1.8s ease-in-out infinite}@keyframes nowdo{50%{opacity:.45;transform:scale(.9)}}
 .now b{font-weight:600;overflow-wrap:anywhere}.now details{grid-column:2;font-size:14px;color:var(--soft);min-width:0}.now summary{padding:0;display:block}.now summary>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.now details[open] summary>span{display:none}.now details[open] summary::after{content:attr(data-hide)}.now details>div{white-space:pre-wrap;overflow-wrap:anywhere;padding:6px 0;max-height:260px;overflow:auto}
 
 /* what to do next */

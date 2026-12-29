@@ -201,11 +201,27 @@ function groups(L) {
 
 /* ---------- one piece of work ---------- */
 const usageLine = m => { if (!m.tokens) return ''; const inn = k(m.tokens.in - m.tokens.cached), out = k(m.tokens.out), cached = m.tokens.cached ? k(m.tokens.cached) : '', use = cached ? t('{inn} in, {out} out, {cached} cached', { inn, out, cached }) : t('{inn} in, {out} out', { inn, out }); return `<span title="${esc(t("Tokens. In includes the AI's own instructions and plugins. Cached text was already read earlier and costs less."))}">${esc(use)}${m.model ? ` · ${esc(m.model)}` : ''}</span>`; };
+const eyeNames = L => { const N = L.map(m => AI[m.ai] || t('Another AI')); return N.length === 2 ? t('{a} and {b}', { a: N[0], b: N[1] }) : N[0]; };
+function eyes(L) {
+  if (L.some(m => m.live || m.look === 'now')) return '';
+  const said = [['issues', x => t('{ai} reviewed this and found something', x)], ['clear', x => t('{ai} reviewed this and found nothing wrong', x)], ['none', x => t('{ai} could not finish its review', x)]].map(([k, say]) => { const G = L.filter(m => m.look === k); return G.length && say({ ai: eyeNames(G) }); }).filter(Boolean).join('. ');
+  return `<details class="did eyed"><summary class="soft">${ic(L.every(m => m.look === 'none') ? 'warn' : 'eye')}${esc(said)}${ic('chev', 'chev')}</summary>${L.map(m => `<div class="eye1 ${m.ai}">${L.length > 1 ? `<p>${nm(m.ai)}</p>` : ''}<div class="msg md">${md(String(m.t || '').replace(/\n+\W*(?:CLEAR|ISSUES \d+)\W*$/, ''))}</div>${m.error ? `<p class="soft">${esc(tMsg(m.error))}</p>` : ''}<p class="tok">${usageLine(m)}</p></div>`).join('')}</details>`;
+}
+// A debate is one card: each side in its own column, open while they argue and folded once it is judged.
+function debateCard(L, open) {
+  const said = L.filter(x => x.m.debate.step && (x.m.t || x.m.live)); if (!said.length) return ''; const q = L.find(x => x.m.debate.q)?.m.debate.q || '';
+  const sides = [...new Set(said.map(x => x.m.debate.side))].sort().map(side => { const of = n => said.findLast(x => x.m.debate.side === side && x.m.debate.step === n), a = of(1) || of(2), b = of(2), say = x => x ? `<div class="msg md ${x.m.live ? 'wait' : ''}" id="${x.id}">${md(x.m.t, { live: x.m.live, shown: x.m.shown })}</div>` : '<div></div>';
+    return `<section class="${a.m.ai}"><header>${nm(a.m.ai)}<p>${esc(t('Argues for: {side}', { side: a.m.debate.says }))}</p></header>${say(of(1))}<div>${b ? `<h4>${esc(t('Answers the other side'))}</h4>${say(b)}` : ''}</div></section>`; }).join('');
+  return `<details class="aside deb" ${open ? 'open' : ''}><summary>${ic('who')}<span><b>${esc(t('Debate'))}</b> <span class="soft">${esc(q)}</span></span>${ic('chev', 'chev')}</summary><div class="debs">${sides}</div></details>`;
+}
 function message(m, ai, id, recallable) {
   if (m.r === 'files') return filesCard(m) + shots.files({ ...m, ai: m.ai || ai }) + view.files(m);
   if (m.r === 'plan') { const n = (m.list || []).filter(p => p.state === 'done').length; return m.list?.length ? `<details class="did planc ${ai}" ${n < m.list.length ? 'open' : ''}><summary class="soft">${ic('ok')}${esc(n === m.list.length ? (n === 1 ? t('Plan done, 1 step') : t('Plan done, {n} steps', { n })) : t('Plan, {n} of {total} done', { n, total: m.list.length }))}${ic('chev', 'chev')}</summary>${threads.plan(m.list)}</details>` : ''; }
-  if (m.r === 'fold') return `<p class="did soft" title="${esc(t('This chat had grown long, so {ai} goes on from short notes. That keeps answers quick and uses less of your plan. Everything here stays, and it can look up older messages.', { ai: AI[m.ai] }))}">${ic('fold')} ${esc(t('{ai} now goes on from notes: {from} tokens became {to}.', { ai: AI[m.ai], from: k(m.from), to: k(m.to) }))}</p>`;
-  if (m.r === 'note') return `<p class="did soft">${ic('back')} ${esc(tMsg(m.t).split('.')[0])}.</p>`;
+  if (m.r === 'fold') return `<p class="did soft step" title="${esc(t('This chat had grown long, so {ai} goes on from short notes. That keeps answers quick and uses less of your plan. Everything here stays, and it can look up older messages.', { ai: AI[m.ai] }))}">${ic('fold')}<span>${esc(t('{ai} now goes on from notes: {from} tokens became {to}.', { ai: AI[m.ai], from: k(m.from), to: k(m.to) }))}</span></p>`;
+  // A review that ran by itself is one line: at work it stands in the line below, and then it says what came of it.
+  if (m.r === 'you' && m.from?.look) return '';
+  if (m.r === 'aside' && m.look) return eyes([m]);
+  if (m.r === 'note') return `<p class="did soft step">${ic('back')}<span>${esc(tMsg(m.t).split('.')[0])}.</span></p>`;
   if (m.r === 'check') return `<details class="did chk"><summary class="soft">${ic(m.ok ? 'ok' : 'shut')}${esc(t(m.ok ? 'Check passed' : 'Check failed'))}: ${esc(tMsg(clip(m.t, 60)))}${ic('chev', 'chev')}</summary><pre class="diff out">${esc(m.out || t('It printed nothing.'))}</pre></details>`;
   if (m.r === 'you') { const pics = shots.mine(m), other = (m.files || []).filter(n => !pics || !shots.is(n)), long = m.t.length > 1400 || m.t.split('\n').length > 16; const re = recallable && !!redoing(); if (re) recallable = false; const from = m.from?.board || m.from?.job ? `<p class="from-th"><span class="soft">${ic('coord')} ${m.from.review ? (m.btw ? esc(t('Plait asks {ai} to review this', { ai: AI[m.from.review] || t('another AI') })) : esc(t('Review by {ai}, sent back by Plait', { ai: AI[m.from.review] || t('another AI') }))) : m.from.job ? esc(t('From {from}, {job}', { from: coord.fromChat(work()) ? t('the chat that asked') : t('the coordinator'), job: m.from.job })) : esc(t('Reports, sent by Plait'))}</span></p>` : m.from ? `<p class="from-th ${esc(m.from.ai)}"><button class="b" data-a="thread" data-v="${esc(m.from.ref)}" title="${esc(t('Open this thread'))}">${ic(m.from.ai)}<span>${esc(t('From thread: {part}', { part: m.from.part }))}</span></button></p>` : ''; return `${from}<div class="msg you ${long ? 'long' : ''} ${re ? 'redo' : ''}" id="${id}"${long ? ' data-a="unfold"' : ''}>${esc(m.t)}${other.length ? `<small>${ic('file')}${other.map(esc).join(', ')}</small>` : ''}</div>${long ? longs.button(m.t, id) : ''}${pics}${recallable ? `<div class="you-acts">${recallable ? `<button class="b recall" data-a="recall" title="${esc(t('Edit this message and send it again'))}">${ic('pen')}<span>${esc(t('Recall & edit'))}</span></button>` : ''}</div>` : ''}`; }
   if (m.r === 'again') return threads.back(m, id);
@@ -229,7 +245,11 @@ function compactSteps(L) {
   }
   return out;
 }
-const stepRow = ({ x, d, what, n }) => { const path = ['read', 'write', 'look'].includes(d.kind) && x.t ? ` data-path="${esc(x.t)}" title="${esc(x.t)}"` : ''; return `<p${path}>${ic(d.icon)}<span><b>${esc(d.did)}</b>${what ? ` ${esc(what)}` : ''}${n > 1 && !what ? ` ×${n}` : ''}</span></p>`; };
+const about1 = (kind, what) => what ? `${kind === 'recall' ? ':' : ''} ${what}` : '';
+const stepRow = ({ x, d, what, n }, alone) => { const path = ['read', 'write', 'look'].includes(d.kind) && x.t ? ` data-path="${esc(x.t)}" title="${esc(x.t)}"` : ''; return `<p class="step${alone === true ? ' did soft' : ''}"${path}>${ic(d.icon)}<span><b>${esc(d.did)}</b>${esc(about1(d.kind, what))}${n > 1 && !(what && d.kind === 'recall') ? ` ×${n}` : ''}</span></p>`; };
+// The step at work stands in the line that says what happens now, and only there. Searches of the memory in a row are one step.
+const atWork = L => { let i = L.length - 1; if (!L[i]?.name) return []; if (doing(L[i]).kind === 'recall') while (L[i - 1]?.name && doing(L[i - 1]).kind === 'recall') i--; return L.slice(i); };
+const nowText = L => { const r = compactSteps(L).at(-1); return clip(`${r.d.now}${about1(r.d.kind, r.what)}`.trim(), 140); };
 function stepsText(L) {
   const D = L.map(doing); if (D.length === 1) return clip(`${D[0].did} ${D[0].what}`.trim(), 90); const by = new Map; for (const d of D) by.set(d.kind, [...(by.get(d.kind) || []), d]);
   const say = (kind, L) => { const own = new Set(L.map(d => d.what)).size; return ({
@@ -243,14 +263,16 @@ function stepsText(L) {
   }[kind] || (() => kind === 'other' ? (L.length === 1 ? t('Used 1 tool') : t('Used {n} tools', { n: L.length })) : L[0].did))(); };
   const T = [...by].map(([k, L]) => say(k, L)); return clip(T.map((s, i) => i ? s[0].toLowerCase() + s.slice(1) : s).join(', '), 110);
 }
-function body(s, si, skip = 0, lastYou = -1) {
+function body(s, si, skip = 0, lastYou = -1, atNow = []) {
   const h = [], th = s.m.some(m => m.th || m.r === 'again'), planned = s.m.some(m => m.r === 'plan'), hide = m => m.kid || (th && ['run_agents', 'ask_ai', 'pass_on'].includes(toolKind(m.name))) || (planned && toolKind(m.name) === 'plan') || (s.m.some(x => x.r === 'jobs') && toolKind(m.name) === 'board'); // the cards say it better
   for (let i = Math.max(0, skip); i < s.m.length; i++) {
     if (s.m[i].th) { const L = [], ids = []; while (s.m[i]?.th) { ids.push(`m-${si}-${i}`); L.push(s.m[i++]); } i--; const kids = m => L.filter(x => x.up === m.ref), order = L.filter(m => !L.some(x => x.ref === m.up)).flatMap(function all(m) { return [m, ...kids(m).flatMap(all)]; }); h.push(threads.card(order, order.map(m => ids[L.indexOf(m)]))); continue; }
+    if (s.m[i].look && s.m[i].r === 'aside') { const L = []; while (s.m[i]?.look && s.m[i].r === 'aside') L.push(s.m[i++]); i--; h.push(eyes(L)); continue; } // the reviews of one answer are one line
+    if (s.m[i].debate) { const L = []; while (s.m[i]?.debate) L.push({ m: s.m[i], id: `m-${si}-${i++}` }); i--; h.push(debateCard(L, !s.m.slice(i + 1).some(m => m.r === 'ai' || m.r === 'you'))); continue; }
     if (s.m[i].r !== 'tool') { const m = s.m[i], id = `m-${si}-${i}`; let x = m.r === 'page' ? view.card(m, id) : m.r === 'you' ? undefined : seen.get(m); if (x === undefined) { x = message(m, s.ai, id, m.r === 'you' && i === lastYou); if (!m.live && m.r !== 'you') seen.set(m, x); } h.push(x); continue; }
-    let t = []; while (s.m[i]?.r === 'tool') t.push(s.m[i++]); i--; const pics = shots.steps(t, s.ai); t = t.filter(m => !hide(m)); if (!t.length) { if (pics) h.push(pics); continue; }
+    let t = []; while (s.m[i]?.r === 'tool') t.push(s.m[i++]); i--; const pics = shots.steps(t, s.ai); t = t.filter(m => !hide(m) && !atNow.includes(m)); if (!t.length) { if (pics) h.push(pics); continue; }
     const rows = compactSteps(t), label = stepsText(t);
-    if (rows.length === 1 && !rows[0].what && !(rows[0].x.t && ['read', 'write', 'look'].includes(rows[0].d.kind))) h.push(`<p class="did soft">${ic(rows[0].d.icon)} ${esc(label)}${rows[0].n > 1 ? ` ×${rows[0].n}` : ''}</p>`);
+    if (rows.length === 1 && rows[0].what.length <= 140) h.push(stepRow(rows[0], true)); // one kind of step is one line, with nothing to open
     else h.push(`<details class="did steps"><summary class="soft">${ic(doing(t.at(-1)).icon)}${esc(label)}${ic('chev', 'chev')}</summary>${rows.map(stepRow).join('')}</details>`);
     if (pics) h.push(pics);
   }
@@ -258,11 +280,15 @@ function body(s, si, skip = 0, lastYou = -1) {
 }
 // What the AI does at this moment, in one line, with its thoughts below when it shows them. Kept out of sync(), because it changes all the time.
 const thought = {};
+const newest = w => w.segs.at(-1).m.findLast(m => !['plan', 'jobs'].includes(m.r) && !m.btw && !(m.r === 'aside' && !m.th) && m.r !== 'note');
+const stepNow = w => { const m = newest(w), M = w.segs.at(-1).m; return m?.r === 'tool' ? atWork(M.slice(0, M.indexOf(m) + 1)) : []; };
 function nowOf(w) {
-  const m = w.segs.at(-1).m.findLast(m => !['plan', 'jobs'].includes(m.r) && !m.btw && !(m.r === 'aside' && !m.th) && m.r !== 'note'), txt = thought[w.id] || '';
+  const eye = w.segs.at(-1).m.filter(m => m.r === 'aside' && m.look && m.live); if (eye.length) return { icon: 'eye', say: eye.length > 1 ? t('{ais} are reviewing this', { ais: eyeNames(eye) }) : t('{ai} is reviewing this', { ai: eyeNames(eye) }), t: '' };
+  const m = newest(w), txt = thought[w.id] || '', D = w.segs.at(-1).m.at(-1);
+  if (D?.debate && !D.debate.none) { const step = D.debate.step, live = w.segs.at(-1).m.some(x => x.debate && x.live); return { icon: 'who', say: step === 0 ? t('Working out the two sides') : !live && step === 2 ? t('Judging the debate') : step === 1 ? t('Two AIs are making their case') : t('They are answering each other'), t: live ? '' : txt }; }
   if (m?.r !== 'tool') { const n = threads.out().length; if (n) return { icon: 'who', say: n === 1 ? t('Waiting for one thread') : t('Waiting for {n} threads', { n }), t: '' }; if (m?.th) return { icon: 'pen', say: t('Putting the results together'), t: txt }; }
   if (txt) return { icon: 'spark', say: t('Thinking'), t: txt }; if (m?.r !== 'tool') return { icon: 'spark', say: t('Getting started'), t: '' };
-  const d = doing(m); return { icon: d.icon, say: clip(`${d.now} ${d.what}`.trim(), 140), t: '' };
+  return { icon: doing(m).icon, say: nowText(stepNow(w)), t: '' };
 }
 function paintNow() {
   const el = $('now'), w = R.v === 'work' && work(); if (!el || !w) return; const x = nowOf(w), [icon, b, D] = el.children, m = $('main'), low = m.scrollHeight - m.scrollTop - m.clientHeight < 90;
@@ -283,7 +309,7 @@ function thread(w) {
 // Under the last answer, when it is worth it: other AIs look for mistakes in it, as /review does.
 function eyeOn(w) {
   if (w.job || w.chat) return ''; const M = w.segs.at(-1)?.m || [], all = w.segs.flatMap(s => s.m), at = all.findLastIndex(m => m.r === 'you' && !m.btw), you = all[at], L = all.slice(at + 1), a = L.findLast(m => m.r === 'ai' && m.t), lead = last(w);
-  if (!a || a.live || !M.length || /^\/(review|compare|council)\b/.test(you?.t || '') || !(a.t.length > 900 || L.some(m => m.r === 'page' || (m.r === 'files' && !m.undone)))) return '';
+  if (!a || a.live || !M.length || L.some(m => m.from?.look) || /^\/(review|compare|debate|council)\b/.test(you?.t || '') || !(a.t.length > 900 || L.some(m => m.r === 'page' || (m.r === 'files' && !m.undone)))) return '';
   const who = order().filter(x => x !== (a.ai || lead) && usable(x)).slice(0, 2); if (!who.length) return '';
   const names = who.map(x => AI[x]), list = names.length === 2 ? t('{a} and {b}', { a: names[0], b: names[1] }) : names[0];
   return `<div class="eyeon"><button class="b" data-a="eyeOn" title="${esc(t('{ais} look for mistakes, then {lead} checks what they found. It uses their plans.', { ais: list, lead: AI[lead] }))}">${ic('eye')}<span>${esc(t('Have it reviewed'))}</span>${who.map(x => `<span class="ai ${x}">${ic(x)}</span>`).join('')}</button></div>`;
@@ -371,7 +397,8 @@ function draw(enter) {
     const says = talk.querySelectorAll('.says'); let skip = enter && !jump ? w.segs.reduce((n, s) => n + s.m.length, 0) - 30 : 0; const early = skip > 0; // the last screens first, the rest once they are on screen
     let lySeg = -1, lyIdx = -1;
     if (!w.chat) for (let i = w.segs.length - 1; i >= 0; i--) { const j = w.segs[i].m.findLastIndex(m => m.r === 'you' && !m.btw); if (j >= 0) { lySeg = i; lyIdx = j; break; } }
-    w.segs.forEach((s, i) => { sync(says[i], body(s, i, skip, i === lySeg ? lyIdx : -1)); skip -= s.m.length; }); coord.fill(); // after the messages are there, because the frames for jobs are in them
+    const atNow = $('now') && !thought[w.id] ? stepNow(w) : [];
+    w.segs.forEach((s, i) => { sync(says[i], body(s, i, skip, i === lySeg ? lyIdx : -1, atNow)); skip -= s.m.length; }); coord.fill(); // after the messages are there, because the frames for jobs are in them
     if (early) requestIdleCallback(() => { if (R.v !== 'work' || R.id !== w.id) return; const up = m.scrollHeight - m.scrollTop, end = up - m.clientHeight < 90; draw(); m.scrollTop = end ? 1e7 : m.scrollHeight - up; if (end) requestAnimationFrame(() => { m.scrollTop = 1e7; }); }, { timeout: 500 });
     longs.keep(); threads.paint(); paintNow(); side.draw(); if (out && !oldBrief) fillBrief(w, pick.next || document.querySelector('[data-a=cont]')?.dataset.v || w.limit.ai);
   }
@@ -616,7 +643,7 @@ dark.addEventListener('change', () => nav());
 const made = new Map(), blocks = (text, i, L) => { const end = i === L.length - 1, raw = end ? reading.mend(text) : text, at = (end ? `${raw}\0` : raw) + (raw.includes('![') ? R.id : ''); let h = made.get(at); if (!h) { h = md(raw, { live: true, end }); if (made.size > 300) made.clear(); made.set(at, h); } return h; };
 let want = null; // the work asked for; only one work keeps its messages in this window
 const opened = w => { for (const [id, x] of works) if (x.chat && id !== w?.id) works.delete(id); for (const x of works.values()) if (x.full && x.id !== w?.id && !S.busy.includes(x.id)) { x.segs = x.segs.map(s => ({ ai: s.ai, m: [] })); x.full = false; } };
-const sameMsg = (a, b) => a && b && !a.live && !b.live && a.r === b.r && (a.r === 'ai' || (a.r === 'aside' && !a.th && !b.th && a.error === b.error && (a.wrote?.length || 0) === (b.wrote?.length || 0))) && a.at === b.at && a.t === b.t && a.cut === b.cut && a.note === b.note && (a.shown?.length || 0) === (b.shown?.length || 0) && (a.tokens?.out || 0) === (b.tokens?.out || 0);
+const sameMsg = (a, b) => a && b && !a.live && !b.live && a.r === b.r && (a.r === 'ai' || (a.r === 'aside' && !a.th && !b.th && a.error === b.error && (a.wrote?.length || 0) === (b.wrote?.length || 0))) && a.at === b.at && a.t === b.t && a.cut === b.cut && a.note === b.note && a.look === b.look && JSON.stringify(a.debate) === JSON.stringify(b.debate) && (a.shown?.length || 0) === (b.shown?.length || 0) && (a.tokens?.out || 0) === (b.tokens?.out || 0);
 function merge(d) {
   stale(); const w = works.get(d.id); if (!w?.full && !(d.from && !d.from[0] && !d.from[1])) return works.set(d.id, { ...d, full: false, segs: d.segs.map(s => ({ ai: s.ai, m: [] })) });
   const segs = w?.full ? w.segs : [];
@@ -683,7 +710,7 @@ plait.on((type, d) => {
   if (type === 'done') return pushAlert(d);
   if (type === 'delta') { const m = works.get(d.id)?.segs[d.s]?.m[d.m]; if (!m) return; delete thought[d.id]; if (d.say !== undefined) { const x = m.say?.[d.say]; if (x) x.t += d.t; } else m.t += d.t; if (m.th) { if (R.v === 'work' && R.id === d.id) { threads.soon(); side.soon(); view.tick(m.ref); } return; } if (R.v === 'work' && R.id === d.id) { moving.add(`m-${d.s}-${d.m}`); if (!queued) { queued = true; setTimeout(requestAnimationFrame, 40, flush); } } return; }
   if (type === 'open') { if (d.again) { if (R.v !== 'work' || R.id !== d.id) return; works.set(d.id, { ...d, full: true }); return draw(); } opened(d); works.set(d.id, { ...d, full: true }); stale(); if (want === d.id) { want = null; R = { v: 'work', id: d.id }; dropAlert(d.id); draw(1); } return; }
-  if (type === 'think') { thought[d.id] = ((thought[d.id] || '') + d.t).slice(-20000); if (R.v === 'work' && R.id === d.id) { thought.due ||= setTimeout(() => { thought.due = 0; paintNow(); }, 90); } return; }
+  if (type === 'think') { const first = !thought[d.id]; thought[d.id] = ((thought[d.id] || '') + d.t).slice(-20000); if (R.v === 'work' && R.id === d.id) { thought.due ||= setTimeout(() => { thought.due = 0; if (thought.fresh) { thought.fresh = false; draw(); } else paintNow(); }, 90); if (first) thought.fresh = true; } return; }
   if (type === 'work') {
     const prev = works.get(d.id), own = () => works.get(d.id)?.segs.at(-1)?.m.filter(m => !m.th && m.r !== 'plan').length, n = own();
     const total = w => w?.segs?.reduce((k, s) => k + (s.m?.length || 0), 0) || 0, before = total(prev);

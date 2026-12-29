@@ -2,7 +2,7 @@
 // When an automation runs. The page and the engine both use this file, so that both say and count the same.
 // { days: ['mon'], at: '08:00' } (no days: every day), { every_hours: 2 }, { date: '2026-12-30', at: '17:00' }, or {} for only by hand.
 const _t = (s, v) => typeof t === 'function' ? t(s, v) : (v ? String(s).replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m) : s);
-const _loc = () => typeof locale === 'function' ? locale() : 'en';
+const _loc = () => typeof locale === 'function' ? locale() : [];
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], two = n => String(n).padStart(2, '0');
 const dateOf = d => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 function cleanWhen(w, now = Date.now()) {
@@ -30,7 +30,7 @@ function sayWhen(w) {
   const d = w.days.join(); if (!d) return _t('Every day at {time}', { time }); if (d === 'mon,tue,wed,thu,fri') return _t('Every weekday at {time}', { time }); if (d === 'sun,sat') return _t('Every weekend at {time}', { time });
   if (w.days.length === 6) return _t('Every day but {day} at {time}', { day: new Date(2024, 0, 7 + DAYS.findIndex(x => !w.days.includes(x))).toLocaleDateString(loc, { weekday: 'long' }), time });
   const names = [...w.days].sort((a, b) => (DAYS.indexOf(a) + 6) % 7 - (DAYS.indexOf(b) + 6) % 7).map(x => new Date(2024, 0, 7 + DAYS.indexOf(x)).toLocaleDateString(loc, { weekday: w.days.length > 2 ? 'short' : 'long' }));
-  const days = loc === 'en' ? `${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' : ''}${names.at(-1)}` : new Intl.ListFormat(loc, { style: 'long', type: 'conjunction' }).format(names);
+  const days = !loc.length || loc.startsWith('en') ? `${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' : ''}${names.at(-1)}` : new Intl.ListFormat(loc, { style: 'long', type: 'conjunction' }).format(names);
   return _t('Every {days} at {time}', { days, time });
 }
 // What someone typed as a time, as minutes since midnight. pm says which half of the day a plain "8" means; leave it out on a 24-hour clock.

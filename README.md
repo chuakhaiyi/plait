@@ -189,6 +189,8 @@ Plait's own skills take ideas from [pstack](https://github.com/cursor/plugins/tr
 - `/review`, `/council` and `/compare`: separate opinions first, then checking each claim.
 - `/automation`: runs that are safe to repeat, never blocking on the user for small choices, and showing proof of the result.
 
+`/debate` follows what studies of AI debates found, and copies no other tool. Judges do best after one or two rounds, and lean to longer texts and to a place in the order ([Khan et al., 2024](https://arxiv.org/abs/2402.06782)). Debaters give up right answers just to agree ([Wynn et al., 2025](https://arxiv.org/abs/2509.05396)). So there is one reply, a limit on length, a given side for each, a random order and no names.
+
 Choosing the AI and model for each thread follows ideas from [Advanced Delegation](https://github.com/NousResearch/hermes-official-plugins/tree/main/advanced-delegation) by Nous Research (MIT licence), whose model routing is by Ziad Osama El-Boshy: go by the kind of work, start with the cheapest that does it well, learn from results, and move up only when the model was the problem.
 
 Compacting learned from [context-mode](https://github.com/mksglu/context-mode) by Mert Koseoglu: keep what is open rather than what is recent, and leave a pointer to everything that is left out. Plait uses none of its code.

@@ -79,7 +79,7 @@ const coord = (() => {
     const L = [...document.querySelectorAll('#main .jobsin')], w = L.length && R.v === 'work' ? work() : null; L.forEach((el, i) => {
       const sp = el.dataset.sp, ids = el.dataset.ids.split(' '), J = ids.map(x => jobs(sp).find(j => j.id === x)).filter(Boolean), s = home(sp), early = J.length && J.every(j => ['next', 'working'].includes(j.st)) && J.some(j => j.from === w?.id), end = J.filter(j => j.st === 'done').length; at = sp;
       const h = !J.length || !s ? `<p class="soft jgone">${t('These jobs are no longer on the board.')}</p>` : `<header>${ic('coord')}<b>${J.length === 1 ? t('1 job') : t('{n} jobs', { n: J.length })}</b><span class="soft">${end === J.length ? t('all done') : end ? t('{n} done', { n: end }) : ''}</span>${early ? `<button class="b" data-a="coHere" data-v="${esc(sp)} ${esc(ids.join(' '))}" title="${t('Stop these jobs and have this chat do the work')}">${t('Do it here instead')}</button>` : ''}${lone(sp) ? '' : `<button class="b" data-a="space" data-v="${esc(sp)}" title="${t('See the whole board of this space')}">${esc(s.name)}</button>`}</header><ul class="cjobs">${J.map(j => row(j)).join('')}</ul>${i === L.length - 1 && w ? paused(s, w.id) : ''}`;
-      if (el._h !== h) { el._h ? blend(el, h, true) : el.innerHTML = h; el._h = h; }
+      if (el._h !== h) { el._h ? blend(el, h) : el.innerHTML = h; el._h = h; } // several parts, not one
     });
   }
   function news(b) {
@@ -88,7 +88,7 @@ const coord = (() => {
   /* routes: jobs in a known order */
   let built = null; const own = () => S.settings.paths || [], routes = () => [...(built || []), ...own()], icon = r => I[r.icon] ? r.icon : 'route';
   const load = async () => { if (!built) { built = []; try { built = await plait.routes(); } catch { built = null; } if (R.v === 'space') { const s = space(R.id); if (s) news(of(s.id) || { sp: s.id, jobs: [], chat: '' }); } } };
-  function chips() { load(); return routes().length ? `<div class="croutes"><span class="soft">${t('Or start from a route')}</span>${routes().map(r => `<button class="b up" data-a="coRoute" data-v="${esc(r.id)}">${ic(icon(r))}${esc(tMsg(r.name))}</button>`).join('')}</div>` : ''; }
+  function chips() { load(); const L = [...own().slice().reverse(), ...(built || [])], few = L.length > 4 ? L.slice(0, 3) : L; return L.length ? `<div class="croutes n${Math.min(4, L.length)}"><span class="soft">${t('Or start from a route')}</span><div>${few.map(r => `<button class="b up" data-a="coRoute" data-v="${esc(r.id)}">${ic(icon(r))}<span>${esc(tMsg(r.name))}</span></button>`).join('')}${L.length > 4 ? `<button class="b up" data-a="coRoute">${ic('more')}<span>${t('More routes')}</span></button>` : ''}</div></div>` : ''; } // never more than one full row: your own come first, the rest are behind the last one
   const way = r => r.steps.map(s => s.review ? t('{step}, reviewed', { step: esc(tMsg(s.t)) }) : esc(tMsg(s.t))).join(' → ');
   async function route(s, id) {
     await load(); let on = routes().find(r => r.id === id) || routes()[0]; if (!on) return; const many = jobs(s.id).filter(j => j.st !== 'dropped').length > 1;

@@ -9,7 +9,7 @@ const DOING = {
 };
 const ALONE = new Set(['apps', 'list', 'recall', 'remember', 'page', 'ask_ai', 'run_agents', 'pass_on', 'ask_user', 'search_work', 'read_work', 'run_check', 'see_screen', 'automation', 'read_skill_file', 'plan', 'draw']); // these say it all without a name behind them
 function toolKind(name) {
-  const own = /^(?:mcp__plait__|plait[:.\/]\s*)([\w ]+)$/i.exec(name)?.[1].trim().toLowerCase().replace(/ /g, '_'); if (own) return own === 'open_page' ? 'open' : DOING[own] ? own : 'other';
+  const own = /^(?:mcp__plait__|plait[:.\/]\s*)([\w ]+)$/i.exec(name)?.[1].trim().toLowerCase().replace(/ /g, '_'); if (own) return own === 'open_page' ? 'open' : own === 'use_skill' ? 'skill' : DOING[own] ? own : 'other';
   const n = String(name).toLowerCase().replace(/[_-]/g, ' ');
   return /^(todo ?write|update plan|plan|exit ?plan ?mode|task(create|update|list|get))/.test(n) ? 'plan' : /^ask ?(user ?)?question/.test(n) ? 'ask_user' : /^(bash|powershell|command|execute|run|shell|terminal)/.test(n) ? 'run' : /web ?search|search web|google/.test(n) ? 'web' : /^(open a page|web ?fetch|fetch|browse|read url)/.test(n) ? 'open' : /^(read|view file|cat)/.test(n) ? 'read' : /^(grep|search|find)/.test(n) ? 'find' : /^(glob|list|ls)/.test(n) ? 'list' : /^(write|edit|multi ?edit|notebook ?edit|create|replace|change|delete|move|apply)/.test(n) ? 'write' : /^view/.test(n) ? 'look' : /^(make a picture|generate image|image gen)/.test(n) ? 'draw' : /^skill/.test(n) ? 'skill' : 'other';
 }

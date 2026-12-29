@@ -1,6 +1,6 @@
 // Plait's own MCP server. It is how one AI in a chat reaches the others and your saved work.
 // Local only, and each turn gets its own token that dies with the turn.
-const http = require('node:http'), crypto = require('node:crypto'), pages = require('./pages'), vault = require('./vault'), { KINDS } = require('./route');
+const http = require('node:http'), crypto = require('node:crypto'), pages = require('./pages'), meant = require('./meant'), vault = require('./vault'), { KINDS } = require('./route');
 
 // Built for each request from what is connected right now. ais: [{ id, about }]. x: what else is switched on.
 const obj = (properties, required = Object.keys(properties)) => ({ type: 'object', properties, required }), str = description => ({ type: 'string', ...(description && { description }) });
@@ -34,6 +34,7 @@ const tools = (ais, x = {}) => [
     inputSchema: obj({ do: { type: 'string', enum: ['save', 'list', 'remove'] }, id: str(), name: str('One short sentence of what it does, without the time'), on: { type: 'boolean', description: 'false pauses it' },
       when: { ...obj({ days: { type: 'array', items: { type: 'string', enum: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] } }, at: str('Local time, 24 hours, like 08:00'), date: str('Only once, on this day: YYYY-MM-DD'), in_minutes: { type: 'number' }, every_hours: { type: 'number' } }, []), description: `days and at (no days: every day), or date and at, or in_minutes, or every_hours. Empty: only when the user starts it. Today is ${x.auto}.` },
       steps: { type: 'array', minItems: 1, maxItems: 6, items: obj({ ai: { type: 'string', enum: ['self', ...ais.map(a => a.id)] }, task: str('Everything this AI needs to know. It does not see the present conversation. It can also start with a Plait skill, such as /council') }) } }, ['do']) }] : []),
+  ...(x.skills?.length ? [meant.TOOL(x.skills)] : []),
   ...(x.skill ? [{ name: 'read_skill_file', description: 'Read a supporting file of the skill in use, by the path its instructions mention.', inputSchema: obj({ file: str() }) }] : []),
   ...(x.installSkill ? [{ name: 'install_skill', description: 'Install a skill from a GitHub link (a folder containing SKILL.md) into Plait\'s shared All AIs skills, so every AI in Plait can run it with /<name>. Always use this when asked to add a GitHub skill instead of installing into one AI\'s private folder. Asks the user before installing.', inputSchema: obj({ url: str('GitHub URL to the skill folder or SKILL.md') }, ['url']) }] : []),
   ...(x.more || []),

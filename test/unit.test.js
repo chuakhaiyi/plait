@@ -23,7 +23,7 @@ test('long history keeps the newest part and says what was dropped', () => {
 test('commands', () => {
   assert.deepEqual(command('@gemini is it so?'), { cmd: 'ask', ai: 'gemini', text: 'is it so?' });
   assert.deepEqual(command('/ask ChatGPT, why'), { cmd: 'ask', ai: 'chatgpt', text: 'why' });
-  assert.deepEqual(command('/compare a\nb'), { cmd: 'compare', text: 'a\nb' });
+  assert.deepEqual(command('/compare a\nb'), { cmd: 'compare', text: 'a\nb' }); assert.deepEqual(command('/debate @gemini tea or coffee?'), { cmd: 'debate', text: 'tea or coffee?', only: ['gemini'] });
   assert.equal(command('/comparison x'), null); assert.equal(command('mail claude@x.com'), null);
   assert.ok(compose('/skill go', 'CTX').startsWith('/skill go')); assert.ok(compose('go', 'CTX').startsWith('CTX'));
   assert.equal(title('/compare which is best'), 'which is best'); assert.match(brief(work()), /Goal: one[\s\S]*Last request: three[\s\S]*Stopped at: four/);
@@ -86,7 +86,7 @@ test('one AI can ask another through Plait, only with a yes, and a bad token get
   await s.engine.refresh();
   setup.onAsk = (e, a) => { assert.equal(a.kind, 'relay'); e.answer(a.id, { ok: true }); };
   const id = await s.engine.send({ ai: 'claude', text: 'ask gemini' }); await s.idle();
-  assert.equal(said[0], 401); assert.equal(said[1], 9); assert.equal(said[2].content[0].text, '42');
+  assert.equal(said[0], 401); assert.equal(said[1], 10); assert.equal(said[2].content[0].text, '42');
   const m = s.one().segs[0].m; assert.deepEqual(m.map(x => x.r), ['you', 'aside', 'ai']); assert.equal(m[1].by, 'claude'); assert.equal(s.runs[1].hub, null);
   setup.onAsk = (e, a) => e.answer(a.id, { ok: false });
   await s.engine.send({ id, ai: 'claude', text: 'again' }); await s.idle(); assert.equal(said[5].isError, true);
@@ -226,7 +226,7 @@ test('servers are read from what people paste', () => {
 test('skills from a folder or GitHub', async () => {
   const { parse, part, builtIn, fromGitHub, fromFolder } = require('../src/skills'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-sk-'));
   assert.deepEqual(parse('---\nname: My Skill\ndescription: >\n  one\n  two\nmetadata:\n  a: b\n---\nDo it.'), { name: 'my-skill', about: 'one two', team: false, prompt: 'Do it.' }); assert.throws(() => parse('---\nname: x\n---\n'), /no instructions/);
-  assert.equal(builtIn.length, 7); assert.ok(builtIn.every(s => s.about && s.prompt.length > 800)); assert.equal(part('# Reviewer\na\n# Lead\nb', 'Lead'), 'b'); assert.equal(part('all', 'Lead'), 'all');
+  assert.equal(builtIn.length, 8); assert.ok(builtIn.every(s => s.about && s.prompt.length > 800)); assert.equal(part('# Reviewer\na\n# Lead\nb', 'Lead'), 'b'); assert.equal(part('all', 'Lead'), 'all');
   const web = { 'contents/s?ref=main': [{ type: 'file', name: 'SKILL.md', path: 's/SKILL.md', size: 9, download_url: 'd1' }, { type: 'dir', path: 's/ref' }], 'contents/s/ref?ref=main': [{ type: 'file', name: 'a.md', path: 's/ref/a.md', size: 1, download_url: 'd2' }] };
   const get = async u => u === 'd1' ? new Response('---\nname: s\n---\nRead ref/a.md') : u === 'd2' ? new Response('A') : new Response(JSON.stringify(web[u.split('/o/r/')[1]]));
   assert.deepEqual(await fromGitHub('https://github.com/o/r/tree/main/s', dir, get), { name: 's', about: '', team: false, prompt: 'Read ref/a.md', dir: 's' }); assert.equal(fs.readFileSync(path.join(dir, 's', 'ref', 'a.md'), 'utf8'), 'A');

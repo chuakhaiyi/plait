@@ -28,7 +28,7 @@ Report every problem you can prove, not only the first. Leave out risks that nee
 # Lead
 Other AIs reviewed the work, below. Reviewers make mistakes too, so check every finding before the user sees it.
 
-1. Say in one line what the request was for. Merge findings that share one cause.
+1. Say in one line what the request was for. Merge findings that share one cause. If several reviewers found the same thing, name them all.
 2. Test each one against the work itself: read the file, redo the calculation, open the source, or run the command if it is safe and changes nothing. Two reviewers agreeing is not enough.
 3. Sort it: confirmed, wrong, or cannot tell. Being the author of the work is no reason to reject a finding. To reject one, name the evidence.
 
