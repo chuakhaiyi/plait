@@ -39,6 +39,20 @@ Every helper an AI starts opens as a thread. You can read it, talk to it or stop
 
 Tell it a goal. It splits the work into jobs, Plait picks an AI for each, and every job runs in a chat of its own. The board shows what is at work, what needs you and what is ready. Plait compares each report with the files that really changed, so "done" is more than a claim. More in [the guide](docs/GUIDE.md#the-coordinator-of-a-space).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/coordinator-dark.webp">
+  <img src="docs/img/coordinator-light.webp" alt="The board of a space for a history essay. Claude and ChatGPT each draft a part, a reference list by Gemini needs a look because no file changed, the outline is ready, and a check of the quotes comes next.">
+</picture>
+
+Good for work with several parts:
+
+- **An assignment:** sources and an outline first, then the drafts side by side, then a check of every quote.
+- **A feature with tests:** the page, the server part and the tests as separate jobs.
+- **A comparison:** one job for each option, and a last one that puts them in a table.
+- **A long clean-up:** many documents or a list of bugs, in batches.
+
+For one question or a small fix, a normal chat is quicker: every job reads its own background first, so splitting small work uses more tokens.
+
 ### A memory every AI can use
 
 Each space remembers its files and conversations and how they are linked. Plait looks there for every message and gives the AI the places that fit, also late in a long chat, instead of letting it read the whole folder again. You can walk through the same memory as a map in depth, and turn it off for any space.

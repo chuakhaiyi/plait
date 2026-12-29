@@ -35,6 +35,25 @@ Every space has a coordinator. Open the space, choose **Coordinator** above the 
 - **It cannot run away.** After four rounds by itself it waits for you. In its settings, beside its name, you choose how many jobs run at once, how much of each plan is kept for you, and whether it goes on by itself at all. You can also turn it off for that space.
 - **You approve the jobs first**, unless you allowed AIs to ask each other without asking you. Inside a job the usual permissions apply. A question you do not answer never counts as yes.
 
+### When to use it
+
+| Use | For |
+|---|---|
+| A normal chat | A question, a small fix, or one piece of writing |
+| Threads | Side help inside one chat, such as finding sources or checking an answer |
+| The coordinator | A goal with several parts, where the order matters or the work takes a while |
+
+Good for work with several parts:
+
+- **An assignment:** sources and an outline first, then the drafts side by side, then a check of every quote.
+- **A feature with tests:** the page, the server part and the tests as separate jobs.
+- **A comparison:** one job for each option, and a last one that puts them in a table.
+- **A long clean-up:** many documents or a list of bugs, in batches.
+
+For one question or a small fix, a normal chat is quicker: every job reads its own background first, so splitting small work uses more tokens.
+
+The coordinator is new in 1.19.0. It has run real jobs with Claude. Jobs by ChatGPT, Gemini and OpenCode, and a change of AI at a limit, have only been tested with simulated AIs, so start small and look over the result.
+
 A job's file list is a promise that Plait checks afterwards, not a lock: a change outside it is shown on the board.
 
 ## The memory of a space
