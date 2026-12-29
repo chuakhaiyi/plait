@@ -25,7 +25,8 @@ function line(m, _, all = [m], seen = 0) {
   if (m.r === 'page') return pages.line(m, all, seen, m.by === 'you' ? 'The user' : NAME[m.by]);
   if (m.r === 'you') return `User: ${m.t}`;
   if (m.r === 'ai') return `${NAME[m.ai]}: ${m.t}${m.cut ? '\n(This answer stopped before it was finished.)' : ''}`;
-  if (m.r === 'aside') return `${NAME[m.ai]} (asked on the side: ${m.q}): ${m.t}${(m.say || []).filter(x => x.t).map(x => `\n${x.r === 'you' ? 'User, to this thread' : NAME[m.ai]}: ${x.t}`).join('')}${m.stopped ? '\n(The user stopped it.)' : ''}${m.error ? `\n(It did not finish: ${m.error})` : ''}`;
+  if (m.r === 'aside') return `${NAME[m.ai]} (asked on the side: ${m.q}): ${m.t}${(m.say || []).filter(x => x.t && !all.some(y => y.r === 'again' && y.pass && y.t && y.id === (x.of || x.id))).map(x => `\n${x.r === 'you' ? x.by ? `${NAME[x.by]}, with the next task` : 'User, to this thread' : NAME[m.ai]}: ${x.t}`).join('')}${m.stopped ? '\n(The user stopped it.)' : ''}${m.error ? `\n(It did not finish: ${m.error})` : ''}`;
+  if (m.r === 'again') return m.pass && m.t ? `${NAME[m.ai]} (from the thread "${m.part}", answering the user): ${m.t}` : ''; // its place is here, not with the thread
   if (m.r === 'files') return m.undone ? '' : `(Files changed by ${NAME[m.ai]}: ${m.files.map(f => `${f.f}${f.how === 'new' ? ' (new)' : f.how === 'gone' ? ' (deleted)' : ''}${f.add !== undefined ? ` +${f.add} -${f.del}` : ''}`).join(', ')})`;
   if (m.r === 'check') return `(The check "${m.t}" ${m.ok ? 'passed' : `failed:\n${cut(m.out || '', 3000)}`})`;
   if (m.r === 'note') return `(${m.t})`;
@@ -89,7 +90,7 @@ const LIGHT = /\b(haiku|luna|hydrogen|mini|flash|lite|nano|small|tiny|instant|fa
 const levelOf = m => { const t = `${m.id} ${m.name || ''}`; return LIGHT.test(t) ? 'light' : HEAVY.test(t) ? 'heavy' : 'standard'; };
 // The first fitting model in the provider's own order. Names that end in an effort, like "-low", are matched to the level too.
 function pickModel(models, level, no = []) {
-  const end = level === 'light' ? /-low$/ : /-high$/, fit = models.filter(m => m.id && !no.includes(m.id) && !/orchestrator|embed|whisper|tts|image|audio|moderation/i.test(m.id) && levelOf(m) === level);
+  const end = level === 'light' ? /-low$/ : level === 'heavy' ? /-high$/ : /-medium$/, fit = models.filter(m => m.id && !no.includes(m.id) && !/orchestrator|embed|whisper|tts|image|audio|moderation/i.test(m.id) && levelOf(m) === level);
   return (fit.find(m => end.test(m.id)) || fit[0])?.id;
 }
 

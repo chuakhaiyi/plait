@@ -113,7 +113,7 @@ const tidy = p => p.replaceAll('\\', '/');
 function turns(w) {
   const out = []; let i = -1; for (const s of w.segs || []) for (const m of s.m || []) {
     i++; if (m.live) continue; if (m.r === 'you') { out.push({ i, at: m.at || w.at || 0, q: mask(m.t || ''), a: '', ai: s.ai, f: [], s: [] }); continue; } const t = out.at(-1); if (!t) continue;
-    if ((m.r === 'ai' || m.r === 'aside') && m.t) { const x = mask(m.t); t.a += (t.a ? '\n' : '') + x; for (const u of x.matchAll(URLS)) { const url = (u[2] || u[0]).replace(/[.,;:!?*]+$/, ''); if (t.s.length < 30 && !t.s.some(y => y[0] === url)) t.s.push([url, clip(u[1] || '', 100)]); } }
+    if ((m.r === 'ai' || m.r === 'aside' || m.r === 'again') && m.t) { const x = mask(m.t); t.a += (t.a ? '\n' : '') + x; for (const u of x.matchAll(URLS)) { const url = (u[2] || u[0]).replace(/[.,;:!?*]+$/, ''); if (t.s.length < 30 && !t.s.some(y => y[0] === url)) t.s.push([url, clip(u[1] || '', 100)]); } }
     if (m.r === 'files' && !m.undone) for (const f of m.files || []) if (f.f && !t.f.includes(tidy(f.f))) t.f.push(tidy(f.f));
   }
   return out;

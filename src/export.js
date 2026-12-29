@@ -2,9 +2,9 @@
 const pages = require('./pages');
 const zlib = require('node:zlib'), { Marked } = require('marked'), temml = require('temml'), { mathRules } = require('../ui/math.js'), { NAME } = require('./lib');
 
-const day = t => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }), who = (m, s) => m.r === 'you' ? 'You' : `${NAME[m.ai || s.ai] || 'AI'}${m.r === 'aside' ? ' (asked on the side)' : ''}`;
+const day = t => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }), who = (m, s) => m.r === 'you' ? 'You' : `${NAME[m.ai || s.ai] || 'AI'}${m.r === 'aside' ? ' (asked on the side)' : m.r === 'again' ? ` (thread: ${m.part})` : ''}`;
 // What was said, without the steps in between, and each page as it is now. A work with `page` is one page by itself: see save() in pages.js.
-const said = w => { const now = new Set(pages.newest(w.segs.flatMap(s => s.m))); return w.segs.flatMap(s => s.m.filter(m => m.t && (['you', 'ai', 'aside'].includes(m.r) || now.has(m))).map(m => ({ who: m.r === 'page' ? `Page: ${m.title}` : who(m, s), t: m.t.replace(/^(> ?)\[!next\][ \t]*$/gim, '$1**Next steps**\n>'), you: m.r === 'you' }))); };
+const said = w => { const now = new Set(pages.newest(w.segs.flatMap(s => s.m))); return w.segs.flatMap(s => s.m.filter(m => m.t && (['you', 'ai', 'aside', 'again'].includes(m.r) || now.has(m))).map(m => ({ who: m.r === 'page' ? `Page: ${m.title}` : who(m, s), t: m.t.replace(/^(> ?)\[!next\][ \t]*$/gim, '$1**Next steps**\n>'), you: m.r === 'you' }))); };
 const markdown = works => works.map(w => w.page !== undefined ? `# ${w.t}\n\n${w.page}` : `# ${w.t}\n\n*${day(w.created)}*\n\n${said(w).map(m => `## ${m.who}\n\n${m.t}`).join('\n\n')}${w.statement ? `\n\n## AI-use statement\n\n${w.statement}` : ''}`).join('\n\n---\n\n') + '\n';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`), tex = (t, wide) => { try { return temml.renderToString(t, { displayMode: wide, trust: false, throwOnError: true }); } catch { return `<code>${esc(t)}</code>`; } };

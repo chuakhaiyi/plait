@@ -24,7 +24,7 @@ const threads = (() => {
   function fill(b, m) {
     const cls = `th ${m.ai} is-${state(m)}${m.up ? ' in' : ''}${view.showing?.(m.ref) ? ' here' : ''}`; if (b.className !== cls) b.className = cls;
     const [, icon, t, r] = b.children; if (b._ai !== m.ai) { b._ai = m.ai; icon.innerHTML = ic(m.ai); }
-    const put = (e, x) => { if (e.textContent !== x) e.textContent = x; }; put(t.children[0], m.part || 'Side question'); put(t.children[1], clip(now(m), 150)); put(r.children[1], [steps(m.n), took(m)].filter(Boolean).join(' · '));
+    const put = (e, x) => { if (e.textContent !== x) e.textContent = x; }; put(t.children[0], m.part || 'Side question'); put(t.children[1], state(m) === 'done' && b.nextElementSibling?.matches('.than') ? 'Answers you from its earlier work' : clip(now(m), 150)); put(r.children[1], [steps(m.n), took(m)].filter(Boolean).join(' · '));
     const k = `${m.n}|${far(m).toFixed(3)}`; if (b._k !== k) { b._k = k; r.children[0].innerHTML = strand(m); }
     b.setAttribute('aria-label', `Thread ${m.part}, ${AI[m.ai]}, ${label(m)}. ${now(m)}`);
   }
@@ -36,6 +36,15 @@ const threads = (() => {
   function paint() {
     if (R.v !== 'work') return; const known = new Map(all().map(m => [m.ref, m]));
     for (const c of document.querySelectorAll('.thc')) { const L = [...c.querySelectorAll('.th')].map(b => { const m = known.get(b.dataset.v); if (m) fill(b, m); return m; }).filter(Boolean), h = c.firstElementChild, t = head(L); if (h.textContent !== t) h.textContent = t; h.hidden = !t; }
+    answers();
+  }
+  // A thread that goes on later in the chat. pass: your message went to it, so its answer stands here, read from the thread itself and never kept twice.
+  const back = (m, id) => { const t = find(m.ref); return t ? `<section class="thc thg ${t.ai}" aria-label="Thread"><p class="soft"></p><button class="th ${t.ai}" id="${m.pass ? `t${id}` : id}" data-a="thread" data-v="${esc(m.ref)}">${row(t)}</button>${m.pass ? `<div class="msg md than" id="${id}" data-of="${esc(m.id)}" data-v="${esc(m.ref)}"></div>${m.t ? `<p class="tok"><button class="b ico" data-a="copyMsg" data-v="${id}" aria-label="Copy" title="Copy">${ic('copy')}</button></p>` : ''}` : ''}</section>` : ''; };
+  function answers() {
+    for (const e of document.querySelectorAll('.than')) {
+      const m = find(e.dataset.v), x = m?.say?.find(y => y.of === e.dataset.of), key = x ? `${x.t.length}|${!!x.live}|${!!x.shown}|${x.error || ''}` : ''; if (e._k === key) continue; e._k = key;
+      e.classList.toggle('wait', !!x?.live && !!x.t); e.innerHTML = !x ? '' : `${x.t ? md(x.t, { live: x.live, shown: x.shown }) : ''}${x.error && !x.t ? `<p class="soft">${esc(x.error)}</p>` : ''}`;
+    }
   }
   let due = 0; const soon = () => { due ||= setTimeout(() => { due = 0; paint(); }, 120); };
   setInterval(() => { if (R.v === 'work' && !document.hidden && document.querySelector('.th.is-live')) paint(); }, 1000);
@@ -51,7 +60,7 @@ const threads = (() => {
     if (m.pics?.length) L.push(shots.strip(m.pics.map(p => ({ ...p, n: m.part || 'Picture' })), m.ai));
     if (m.t) L.push(`<div class="msg md ${m.live && !m.say?.length ? 'wait' : ''}">${md(m.t, { live: m.live, shown: m.shown })}</div>`);
     if (m.wrote?.length) L.push(`<p class="soft thw">${ic('file')}Changed ${m.wrote.map(p => `<button class="b" data-view="file" data-v="${esc(p)}">${esc(p.split(/[\\/]/).pop())}</button>`).join('')}</p>`);
-    for (const x of m.say || []) L.push(x.r === 'you' ? `<div class="msg you">${esc(x.t)}</div>${!x.heard && m.live && m.later?.some(y => y.at === x.at) ? '<p class="soft thx mid">Answered when this part is done</p>' : ''}` : `<div class="msg md ${x.live ? 'wait' : ''}">${md(x.t, { live: x.live, shown: x.shown })}</div>${x.error ? `<p class="soft thx">${esc(x.error)}</p>` : ''}`);
+    for (const x of m.say || []) L.push(x.r === 'you' ? `${x.by ? `<p class="soft thx mid">${esc(AI[x.by])} gave it the next task</p>` : ''}<div class="msg you">${esc(x.t)}</div>${!x.heard && m.live && m.later?.some(y => y.at === x.at) ? '<p class="soft thx mid">Answered when this part is done</p>' : ''}` : `<div class="msg md ${x.live ? 'wait' : ''}">${md(x.t, { live: x.live, shown: x.shown })}</div>${x.error ? `<p class="soft thx">${esc(x.error)}</p>` : ''}`);
     if (m.error && s === 'bad') L.push(`<p class="thx bad">${ic('warn')}${esc(m.error)}</p>`); if (s === 'off') L.push('<p class="soft thx">You stopped this thread.</p>');
     if (s === 'live' && !(m.say?.at(-1)?.live)) { L.push(`<p class="thnow ${m.ai}"><span class="wait"></span>${esc(now(m))}</p>`); } if (s === 'wait') L.push('<p class="soft thx">It starts when one of the others is done.</p>');
     if (usageLine(m)) L.push(`<p class="tok">${usageLine(m)}</p>`); return L;
@@ -77,7 +86,7 @@ const threads = (() => {
     function go2(d) { const m = find(t.th), sib = all().filter(x => x.group === m.group), n = sib[sib.indexOf(m) + d]; if (n) view.thread(R.id, n.ref, t); }
   }
   return {
-    find, page, paint, soon, state, all, now, took, strand, label, plan, title: ref => find(ref)?.part || 'Thread', ai: ref => find(ref)?.ai,
+    find, page, paint, soon, back, state, all, now, took, strand, label, plan, title: ref => find(ref)?.part || 'Thread', ai: ref => find(ref)?.ai,
     out: () => all().filter(m => m.live || m.wait),
     // The card in the chat. Its text depends only on which threads it holds, so sync() leaves it alone while they work.
     card: (L, ids) => `<section class="thc" aria-label="Threads"><p class="soft"></p>${L.map((m, i) => `<button class="th ${m.ai}" id="${ids[i]}" data-a="thread" data-v="${esc(m.ref)}">${row(m)}</button>`).join('')}</section>`,

@@ -1,12 +1,12 @@
 // Which AI, and how strong a model, does a part of a task. The idea of going by the kind of work, starting on the cheapest that passes and learning from results
 // comes from Advanced Delegation for Hermes Agent by Nous Research (MIT licence). Here the choice is also between companies, and between plans that run out.
 const LEVELS = ['light', 'standard', 'heavy'];
-// what: what the lead is told. level: where such work starts. mix: other heads are the point, so the parts go to different AIs. web: it must be able to search.
+// what: what the lead is told. level: where such work starts. mix: other heads are the point, so the parts go to different AIs. web: it must be able to search. middle: when the usual model is a company's strongest, the one below it does.
 const KINDS = {
-  find: { what: 'sources, facts, looking things up', level: 'standard', web: true, mix: true },
-  ideas: { what: 'ideas, options, names, plans', level: 'standard', mix: true },
+  find: { what: 'sources, facts, looking things up', level: 'standard', web: true, mix: true, middle: true },
+  ideas: { what: 'ideas, options, names, plans', level: 'standard', mix: true, middle: true },
   check: { what: 'reviewing, fact-checking, finding faults', level: 'standard', mix: true },
-  write: { what: 'texts', level: 'standard' },
+  write: { what: 'texts', level: 'standard', middle: true },
   code: { what: 'code and fixes', level: 'standard' },
   hard: { what: 'design, hard bugs, subtle reasoning', level: 'heavy' },
   bulk: { what: 'many small steps, sorting, formatting', level: 'light' },
@@ -16,7 +16,7 @@ const MOST = 400, up = l => LEVELS[Math.min(2, LEVELS.indexOf(l) + 1)], down = l
 /* rows: what happened before, oldest first: { k: kind, l: level, a: AI, m: model, ok, why, t: tokens }. why, when it failed: 'model' (it was not up to it), 'brief', or 'env' (a limit, the network, stopped).
    Only 'model' says anything about the model. The others would make Plait pay more for nothing. */
 function levelFor(rows, kind, ai, asked, model = () => '') {
-  let l = LEVELS.includes(asked) ? asked : KINDS[kind].level; const of = x => rows.filter(r => r.k === kind && r.a === ai && r.l === x && r.why !== 'env' && r.why !== 'brief' && (r.ok || r.m === model(x))).slice(-10);
+  let l = LEVELS.includes(asked) ? asked : KINDS[kind].level; const of = x => rows.filter(r => r.k === kind && r.a === ai && r.l === x && r.why !== 'env' && r.why !== 'brief' && (r.ok || r.m === model(x, kind))).slice(-10);
   // Four good ones in a row, and nothing against the smaller model: then that is tried. Never for work that starts on the strongest.
   if (!asked && l === 'standard' && KINDS[kind].level !== 'heavy') { const L = of(l), low = of(down(l)); if (L.length >= 4 && L.slice(-4).every(r => r.ok) && !low.some(r => !r.ok)) l = down(l); }
   // Failed there last time: one step up, until it has passed there again.

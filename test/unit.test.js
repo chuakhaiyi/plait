@@ -86,7 +86,7 @@ test('one AI can ask another through Plait, only with a yes, and a bad token get
   await s.engine.refresh();
   setup.onAsk = (e, a) => { assert.equal(a.kind, 'relay'); e.answer(a.id, { ok: true }); };
   const id = await s.engine.send({ ai: 'claude', text: 'ask gemini' }); await s.idle();
-  assert.equal(said[0], 401); assert.equal(said[1], 7); assert.equal(said[2].content[0].text, '42');
+  assert.equal(said[0], 401); assert.equal(said[1], 8); assert.equal(said[2].content[0].text, '42');
   const m = s.one().segs[0].m; assert.deepEqual(m.map(x => x.r), ['you', 'aside', 'ai']); assert.equal(m[1].by, 'claude'); assert.equal(s.runs[1].hub, null);
   setup.onAsk = (e, a) => e.answer(a.id, { ok: false });
   await s.engine.send({ id, ai: 'claude', text: 'again' }); await s.idle(); assert.equal(said[5].isError, true);
@@ -172,7 +172,7 @@ test('a team: approved once, at most two agents per AI, and a failed part moves 
   }); await s.engine.refresh(); setup.onAsk = (e, a) => { card = a; e.answer(a.id, { ok: true }); };
   await s.engine.send({ ai: 'claude', text: '/swarm big job' }); await s.idle();
   assert.match(s.runs[0].text, /You lead a team[\s\S]*Task:\nbig job/); assert.equal(card.kind, 'team'); assert.equal(card.tasks.length, 4); assert.ok(top <= 4);
-  assert.match(out.content[0].text, /## A \((Claude|ChatGPT)\)\nEarlier try by Gemini failed: broken\ndid a\n[\s\S]*## B \(Claude\)\ndid b\n[\s\S]*## D \(ChatGPT\)\ndid d\n/); assert.equal(s.runs[1].consult, 'agent');
+  assert.match(out.content[0].text, /## A \((Claude|ChatGPT), thread \w+\)\nEarlier try by Gemini failed: broken\ndid a\n[\s\S]*## B \(Claude, thread \w+\)\ndid b\n[\s\S]*## D \(ChatGPT, thread \w+\)\ndid d\n/); assert.equal(s.runs[1].consult, 'agent');
   setup.onAsk = (e, a) => e.answer(a.id, { ok: false }); await s.engine.send({ ai: 'claude', text: '/swarm again' }); await s.idle(); assert.equal(out.isError, true);
   s.engine.settings({ relay: 'off' }); await s.engine.send({ ai: 'claude', text: '/swarm x' }); await s.idle(); assert.match(JSON.stringify(s.engine.state().works), /turned off in Settings/); setup.onAsk = null; s.end();
 });
@@ -234,12 +234,12 @@ test('skills from a folder or GitHub', async () => {
 });
 test('an agent that says nothing has not done its part', async () => {
   let out; const s = setup(async (r, on) => { if (r.consult) { if (r.ai !== 'gemini') on.text('done'); return ok; } out = await callHub(r, 'run_agents', { tasks: [{ ai: 'gemini', title: 'A', brief: 'a' }, { ai: 'chatgpt', title: 'B', brief: 'b' }] }); on.text('x'); return ok; });
-  await s.engine.refresh(); s.engine.settings({ relay: 'allow' }); await s.engine.send({ ai: 'claude', text: '/swarm x' }); await s.idle(); assert.match(out.content[0].text, /## A \(ChatGPT\)\nEarlier try by Gemini failed.*\ndone/); assert.ok(s.one().segs[0].m.some(m => m.tries?.some(t => /without a report/.test(t.error)))); s.end();
+  await s.engine.refresh(); s.engine.settings({ relay: 'allow' }); await s.engine.send({ ai: 'claude', text: '/swarm x' }); await s.idle(); assert.match(out.content[0].text, /## A \(ChatGPT, thread \w+\)\nEarlier try by Gemini failed.*\ndone/); assert.ok(s.one().segs[0].m.some(m => m.tries?.some(t => /without a report/.test(t.error)))); s.end();
 });
 test('the lead can redo one failed part, and every agent is asked for a status', async () => {
   let out; const s = setup(async (r, on) => { on.text('done'); if (!r.consult) out = await callHub(r, 'run_agents', { tasks: [{ ai: 'gemini', title: 'A', brief: 'a', level: 'light' }] }); return ok; });
   await s.engine.refresh(); s.engine.settings({ relay: 'allow' }); await s.engine.send({ ai: 'claude', text: '/swarm x' }); await s.idle();
-  assert.match(out.content[0].text, /## A \(Gemini\)\ndone/); assert.match(s.runs.find(r => r.consult).text, /DONE[\s\S]*ISSUES[\s\S]*BLOCKED/); s.end();
+  assert.match(out.content[0].text, /## A \(Gemini, thread \w+\)\ndone/); assert.match(s.runs.find(r => r.consult).text, /DONE[\s\S]*ISSUES[\s\S]*BLOCKED/); s.end();
 });
 test('private addresses are known', () => { const { privateIp } = require('../src/address'); for (const x of ['127.0.0.1', '10.1.1.1', '192.168.1.1', '172.20.0.1', '169.254.169.254', '::1', 'fd00::1', '::ffff:7f00:1', '::ffff:10.0.0.1']) assert.equal(privateIp(x), true, x); for (const x of ['8.8.8.8', '172.32.0.1', '2606:4700::1']) assert.equal(privateIp(x), false, x); });
 
@@ -581,6 +581,6 @@ test('agents report to the lead by themselves, and it is free until then', async
   s.engine.settings({ relay: 'allow', edits: 'allow' }); const id = await s.engine.send({ ai: 'claude', text: 'go' }); await nap(150);
   assert.match(out, /^Started: "A" \(Claude\)/); assert.match(clash, /both write a\.txt/); assert.ok(s.engine.state().busy.includes(id));
   await s.engine.send({ id, ai: 'claude', text: 'are you there?' }); await nap(40); assert.equal(s.runs.filter(r => !r.consult).at(-1).text, 'are you there?');
-  open(); await s.idle(); const last = s.runs.at(-1); assert.match(last.text, /## A \(Claude\)\n[\s\S]*report/); assert.equal(last.session, 's'); assert.equal(s.one().segs[0].m.at(-1).t, 'merged'); s.end();
+  open(); await s.idle(); const last = s.runs.at(-1); assert.match(last.text, /## A \(Claude, thread \w+\)\n[\s\S]*report/); assert.equal(last.session, 's'); assert.equal(s.one().segs[0].m.at(-1).t, 'merged'); s.end();
 });
 test.after(() => new Promise(r => setTimeout(r, 300))); // see viewer.test.js

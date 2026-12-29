@@ -17,6 +17,10 @@
 .th.in{margin-left:30px;width:calc(100% - 30px)}
 @container (max-width:470px){.thr>span{display:none}}.says{container-type:inline-size}
 
+/* a thread that goes on, and its answer when your message went to it */
+.thc{isolation:isolate}.thg .than{margin:2px 0 0 48px}.thg .than:empty{display:none}
+@media(max-width:560px){.thg .than{margin-left:0}.thg>.tok{padding-left:0}}
+
 /* one thread, open */
 .vb.thv{display:flex;flex-direction:column}.thp{flex:1 0 auto;width:100%;max-width:70ch;margin:0 auto;padding:18px 26px 14px}.thp .msg{max-width:none}
 .thq summary,.thl summary{font-size:14px;color:var(--soft);width:fit-content}.thq>div{margin:4px 0 12px;padding:12px 16px;border-radius:14px;background:var(--well);font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto}

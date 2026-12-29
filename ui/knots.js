@@ -48,7 +48,7 @@ const knots = (() => {
   }
   const soon = () => { if (!queued) { queued = true; requestAnimationFrame(place); } };
   function go(i) {
-    const k = L[i]; if (!k) return; if (!el(k)) draw(); const e = el(k); if (!e) return; held = i; const busy = S.busy.includes(R.id), glide = !calm() && !busy; e.closest('.long')?.classList.remove('all');
+    const k = L[i]; if (!k) return; if (!el(k)) draw(); const e = el(k); if (!e) return; held = i; const busy = S.busy.includes(R.id), glide = !calm() && !busy;
     if (glide) { e.scrollIntoView({ block: 'start', behavior: 'smooth' }); main.addEventListener('scrollend', () => { if (held === i) bring(e, 'start', 2); }, { once: true }); } else bring(e, 'start');
     for (const x of main.querySelectorAll('.tied')) x.classList.remove('tied'); e.style.setProperty('--ai', `var(--${k.ai})`); void e.offsetWidth; e.classList.add('tied'); setTimeout(() => e.classList.remove('tied'), 1900); soon();
   }

@@ -42,10 +42,22 @@ const look = { list: [], at: 0 }, ranges = q => {
 };
 // Messages off screen have a guessed height until they are drawn, so the place moves while scrolling to it. Look again until it stays.
 function bring(el, block = 'center', left = 6) { if (!el.isConnected) return; el.scrollIntoView({ block }); if (left) setTimeout(bring, 40, el, block, left - 1); }
+// Long messages of yours are cut off, with a button on the fade that opens them. What you opened stays open while the chat is redrawn.
+const longs = (() => {
+  const open = new Set(), key = id => `${R.id}|${id}`, words = t => { const n = t.trim().split(/\s+/).length; return n > 1 ? `${n.toLocaleString()} words` : `${t.length.toLocaleString()} characters`; };
+  const show = (msg, on) => { msg.classList.toggle('all', on); msg.nextElementSibling?.matches('.unf') && msg.nextElementSibling.setAttribute('aria-expanded', on); };
+  return {
+    button: (t, id) => `<button class="b unf" data-a="unfold" data-v="${id}" aria-expanded="false" aria-controls="${id}">${ic('chev', 'chev')}<span>Show full message</span><span>Show less</span><small>${words(t)}</small></button>`,
+    set(msg, on) { open[on ? 'add' : 'delete'](key(msg.id)); show(msg, on); if (!on && msg.getBoundingClientRect().top < 0) bring(msg, 'start', 2); },
+    keep() { for (const k of open) if (k.startsWith(R.id + '|')) { const e = $(k.slice(R.id.length + 1)); if (e?.matches('.msg.long:not(.all)')) show(e, true); } },
+    // One that waits to be read: its first words, and all of it when you press them.
+    line: t => t.length > 160 || t.includes('\n') ? `<details class="qall"><summary><span>${esc(clip(t, 160))}</span><span>Show less</span>${ic('chev', 'chev')}</summary><p>${esc(t)}</p></details>` : `<span>${esc(t)}</span>`,
+  };
+})();
 const unlook = () => { CSS.highlights.delete('found'); CSS.highlights.delete('now'); look.list = []; };
 function lookAt(i) {
   const L = look.list; look.at = L.length ? (i + L.length) % L.length : 0; if ($('fn')) $('fn').textContent = L.length ? `${look.at + 1} of ${L.length}` : $('fq').value ? 'Not here' : ''; if (!L.length) return;
-  const r = L[look.at], el = r.startContainer.parentElement; for (let d = el.closest('details:not([open])'); d; d = d.parentElement.closest('details:not([open])')) d.open = true; el.closest('.long')?.classList.add('all');
+  const r = L[look.at], el = r.startContainer.parentElement; for (let d = el.closest('details:not([open])'); d; d = d.parentElement.closest('details:not([open])')) d.open = true; const cutOff1 = el.closest('.msg.long'); if (cutOff1) longs.set(cutOff1, true); else el.closest('.long')?.classList.add('all');
   CSS.highlights.set('now', new Highlight(r)); bring(el);
 }
 function lookFor(q, i = 0) { unlook(); look.list = ranges(q); CSS.highlights.set('found', new Highlight(...look.list)); lookAt(i); }
@@ -106,7 +118,7 @@ const rich = (el, text) => { const c = reading.bare(el.cloneNode(true)); return 
 
 const moreAct = {
   copyCode(v, el) { navigator.clipboard.writeText(el.parentElement.querySelector('pre').textContent.replace(/\n$/, '')).then(() => toast('Copied'), () => toast('Could not copy. Select the text instead.')); },
-  unfold(v, el) { const msg = el.closest('.you-acts')?.previousElementSibling || el.previousElementSibling; const on = msg.classList.toggle('all'); el.textContent = on ? 'Show less' : 'Show all'; },
+  unfold(v, el) { const msg = v ? $(v) : el; if (!msg || (msg === el && (msg.classList.contains('all') || String(getSelection())))) return; /* a click in an open one, or one that marks text, is for reading */ longs.set(msg, !msg.classList.contains('all')); },
   async seeChange(v, el) { if (el.nextElementSibling?.matches('.diff')) return el.nextElementSibling.remove(); const [key, i] = v.split('|'); try { const c = (await plait.changed(R.id, key))[+i]; el.insertAdjacentHTML('afterend', `<pre class="diff">${c?.known ? lines(c.lines) : 'This file is not text, or is too large to show.'}</pre>`); } catch (e) { oops(e); } },
   async undoFiles(v) { if (!await sure('Undo these changes?', 'The files this answer wrote go back to how they were before it. Files changed since then, or that may be yours, are left alone.', 'Undo changes')) return; try { const left = await plait.undo(R.id, v); for (const s of work().segs) { const i = s.m.findIndex(m => m.key === v); if (i >= 0) s.m[i] = { ...s.m[i], undone: true, left }; } draw(); toast(left.length ? `Done, except ${left.length} that changed since.` : 'The files are back as they were.'); } catch (e) { oops(e); } },
   fnext() { lookAt(look.at + 1); }, fprev() { lookAt(look.at - 1); }, fshut() { unfind(); $('ask')?.focus(); },
