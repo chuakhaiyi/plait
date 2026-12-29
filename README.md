@@ -102,7 +102,10 @@ An automation is a line you read from left to right: when it runs, which AI does
 
 Drag a chat onto a space to move it, including chats made in the AIs' own programs.
 
-<img src="docs/img/drag.gif" alt="A chat is picked up from one space and dropped on another in the sidebar.">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/drag-dark.webp">
+  <img src="docs/img/drag-light.webp" alt="Two unfiled chats are picked up one after the other and dropped on their spaces, BIO 204 and History seminar, in the sidebar.">
+</picture>
 
 There is more in [the user guide](docs/GUIDE.md): skills, plugins and MCP servers, checks after changes, export, and what the AIs may do.
 
