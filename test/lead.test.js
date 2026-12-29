@@ -31,6 +31,12 @@ test('a message that several heads do better is seen, a small one is left alone'
   assert.match(big.text, /in parallel with run_agents before you start/);
   assert.match(big.text, /disjoint files/);
 });
+test('other languages are understood too, and small messages in them stay without a hint', () => {
+  // Written by two other AIs that did not know the word lists. The numbers are floors, not aims.
+  const { chain } = require('../src/spark'), want = { find: 'find', ideas: 'ideas', compare: 'choose', check: 'check' }, n = {}; for (const f of ['languages', 'languages2']) for (const x of Object.values(JSON.parse(fs.readFileSync(path.join(__dirname, f + '.json'), 'utf8')))) for (const [k, L] of Object.entries(x)) for (const t of L) { const c = n[k] ||= { all: 0, hit: 0 }; c.all++; if (k === 'small' ? chain(t) || spark(t) : k === 'steps' ? chain(t) : spark(t)?.id === want[k]) c.hit++; }
+  const part = k => n[k].hit / n[k].all; assert.ok(n.small.hit <= 4, `${n.small.hit} small ones`); for (const [k, least] of [['steps', .75], ['find', .85], ['ideas', .75], ['compare', .8], ['check', .7]]) assert.ok(part(k) >= least, `${k} ${part(k)}`);
+  const { gist: short } = require('../src/handoff'), long = 'Ini teks biasa tentang cuaca hari ini. '.repeat(12); assert.match(short(long + 'Jangan ubah fail tajuk. ' + long, 200), /Jangan ubah/); assert.equal(route.guess('请帮我查找参考文献'), 'find');
+});
 test('parts are spread over the AIs where other heads are the point, and kept with able ones otherwise', () => {
   const can = [{ ai: 'claude', web: true, model: l => 'c-' + l }, { ai: 'chatgpt', web: true, model: l => 'g-' + l }, { ai: 'x', web: false, model: l => 'x-' + l }], batch = (kind, n, c = can, rows = []) => { const taken = {}; return Array.from({ length: n }, () => { const p = route.pick({ kind, can: c, lead: 'claude', taken, rows }); taken[p.ai] = (taken[p.ai] || 0) + 1; return p.ai; }); };
   assert.equal(new Set(batch('ideas', 3)).size, 3); assert.ok(!batch('find', 6).includes('x'), 'it cannot search'); assert.notEqual(batch('check', 1)[0], 'claude', 'someone else checks');

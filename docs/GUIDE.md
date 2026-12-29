@@ -35,13 +35,38 @@ Every space has a coordinator. Open the space, choose **Coordinator** above the 
 - **It cannot run away.** After four rounds by itself it waits for you. In its settings, beside its name, you choose how many jobs run at once, how much of each plan is kept for you, and whether it goes on by itself at all. You can also turn it off for that space.
 - **You approve the jobs first**, unless you allowed AIs to ask each other without asking you. Inside a job the usual permissions apply. A question you do not answer never counts as yes.
 
+### Jobs from the chat you are in
+
+You do not have to go to the coordinator first. Write a long task in any chat, in a space or outside one. When its steps build on each other, the AI there splits it into jobs, and they start by themselves. Each one shows in your chat with its steps, and the reports come back there. That chat leads those jobs. The coordinator can see them, but cannot accept or stop them.
+
+- **Do it here instead**, beside the jobs, stops them and has the AI in your chat do the work.
+- **Only what you asked for starts by itself.** Jobs the AI thinks of later, when reports have come back, are shown on a card first. So are more than eight open jobs.
+- **The usual permissions apply inside a job.** It asks before it changes files or runs commands, just as in your chat.
+- **Other companies' AIs wait for your word.** While **AIs asking each other** is set to **Ask me**, jobs that start by themselves use only the AI of your chat. With **Always allow**, Plait picks the best one for each job, and another goes on when one reaches its limit.
+
+In Settings, under **Working together**, you can choose **Ask me first** for a card with every job on it, or turn jobs off.
+
+An AI decides by itself when to use jobs, so it can miss one. Say "make jobs of this" and it will.
+
+### Reviewed by another AI
+
+Turn on the eye beside a job, and an AI other than the one that wrote it reads the work before you get it. It only reads. What it finds goes back to the writer once, then it looks again, and then you decide. Plait never starts a third round by itself.
+
+The line under the job shows how it went: **Write → Review, 2 findings → Fix → Review, clear → Your call**. If no second AI is free, the line says so and the job comes to you without a review.
+
+In the settings of the coordinator you choose when this happens: when you ask, when the coordinator thinks it matters, or for every job. A review takes longer and uses more of your plans. Keep it for work where a mistake costs you something, such as an essay you hand in.
+
+### Routes
+
+A route is a set of jobs in a known order. **Essay or report** finds sources, makes an outline, then writes a draft that is reviewed. Pick a route, say what it is about, and the jobs are on the board. When a board of your own went well, keep it as a route and use it again.
+
 ### When to use it
 
 | Use | For |
 |---|---|
-| A normal chat | A question, a small fix, or one piece of writing |
+| A normal chat | Anything. Long work in steps becomes jobs by itself |
 | Threads | Side help inside one chat, such as finding sources or checking an answer |
-| The coordinator | A goal with several parts, where the order matters or the work takes a while |
+| The coordinator | A goal you come back to for days, with an overview of every chat in the space |
 
 Good for work with several parts:
 
@@ -52,7 +77,17 @@ Good for work with several parts:
 
 For one question or a small fix, a normal chat is quicker: every job reads its own background first, so splitting small work uses more tokens.
 
-The coordinator is new in 1.19.0. It has run real jobs with Claude. Jobs by ChatGPT, Gemini and OpenCode, and a change of AI at a limit, have only been tested with simulated AIs, so start small and look over the result.
+## Who is doing what
+
+This page in the sidebar covers every space. **Needs you** has the questions, the jobs that are your turn and the chats that stopped at a limit or an error. **Gone quiet** has the ones that gave no sign for three minutes. **At work** says what each AI does at this moment. You can stop a chat there or hand it to another AI, which gets what was said and done. A dot in the sidebar means that something waits for you.
+
+## Where it goes
+
+Open it from **Used today** in the plans panel. It shows the tokens of the last 7, 14 or 30 days by AI and by space, with the eight biggest chats, and how much went to threads and reviews.
+
+## What has been tested
+
+The coordinator is new in 1.19.0. It has run real jobs with Claude. Jobs by ChatGPT, Gemini and OpenCode, and a change of AI at a limit, have only been tested with simulated AIs, so start small and look over the result. Reviews and routes have only been tested with simulated AIs so far.
 
 A job's file list is a promise that Plait checks afterwards, not a lock: a change outside it is shown on the board.
 
@@ -64,6 +99,7 @@ Each space remembers what is in its folder and its conversations, and how they a
 - **It keeps up:** while a space is open, or an AI works in it, a file you save or delete is known within a second or two. Windows tells Plait what changed, so nothing is searched in the background.
 - **What it keeps:** a small index of words and places on your computer, plus the text of PDFs and a line or two about each question you asked. Other text is read from the files when it is needed. It takes up to 100,000 files for each space. Files that look like they hold passwords or keys are left out, and so is everything in a home folder or a whole drive.
 - **It is used by itself:** for every message Plait looks in the memory first and gives the AI what fits, also late in a long chat and from that chat's own beginning. It is a line or two, most often under 50 tokens. When nothing fits, nothing is added, and the same place is not given again soon after. "Looked in the memory" in the chat shows when something was found. The AI can also search further by itself.
+- **Threads and reviewers can search it too,** while they work. They cannot save notes. That stays with the main chat.
 - **What an AI sees:** short pieces of that space's files and other chats, without asking you each time. They go to the company of the AI you are using. To stop this for a space, open "What every AI should know here" and turn its memory off. Notes are kept until you remove them.
 
 ## Skills, plugins and servers
@@ -71,7 +107,7 @@ Each space remembers what is in its folder and its conversations, and how they a
 Type `/` in a message.
 
 - `/swarm`: one AI splits a big task and leads the others. It carries on while they work, and each report comes back by itself. Each agent can write only the files it was given and cannot run commands. Simple parts go to a small model and hard parts to a strong one. It can also let several AIs make the same thing and merge the best parts, and it retries a part that failed. You approve the team first.
-- `/compare` and `/review`: other AIs answer the same question, or check the last answer.
+- `/compare` and `/review`: other AIs answer the same question, or check the last answer. Under a long answer, or one that changed files, **Have it reviewed** does the same as `/review`.
 - `@name question`: asks one other AI on the side.
 - `/automation`: turns a sentence into work that repeats by itself.
 - `/council`, `/explain`, `/quiz`, and your own.
@@ -151,6 +187,7 @@ An automation cannot make or change other automations. After restoring a backup,
 - **Recall & edit:** opens your last message for editing. The AI stops, and nothing in the chat changes until you send. Sending replaces the answer, and `Esc` or Cancel leaves the chat as it was. Files the answer changed stay unless you undo them first, and the next answer is told about them.
 - **Notifications:** Settings, Notifications has switches for all of them, for finished chats, for Windows banners and for the sound. If only the taskbar glows, Windows is holding the banner back. Open Windows Settings, System, Notifications, and look at “Turn on do not disturb automatically”.
 - **Check after changes:** in a space, open "What every AI should know here" and enter a command such as `npm test`. The AIs can run it, after asking you, and see the real result. If you let it run without asking, Plait runs it after every change and gives a failure back to the AI once. The command runs code the AI has just written, with your rights, so allow this only for projects you trust.
+- **When an AI runs out:** the chat shows a card with the next AI in your order, what it will be told, and when the first one is back. Press an AI on the "Left on your plans" line to see its figures. They are read again when they are older than a minute, and with **Check again**.
 - **When a limit resets:** the "is out" card can continue the work by itself, as long as Plait is open.
 - **When something breaks:** a short fault is tried again in the same session. A cut answer is marked and can be continued, also after Plait was closed.
 - **Handing over:** the next AI gets the newest messages whole and short notes on the older ones: what you asked for and ruled out, how each answer ended, what is still open, the files, and older parts that fit your new message. Every older message keeps its number, and the AI can read it whole. The notes are made on your computer and cost no AI call.
@@ -158,6 +195,7 @@ An automation cannot make or change other automations. After restoring a backup,
 - **Compacting:** when an AI holds about half of what fits, or 200,000 tokens, it goes on from the same notes in a fresh session. After an hour's rest it happens sooner, because the whole chat would be read again at full price. Your chat stays complete. Drag the knot to choose the point yourself, press **Compact now** or type `/compact`, or turn it off in Settings, under Working together. The AI programs also compact by themselves, much later. When one does, Plait gives it your own requests once more.
 - **Threads by themselves:** for finding sources, ideas, checks, choices and big tasks, an AI splits the work over several helpers. Plait picks the AI and model for each part from the kind of work, what is left of each plan and how such parts went before. Threads of other AIs ask first, and you can allow them for the chat. Settings, under Working together, has Off, When it helps and Often.
 - **Putting threads away:** point at a finished thread in the overview and press the spool, or press **Put away** below the list to do it for all finished ones. They stay in the chat but get no new work. They are wound on the spool under the list: press it to see them and bring back one or all. Writing to one brings it back too.
+- **Language of the app:** Settings, Look, Language has English, Bahasa Melayu and 简体中文. It changes at once. Your chats, and what the AIs answer, stay in the language they are in.
 - **Left on your plans:** the line at the bottom left shows what is left for each AI that reports it. While it is folded, an AI with 15% or less comes first. The small arrow opens it, in your own order from Settings.
 - **Chats from the websites:** claude.ai, chatgpt.com and gemini.google.com offer no sync, but each gives you a file with your chats. Synced chats shows you how to get it, looks for it in Downloads if you start there, and brings the chats in. A newer file updates the same chats.
 - **Free models:** Settings, Your AIs, Add another AI. **OpenCode** needs its program, which Plait gets for you, and no key. **OpenRouter** needs a free account and key, and allows 50 requests a day without credit. Ollama and LM Studio run on your own computer. Each model in the list says what it costs and whether it may learn from your messages, as its maker describes it. Plait never picks a paid model for you there. Free models can change or end at any time. OpenCode's free models chat, change files and work as agents of a team, but its service refuses them short questions on the side, such as `/btw`, `@opencode` and `/compare`.

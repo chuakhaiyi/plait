@@ -1,6 +1,7 @@
 // Draws one PDF inside the closed room, see src/viewer.js. The buttons are in viewer.js: it calls `pdf`, and hears back through the console.
 import * as lib from './pdf.mjs';
 lib.GlobalWorkerOptions.workerSrc = './pdf.worker.mjs';
+const _t = (s, v) => typeof t === 'function' ? t(s, v) : (v ? String(s).replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m) : s);
 const tell = x => console.log('plait:' + JSON.stringify(x)), box = document.body, root = document.documentElement, UNIT = 96 / 72;
 let doc, pages = [], fit = 1, zoom = 1, here = 0;
 
@@ -31,7 +32,7 @@ async function links(p) {
   const v = p.page.getViewport({ scale: 1 }); for (const a of await p.page.getAnnotations()) {
     if (a.subtype !== 'Link' || !(a.url || a.dest)) continue; const [x1, y1] = v.convertToViewportPoint(a.rect[0], a.rect[1]), [x2, y2] = v.convertToViewportPoint(a.rect[2], a.rect[3]), e = document.createElement('a'); const pc = (n, of) => n / of * 100 + '%';
     Object.assign(e.style, { left: pc(Math.min(x1, x2), p.w), top: pc(Math.min(y1, y2), p.h), width: pc(Math.abs(x2 - x1), p.w), height: pc(Math.abs(y2 - y1), p.h) });
-    if (a.url) { e.href = a.url; e.target = '_blank'; e.setAttribute('aria-label', a.url); } else { e.href = '#'; e.setAttribute('aria-label', 'Go to another page'); e.onclick = async ev => { ev.preventDefault(); const d = typeof a.dest === 'string' ? await doc.getDestination(a.dest) : a.dest; if (d) window.pdf.go((typeof d[0] === 'number' ? d[0] : await doc.getPageIndex(d[0])) + 1); }; }
+    if (a.url) { e.href = a.url; e.target = '_blank'; e.setAttribute('aria-label', a.url); } else { e.href = '#'; e.setAttribute('aria-label', _t('Go to another page')); e.onclick = async ev => { ev.preventDefault(); const d = typeof a.dest === 'string' ? await doc.getDestination(a.dest) : a.dest; if (d) window.pdf.go((typeof d[0] === 'number' ? d[0] : await doc.getPageIndex(d[0])) + 1); }; }
     p.el.append(e);
   }
 }
@@ -68,4 +69,4 @@ try {
   const first = (await doc.getPage(1)).getViewport({ scale: 1 });
   pages = Array.from({ length: doc.numPages }, (_, n) => { const el = document.createElement('div'); el.className = 'pg'; el.dataset.n = n; el.style.setProperty('--w', first.width); el.style.setProperty('--h', first.height); return { n, el, w: first.width, h: first.height, at: 0 }; });
   size(); box.append(...pages.map(p => p.el)); pages.forEach(p => near.observe(p.el)); say(); tell({ ready: true });
-} catch (e) { tell({ error: e.name === 'PasswordException' ? 'This PDF is locked with a password. Open it in another program.' : 'This PDF is damaged and cannot be shown.', fatal: true }); }
+} catch (e) { tell({ error: e.name === 'PasswordException' ? _t('This PDF is locked with a password. Open it in another program.') : _t('This PDF is damaged and cannot be shown.'), fatal: true }); }

@@ -1,4 +1,4 @@
-/* global R, $, esc, ic, nm, AI, BUILT, toast, oops, act, works, plait, S, bring */
+/* global R, $, esc, ic, nm, AI, BUILT, toast, oops, act, works, plait, S, bring, t, tMsg, locale */
 /* exported webChats */
 // Chats from claude.ai, chatgpt.com and gemini.google.com. Those websites offer no sync, so this guides you to their export file and brings it in.
 const webChats = (() => {
@@ -14,24 +14,29 @@ const webChats = (() => {
   const keep = { open: '', until: 0, asked: [], done: [] }; try { const k = JSON.parse(localStorage.bring || '{}') || {}; if (k.open === 'pick' || Object.hasOwn(GUIDE, k.open)) keep.open = k.open; keep.until = Number(k.until) || 0; for (const x of ['asked', 'done']) if (Array.isArray(k[x])) keep[x] = k[x].map(String); } catch { /* only a preference */ }
   const save = () => { try { localStorage.bring = JSON.stringify(keep); } catch { /* only a preference */ } };
   let news = [], busy = false, said = null, wrong = '', timer = 0;
-  const keyOf = x => `${x.name}|${x.size}`, looking = () => keep.until > Date.now(), many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`, size = n => n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : `${(n / 1e6).toFixed(1)} MB`;
+  const keyOf = x => `${x.name}|${x.size}`, looking = () => keep.until > Date.now(), size = n => n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : `${(n / 1e6).toFixed(1)} MB`;
 
-  const newsCard = x => `<div class="brcard brnew ${x.ai}">${ic(x.ai)}<div><h2>Your ${AI[x.ai]} export is here. Bring in its chats?</h2><p class="soft">${esc(x.name)}, ${size(x.size)}</p></div><button class="b go" data-a="brTake" data-v="${esc(keyOf(x))}"${busy ? ' disabled' : ''}>Bring them in</button><button class="b ico" data-a="brSkip" data-v="${esc(keyOf(x))}" aria-label="Not now" title="Not now">${ic('shut')}</button></div>`;
-  const sum = r => { const n = r.added + r.updated; return !n ? 'These chats were already here. Nothing changed.' : `${many(n, 'chat')} came in${r.updated ? `: ${r.added} new, ${r.updated} updated` : ''}.`; };
-  const result = r => `<div class="brsaid" role="status"><p>${ic('ok')}<b>${sum(r)}</b></p><p class="brper">${BUILT.filter(a => r.ais?.[a]).map(a => `<span>${nm(a)} ${r.ais[a]}</span>`).join('')}</p>${r.skipped ? `<p class="soft">${r.skipped === 1 ? '1 entry held no chat and was' : `${r.skipped} entries held no chat and were`} left out.</p>` : ''}<button class="b ico" data-a="brOk" aria-label="Close" title="Close">${ic('shut')}</button></div>`;
-  const looks = () => looking() ? `<p class="brlook soft">${ic('tray')}<span>Plait looks in Downloads for your export until ${new Date(keep.until).toLocaleDateString([], { day: 'numeric', month: 'long' })}, and offers it here.</span><button class="b" data-a="brStop">Stop looking</button></p>` : '';
-  const honest = '<p class="soft brfoot">These websites offer no live sync. Chats made in Claude Code, Cowork, Codex or Antigravity do sync by themselves.</p>';
-  const choose = n => `<div class="brcard">${n ? '<button class="b brback back" data-a="brBack">' + ic('back') + 'Back</button>' : ''}<h2>Bring in your chats from the web</h2><p class="soft">Each website can give you a file with all your chats. Plait shows you where, and reads the file on this computer.</p>
+  const newsCard = x => `<div class="brcard brnew ${x.ai}">${ic(x.ai)}<div><h2>${esc(t('Your {ai} export is here. Bring in its chats?', { ai: AI[x.ai] }))}</h2><p class="soft">${esc(x.name)}, ${size(x.size)}</p></div><button class="b go" data-a="brTake" data-v="${esc(keyOf(x))}"${busy ? ' disabled' : ''}>${esc(t('Bring them in'))}</button><button class="b ico" data-a="brSkip" data-v="${esc(keyOf(x))}" aria-label="${esc(t('Not now'))}" title="${esc(t('Not now'))}">${ic('shut')}</button></div>`;
+  const sum = r => {
+    const n = r.added + r.updated;
+    if (!n) return t('These chats were already here. Nothing changed.');
+    if (r.updated) return n === 1 ? t('1 chat came in: {added} new, {updated} updated.', { added: r.added, updated: r.updated }) : t('{n} chats came in: {added} new, {updated} updated.', { n, added: r.added, updated: r.updated });
+    return n === 1 ? t('1 chat came in.') : t('{n} chats came in.', { n });
+  };
+  const result = r => `<div class="brsaid" role="status"><p>${ic('ok')}<b>${esc(sum(r))}</b></p><p class="brper">${BUILT.filter(a => r.ais?.[a]).map(a => `<span>${nm(a)} ${r.ais[a]}</span>`).join('')}</p>${r.skipped ? `<p class="soft">${esc(r.skipped === 1 ? t('1 entry held no chat and was left out.') : t('{n} entries held no chat and were left out.', { n: r.skipped }))}</p>` : ''}<button class="b ico" data-a="brOk" aria-label="${esc(t('Close'))}" title="${esc(t('Close'))}">${ic('shut')}</button></div>`;
+  const looks = () => looking() ? `<p class="brlook soft">${ic('tray')}<span>${esc(t('Plait looks in Downloads for your export until {date}, and offers it here.', { date: new Date(keep.until).toLocaleDateString(locale(), { day: 'numeric', month: 'long' }) }))}</span><button class="b" data-a="brStop">${esc(t('Stop looking'))}</button></p>` : '';
+  const honest = () => `<p class="soft brfoot">${esc(t('These websites offer no live sync. Chats made in Claude Code, Cowork, Codex or Antigravity do sync by themselves.'))}</p>`;
+  const choose = n => `<div class="brcard">${n ? `<button class="b brback back" data-a="brBack">${ic('back')}${esc(t('Back'))}</button>` : ''}<h2>${esc(t('Bring in your chats from the web'))}</h2><p class="soft">${esc(t('Each website can give you a file with all your chats. Plait shows you where, and reads the file on this computer.'))}</p>
     <ul class="brw">${BUILT.map(a => `<li class="${a}"><button data-a="brGuide" data-v="${a}">${nm(a)}<svg viewBox="0 0 200 12" preserveAspectRatio="none" aria-hidden="true"><path d="M0 6C40 0 70 12 110 6S170 2 200 6"/></svg><small>${GUIDE[a].site}</small>${ic('chev', 'chev')}</button></li>`).join('')}</ul>
-    <div class="acts"><button class="b" data-a="brFile"${busy ? ' disabled' : ''}>${ic('file')}I already have the file</button></div>${looks()}${honest}</div>`;
-  const guide = a => { const g = GUIDE[a]; return `<div class="brcard ${a}"><button class="b brback back" data-a="brBack">${ic('back')}Back</button><h2>${nm(a)}<span class="sr">, </span><span>How to get your chats</span></h2>
-    <ol class="brsteps">${g.steps.map(s => `<li>${s}</li>`).join('')}</ol><p>${g.time} <span class="soft">${g.note}</span></p>
-    <div class="acts"><button class="b go" data-a="brOpen" data-v="${a}">${g.go}</button></div>${looks() || '<p class="brlook soft">When you press this, Plait also starts to look in your Downloads folder for the export, for 14 days. It offers the chats here and brings in nothing by itself.</p>'}
-    <div class="brdrop">${ic('into')}<span>Have the file already? Drop it here.</span><button class="b up" data-a="brFile"${busy ? ' disabled' : ''}>Choose file</button></div>${honest}</div>`; };
+    <div class="acts"><button class="b" data-a="brFile"${busy ? ' disabled' : ''}>${ic('file')}${esc(t('I already have the file'))}</button></div>${looks()}${honest()}</div>`;
+  const guide = a => { const g = GUIDE[a]; return `<div class="brcard ${a}"><button class="b brback back" data-a="brBack">${ic('back')}${esc(t('Back'))}</button><h2>${nm(a)}<span class="sr">, </span><span>${esc(t('How to get your chats'))}</span></h2>
+    <ol class="brsteps">${g.steps.map(s => `<li>${t(s)}</li>`).join('')}</ol><p>${esc(t(g.time))} <span class="soft">${esc(t(g.note))}</span></p>
+    <div class="acts"><button class="b go" data-a="brOpen" data-v="${a}">${esc(t(g.go))}</button></div>${looks() || `<p class="brlook soft">${esc(t('When you press this, Plait also starts to look in your Downloads folder for the export, for 14 days. It offers the chats here and brings in nothing by itself.'))}</p>`}
+    <div class="brdrop">${ic('into')}<span>${esc(t('Have the file already? Drop it here.'))}</span><button class="b up" data-a="brFile"${busy ? ' disabled' : ''}>${esc(t('Choose file'))}</button></div>${honest()}</div>`; };
   function page() {
     const n = [...works.values()].filter(w => String(w.id).startsWith('web:')).length;
-    return `<section id="brg" class="brg" aria-label="Chats from the web">${news.map(newsCard).join('')}${busy ? '<p class="brbusy" role="status">Reading your chats. A large file takes a few seconds.</p>' : ''}${wrong ? `<p class="warn brwrong" role="alert">${esc(wrong)}</p>` : ''}${said ? result(said) : ''}${
-      Object.hasOwn(GUIDE, keep.open) ? guide(keep.open) : keep.open === 'pick' || (!n && !BUILT.some(a => S.chats[a]?.length)) ? choose(n) : !n ? `<p class="brq"><span class="soft">Chats from claude.ai, chatgpt.com and gemini.google.com can come in too.</span><button class="b" data-a="brMore">Bring them in</button></p>${looks()}` : `<p class="brq"><span class="soft">${many(n, 'chat')} from the web ${n === 1 ? 'is' : 'are'} in Plait.</span><button class="b" data-a="brMore">Bring in more</button></p>${looks()}`}</section>`;
+    return `<section id="brg" class="brg" aria-label="${esc(t('Chats from the web'))}">${news.map(newsCard).join('')}${busy ? `<p class="brbusy" role="status">${esc(t('Reading your chats. A large file takes a few seconds.'))}</p>` : ''}${wrong ? `<p class="warn brwrong" role="alert">${esc(tMsg(wrong))}</p>` : ''}${said ? result(said) : ''}${
+      Object.hasOwn(GUIDE, keep.open) ? guide(keep.open) : keep.open === 'pick' || (!n && !BUILT.some(a => S.chats[a]?.length)) ? choose(n) : !n ? `<p class="brq"><span class="soft">${esc(t('Chats from claude.ai, chatgpt.com and gemini.google.com can come in too.'))}</span><button class="b" data-a="brMore">${esc(t('Bring them in'))}</button></p>${looks()}` : `<p class="brq"><span class="soft">${esc(n === 1 ? t('1 chat from the web is in Plait.') : t('{n} chats from the web are in Plait.', { n }))}</span><button class="b" data-a="brMore">${esc(t('Bring in more'))}</button></p>${looks()}`}</section>`;
   }
   // Only this part of the page is drawn again, so the list below stays where it is.
   function show(focus) { const el = R.v === 'chats' && $('brg'); if (!el) return; el.outerHTML = page(); if (focus) $('brg').querySelector(focus)?.focus({ preventScroll: true }); }
@@ -47,7 +52,7 @@ const webChats = (() => {
       const r = await plait.importChats(paths);
       if (r) {
         said = r; if (key) aside(key); keep.open = ''; keep.asked = keep.asked.filter(a => !r.ais?.[a]); if (looking() && !keep.asked.length) watch(false); save();
-        if (R.v === 'chats') toast(sum(r)); else toast(sum(r), () => act.chats(), 'See them');
+        if (R.v === 'chats') toast(sum(r)); else toast(sum(r), () => act.chats(), t('See them'));
       }
     } catch (e) { wrong = String(e.message || e).replace(/^Error invoking remote method '\w+': (Error: )?/, ''); if (R.v !== 'chats') oops(e); } finally { busy = false; show(said ? '[data-a=brOk]' : '[data-a=brFile]'); }
   }
@@ -71,7 +76,7 @@ const webChats = (() => {
     page, act: acts,
     news(x) {
       if (!x || !Object.hasOwn(GUIDE, x.ai) || !x.file || keep.done.includes(keyOf(x))) return; const key = keyOf(x);
-      news = [x, ...news.filter(n => keyOf(n) !== key)].slice(0, 5); if (R.v === 'chats') show(); else toast(`Your ${AI[x.ai]} export is here.`, () => acts.brTake(key), 'Bring in its chats');
+      news = [x, ...news.filter(n => keyOf(n) !== key)].slice(0, 5); if (R.v === 'chats') show(); else toast(t('Your {ai} export is here.', { ai: AI[x.ai] }), () => acts.brTake(key), t('Bring in its chats'));
     },
     // Exports can take days, so looking goes on after Plait was closed. It waits for the page, because earlier news would be lost.
     start() { if (!looking()) return; if (!S) return void setTimeout(webChats.start, 500); watch(true); },

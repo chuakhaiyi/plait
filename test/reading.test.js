@@ -29,7 +29,7 @@ if (process.versions.electron) {
   const { app, BrowserWindow } = require('electron'), dir = process.env.PLAIT_PAGE; app.setPath('userData', path.join(dir, 'profile'));
   app.whenReady().then(async () => {
     const file = path.join(dir, 'page.html'), src = f => `<script src="file:///${f.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/').replace('%3A', ':')}"></script>`, lib = f => src(path.join(__dirname, '../node_modules', f));
-    fs.writeFileSync(file, `<!DOCTYPE html><meta charset="utf-8"><div id="stage"><main id="main"></main></div><div id="win"></div>${lib('marked/lib/marked.umd.js')}${lib('dompurify/dist/purify.min.js')}${lib('temml/dist/temml.min.js')}<script>const reduced = matchMedia('(prefers-reduced-motion:reduce)'); let R = { id: 'x' };</script>${['math.js', 'shared.js', 'doing.js', 'shots.js', 'code.js', 'reading.js', 'extras.js'].map(f => src(path.join(ui, f))).join('')}`);
+    fs.writeFileSync(file, `<!DOCTYPE html><meta charset="utf-8"><div id="stage"><main id="main"></main></div><div id="win"></div>${lib('marked/lib/marked.umd.js')}${lib('dompurify/dist/purify.min.js')}${lib('temml/dist/temml.min.js')}<script>const reduced = matchMedia('(prefers-reduced-motion:reduce)'); let R = { id: 'x' };</script>${['math.js', 'i18n.js', 'shared.js', 'doing.js', 'shots.js', 'code.js', 'reading.js', 'extras.js'].map(f => src(path.join(ui, f))).join('')}`);
     const w = new BrowserWindow({ show: false, webPreferences: { offscreen: true } }); await w.loadFile(file);
     const r = await w.webContents.executeJavaScript(`(${inPage})()`).catch(e => ({ error: String(e) })); fs.writeFileSync(path.join(dir, 'out.json'), JSON.stringify(r)); app.exit(0);
   });

@@ -1,7 +1,7 @@
 // Plait's own screen indicator while an AI controls a browser or Windows program.
 // Replaces generic red frames with a subtle AI-coloured top strand and a floating glass pill with a clickable Stop button.
 // Both windows set content protection so AI screenshots never capture them and never flicker.
-const { BrowserWindow, screen, ipcMain, nativeTheme } = require('electron'), path = require('node:path');
+const { BrowserWindow, screen, ipcMain, nativeTheme } = require('electron'), path = require('node:path'), { t: tr } = require('../ui/i18n');
 
 const PRELOAD = path.join(__dirname, 'hands-overlay-preload.js');
 const HTML = path.join(__dirname, '../ui/hands-overlay.html');
@@ -46,8 +46,8 @@ function createHandsOverlay({ getSettings, onStop }) {
     clearTimeout(hideTimer); hideTimer = null;
     currentWork = workId || currentWork;
     ensureIpc();
-    const d = screen.getPrimaryDisplay().bounds, s = getSettings?.() || {}, dark = nativeTheme.shouldUseDarkColors;
-    const payload = { dark, still: !!s.still, tint: s.tint, tintc: s.tintc, aiColor: aiColor(ai, s, dark), aiName: aiName || 'AI', detail: detail || 'Using computer' };
+    const d = screen.getPrimaryDisplay().bounds, s = getSettings?.() || {}, dark = nativeTheme.shouldUseDarkColors, L = s.lang || 'en';
+    const payload = { dark, still: !!s.still, tint: s.tint, tintc: s.tintc, aiColor: aiColor(ai, s, dark), aiName: aiName || 'AI', detail: detail || tr('Using computer', null, L), stopText: tr('Stop', null, L), stopTitle: tr('Stop AI control', null, L) };
     if (!strand || strand.isDestroyed()) strand = make('strand', { x: d.x, y: d.y, width: d.width, height: 14 }, true);
     else strand.setBounds({ x: d.x, y: d.y, width: d.width, height: 14 });
     const pw = 384, ph = 58, px = Math.round(d.x + (d.width - pw) / 2);

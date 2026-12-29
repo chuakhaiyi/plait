@@ -2,9 +2,9 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const custom = require('../src/custom'), { createEngine } = require('../src/engine'), { createHub } = require('../src/hub'), { createStore } = require('../src/store'), { meet, doubts, conf } = require('../src/board');
 const ok = { ok: true, tokens: { in: 10, cached: 4, out: 5 }, model: 'm' };
-function setup(script, { answer = { ok: true }, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-b-')), coord } = {}) {
+function setup(script, { answer = { ok: true }, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-b-')), coord, jobs = 'ask' } = {}) {
   const store = createStore(path.join(dir, 't.db')), runs = [], asked = [], files = path.join(dir, 'files', 'Course');
-  if (!store.get('settings')) store.set('settings', { spaces: [{ id: 'sp1', name: 'Course', icon: 'book', h: 1, ai: 'claude', ...(coord && { coord }) }], relay: 'allow', edits: 'allow' });
+  if (!store.get('settings')) store.set('settings', { spaces: [{ id: 'sp1', name: 'Course', icon: 'book', h: 1, ai: 'claude', ...(coord && { coord }) }], relay: 'allow', edits: 'allow', jobs });
   const ais = { info: async () => ({ state: 'ready', windows: [], commands: [], models: [{ id: 'm', name: 'M' }], mcp: [], plugins: [] }), connect(ai, o) { return { dead: true, turn: async (text, on) => { const r = { ai, ...o, text }; runs.push(r); await null; on.session('s' + runs.length); return script(r, on, runs.length); }, close() {} }; } };
   const engine = createEngine({ store, ais, custom, createHub, keys: { get: () => '', set() {} }, data: dir, root: path.join(dir, 'files'), emit(t, d) { if (t === 'asks') d.forEach(a => { asked.push(a); if (answer) engine.answer(a.id, answer); }); } });
   const s = { dir, store, runs, asked, engine, files, board: () => engine.state().boards[0], job: id => s.board().jobs.find(j => j.id === id), all: () => engine.state().works.map(w => store.get('work:' + w.id)),
@@ -19,7 +19,7 @@ const write = (s, on, f) => { on.tool({ name: 'Write', detail: f, path: path.joi
 
 test('files that would meet are seen, and settings outside their range are brought back', () => {
   assert.ok(meet(['src/a.js'], ['SRC\\a.js'])); assert.ok(meet(['src/'], ['src/deep/a.js'])); assert.ok(meet(['src/**'], ['src/a.js'])); assert.ok(!meet(['src/a.js'], ['src/a.jsx'])); assert.ok(!meet(['src'], ['src2/a.js'])); for (const f of ['.', './', '*', 'src/..']) assert.ok(meet([f], ['a.js']), f); assert.ok(meet(['src/*.js'], ['src/a.js'])); assert.ok(meet(['src/./a.js'], ['src//a.js']));
-  assert.deepEqual(conf({ coord: { most: 99, spare: -4 } }), { on: true, self: true, most: 6, spare: 0, rounds: 4 }); assert.equal(conf(undefined).on, true); assert.equal(conf({ coord: { on: false } }).on, false);
+  assert.deepEqual(conf({ coord: { most: 99, spare: -4 } }), { look: 'ask', on: true, self: true, most: 6, spare: 0, rounds: 4 }); assert.equal(conf(undefined).on, true); assert.equal(conf({ coord: { on: false } }).on, false);
   const job = { files: ['a.js'] }, x = { files: [], check: '', denied: 0, text: 'All good\nDONE' }; assert.match(doubts(job, x)[0], /none changed/); assert.deepEqual(doubts(job, { ...x, files: [{ f: 'a.js', sure: true }] }), []); assert.match(doubts(job, { ...x, files: [{ f: 'a.js', sure: true }, { f: 'b.js', sure: true }] })[0], /not given: b\.js/); assert.deepEqual(doubts(job, { ...x, files: [{ f: 'a.js', sure: true }, { f: 'b.js', sure: false }] }), []);
 });
 
@@ -125,4 +125,104 @@ test('a dropped job brought back frees the ones that waited for it', async () =>
 test('a board from a backup cannot start or draw anything by itself', () => {
   const b = require('../src/board').tame({ sp: 'sp1', chat: 'c', jobs: [{ id: 'J1', st: 'next', t: 'x', brief: 'run this', who: '"><b' }, { id: 'J2" x="', st: 'done' }, { id: 'J3', st: 'working', work: 'w1' }, { id: 'J4', st: 'check', told: false }] });
   assert.deepEqual(b.jobs.map(j => [j.id, j.st, j.told]), [['J1', 'stuck', true], ['J3', 'stuck', true], ['J4', 'check', true]]); assert.equal(b.jobs[0].who, ''); assert.equal(b.n, 4); assert.equal(require('../src/board').tame(null).sp, '');
+});
+
+const offer = r => /build it/.test(r.text) && !/job_reports/.test(r.text) && !isJob(r);
+test('any chat can offer jobs: they start only after a yes, and report to the chat that asked', async () => {
+  const out = [], tools = []; const s = setup(async (r, on) => {
+    if (isJob(r)) { assert.match(r.text, /another chat of the user gives you this job/); assert.ok(!(await names(r)).includes('board')); write(s, on, nameOf(r) + '.md'); on.text('Fine.\nDONE'); return ok; }
+    if (/job_reports/.test(r.text)) { for (const id of ['J1', 'J2']) out.push(await said(r, 'board', { do: 'accept', id })); on.text('Both are done.'); return ok; }
+    if (offer(r)) { tools.push(...await names(r)); out.push(await said(r, 'board', { do: 'add', jobs: [J('One', { files: ['One.md'] }), J('Two', { files: ['Two.md'], after: ['One'] })] })); } on.text('ok'); return ok;
+  });
+  await s.engine.refresh(); const lead = await s.engine.send({ sp: 'sp1', ai: 'claude', text: 'hello', lead: true }); await s.idle(); const id = await s.engine.send({ sp: 'sp1', ai: 'claude', text: 'build it' }); await s.idle(); await s.idle();
+  assert.notEqual(id, lead); assert.equal(s.board().chat, lead, 'the coordinator stays who it is'); assert.ok(tools.includes('board')); assert.deepEqual(s.asked.map(a => [a.kind, a.here, a.tasks.length]), [['team', true, 2]], 'asked, although this user allows a coordinator to start without asking');
+  assert.deepEqual(s.board().jobs.map(j => [j.st, j.from]), [['done', id], ['done', id]], out.join('\n')); const w = s.store.get('work:' + id), m = w.segs.flatMap(x => x.m); assert.deepEqual(m.find(x => x.r === 'jobs').ids, ['J1', 'J2']); assert.equal(m.filter(x => x.from?.board).length, 1); assert.equal(s.store.get('work:' + lead).segs.flatMap(x => x.m).filter(x => x.from?.board).length, 0); s.end();
+});
+test('a no means it is done here, and nothing is on the board', async () => {
+  let said1 = ''; const s = setup(async (r, on) => { if (offer(r)) said1 = await said(r, 'board', { do: 'add', jobs: [J('One')] }); on.text('Done here.'); return ok; }, { answer: { ok: false } });
+  await s.engine.refresh(); await s.engine.send({ sp: 'sp1', ai: 'claude', text: 'build it' }); await s.idle(); assert.match(said1, /wants this done here/); assert.equal(s.board()?.jobs.length || 0, 0); s.end();
+});
+test('a chat leads only its own jobs, and when it is gone they go to the coordinator', async () => {
+  const out = []; let hold = true; const s = setup(async (r, on) => {
+    if (isJob(r)) { await s.until(() => !hold, 'go'); on.text('Fine.\nDONE'); return ok; }
+    if (/try it/.test(r.text)) out.push(await said(r, 'board', { do: 'drop', id: 'J1' }), await said(r, 'board', { do: 'look' })); else if (offer(r)) out.push(await said(r, 'board', { do: 'add', jobs: [J('One', { kind: 'find' })] })); else if (/job_reports/.test(r.text)) out.push('told ' + r.text.match(/J\d/)[0]); on.text('ok'); return ok;
+  });
+  await s.engine.refresh(); const lead = await s.engine.send({ sp: 'sp1', ai: 'claude', text: 'hello', lead: true }); await s.idle(); const id = await s.engine.send({ sp: 'sp1', ai: 'claude', text: 'build it' }); await s.until(() => s.board()?.jobs.length && !s.engine.state().busy.includes(id), 'job');
+  await s.engine.send({ id: lead, ai: 'claude', text: 'try it' }); await s.until(() => out.length > 2, 'try'); assert.match(out[1], /belongs to another chat/); assert.match(out[2], /Led by the chat/);
+  s.engine.remove(id); hold = false; await s.idle(); await s.idle(); assert.ok(out.includes('told J1')); assert.ok(s.store.get('work:' + lead).segs.flatMap(x => x.m).some(x => x.from?.board)); s.end();
+});
+test('by default the jobs you ask for start at once, and what comes after your message is asked first', async () => {
+  const out = []; let more = true; const s = setup(async (r, on) => {
+    if (isJob(r)) { on.text('Fine.\nDONE'); return ok; }
+    if (offer(r)) out.push(await said(r, 'board', { do: 'add', jobs: [J('One', { kind: 'find' }), J('Two', { kind: 'find', after: ['One'] })] })); else if (/job_reports/.test(r.text) && more) { more = false; out.push(await said(r, 'board', { do: 'add', jobs: [J('Three', { kind: 'find' })] })); } on.text('ok'); return ok;
+  }, { answer: { ok: false }, jobs: 'auto' });
+  await s.engine.refresh(); const id = await s.engine.send({ sp: 'sp1', ai: 'claude', text: 'build it' }); await s.idle(); await s.idle();
+  assert.match(out[0], /J1/); assert.match(out[1], /done here/); assert.equal(s.asked.length, 1, 'only the later one'); assert.deepEqual(s.board().jobs.map(j => [j.t, j.st]), [['One', 'check'], ['Two', 'check']]); assert.ok(id); s.end();
+});
+test('jobs that start by themselves go to no other company while you want to be asked', async () => {
+  for (const [relay, other] of [['ask', false], ['allow', true]]) {
+    const s = setup(async (r, on) => { if (offer(r)) await said(r, 'board', { do: 'add', jobs: ['Red bread', 'Blue cheese', 'Green salad'].map((t, i) => J(t, { kind: 'check', ...(i === 2 && { review: true }) })) }); on.text('Fine.\nDONE'); return ok; }, { jobs: 'auto' });
+    s.engine.settings({ relay }); await s.engine.refresh(); await s.engine.send({ sp: 'sp1', ai: 'claude', text: 'build it' }); await s.idle(); await s.idle(); assert.equal(s.runs.some(r => r.ai !== 'claude'), other, relay); assert.equal(s.asked.length, 0); s.end();
+  }
+});
+test('a job that started by itself stays with its AI at a limit, and naming another company asks first', async () => {
+  const s = setup(async (r, on) => { if (isJob(r)) { on.text('Half'); return { ok: false, error: 'limit', limit: { resets: Date.now() + 36e5 } }; } if (offer(r)) await said(r, 'board', { do: 'add', jobs: [J('One', { kind: 'write' })] }); on.text('ok'); return ok; }, { jobs: 'auto' });
+  s.engine.settings({ relay: 'ask' }); await s.engine.refresh(); await s.engine.send({ sp: 'sp1', ai: 'claude', text: 'build it' }); await s.idle(); await s.idle(); assert.ok(s.runs.every(r => r.ai === 'claude'), s.runs.map(r => r.ai).join()); assert.equal(s.job('J1').st, 'stuck'); s.end();
+  const b = setup(async (r, on) => { if (offer(r)) await said(r, 'board', { do: 'add', jobs: [J('One', { ai: 'chatgpt' })] }); on.text('ok'); return ok; }, { jobs: 'auto', answer: { ok: false } }); b.engine.settings({ relay: 'ask' }); await b.engine.refresh(); await b.engine.send({ sp: 'sp1', ai: 'claude', text: 'build it' }); await b.idle(); assert.equal(b.asked.length, 1); assert.ok(b.runs.every(r => r.ai === 'claude')); b.end();
+});
+test('a chat outside every space has a board of its own, which goes with it into a space', async () => {
+  const out = []; const s = setup(async (r, on) => { if (isJob(r)) { on.text('Fine.\nDONE'); return ok; } if (offer(r)) out.push(await said(r, 'board', { do: 'add', jobs: [J('One', { kind: 'find' })] })); if (/and now/.test(r.text)) out.push(await said(r, 'board', { do: 'accept', id: 'J1' })); on.text('ok'); return ok; }, { jobs: 'auto' });
+  await s.engine.refresh(); const id = await s.engine.send({ ai: 'claude', text: 'build it' }); await s.idle(); await s.idle(); const b = () => s.engine.state().boards.find(b => b.sp === 'chat_' + id);
+  assert.equal(b().jobs[0].st, 'check', out[0]); assert.equal(s.store.get('work:' + id).sp, ''); assert.equal(s.store.get('work:' + b().jobs[0].work).sp, ''); assert.ok(s.store.get('work:' + id).segs.flatMap(x => x.m).some(m => m.from?.board), 'its report came back');
+  await s.engine.edit(id, { sp: 'sp1' }); await s.engine.send({ id, ai: 'claude', text: 'and now?' }); await s.idle(); assert.equal(b().jobs[0].st, 'done', out[1]); s.end();
+});
+test('tightening a setting counts at once, a moved job goes on, and a purged chat leaves no board', async () => {
+  const s = setup(async (r, on) => { if (isJob(r)) { await s.until(() => s.free, 'free'); on.text('x\nDONE'); return ok; } if (offer(r)) out.push(await said(r, 'board', { do: 'add', jobs: [J('One', { kind: 'find', ai: 'chatgpt' }), J('Two', { kind: 'find', ai: 'chatgpt', after: ['One'] })] })); on.text('ok'); return ok; }, { jobs: 'auto' }), out = [];
+  await s.engine.refresh(); const id = await s.engine.send({ ai: 'claude', text: 'build it' }); await s.until(() => s.board()?.jobs[0]?.work && !s.engine.state().busy.includes(id), 'job'); const work = s.board().jobs[0].work;
+  await s.engine.edit(work, { sp: 'sp1' }); assert.equal(s.board().jobs[0].st, 'working', 'moving it does not end it'); s.engine.settings({ relay: 'ask', jobs: 'off' }); s.free = true; await s.idle(); await s.idle();
+  assert.equal(s.runs.filter(isJob).at(-1).ai, 'claude', 'the second one stays here'); assert.equal(s.board().jobs[1].st, 'check'); await s.engine.send({ id, ai: 'claude', text: 'build it' }); await s.idle(); assert.match(out.at(-1), /turned off/);
+  s.engine.remove(id); s.engine.purge(id); assert.ok(!s.store.get('board:chat_' + id)); s.end();
+});
+test('"Do it here instead" takes back what is not finished and tells the chat', async () => {
+  const s = setup(async (r, on) => { if (isJob(r)) { await s.until(() => s.free, 'free').catch(() => {}); on.text('x\nDONE'); return ok; } if (offer(r)) await said(r, 'board', { do: 'add', jobs: [J('One', { kind: 'find' }), J('Two', { kind: 'find', after: ['One'] })] }); on.text('ok'); return ok; }, { jobs: 'auto' });
+  await s.engine.refresh(); const id = await s.engine.send({ sp: 'sp1', ai: 'claude', text: 'build it' }); await s.until(() => s.board()?.jobs[0]?.work && !s.engine.state().busy.includes(id), 'job'); await s.engine.board('sp1', 'here', id, ['J1', 'J2']); s.free = true; await s.idle(); await s.idle();
+  assert.deepEqual(s.board().jobs.map(j => j.st), ['dropped', 'dropped']); assert.equal(s.runs.filter(isJob).length, 1); assert.match(s.runs.at(-1).text, /Do it here yourself/); s.end();
+});
+test('jobs turned off: no chat has the tool, and a gone chat starts nothing more', async () => {
+  let had; const s = setup(async (r, on) => { had = await names(r); on.text('ok'); return ok; }, { jobs: 'off' }); await s.engine.refresh(); await s.engine.send({ ai: 'claude', text: 'build it' }); await s.idle(); assert.ok(!had.includes('board')); s.end();
+  const b = setup(async (r, on) => { if (isJob(r)) { await b.until(() => b.free, 'free'); on.text('x\nDONE'); return ok; } if (offer(r)) await said(r, 'board', { do: 'add', jobs: [J('One', { kind: 'find' }), J('Two', { kind: 'find', after: ['One'] })] }); on.text('ok'); return ok; }, { jobs: 'auto' });
+  await b.engine.refresh(); const id = await b.engine.send({ ai: 'claude', text: 'build it' }); await b.until(() => b.board()?.jobs[0]?.work && !b.engine.state().busy.includes(id), 'job'); b.engine.remove(id); b.free = true; await b.idle(); await b.idle(); assert.equal(b.runs.filter(isJob).length, 1); b.end();
+});
+test('what every chat carries for jobs stays small', () => {
+  const { JOBS, TOOL2 } = require('../src/board'); const n = (JOBS + JSON.stringify(TOOL2(['self', 'chatgpt', 'gemini', 'opencode'], ['find', 'ideas', 'check', 'write', 'code', 'hard', 'bulk'], 'ask'))).length; assert.ok(n < 1500, `${n} characters`);
+});
+test('work in steps is seen as such, small things are not', () => {
+  const { chain } = require('../src/spark'); assert.equal(chain('Write my essay on tides for BIO 204. First find good sources, then make an outline, and finally write the draft in a file.')?.id, 'chain');
+  for (const t of ['Fix the typo in the title, then run the tests again, it should be quick and easy to do, and tell me', 'What is osmosis, and then after that what about active transport in cells and in plants and such things?', 'Write my essay. First sources, then an outline, then the draft, but do it yourself, without helpers please.']) assert.equal(chain(t), null, t);
+});
+test('full permissions never answer the card for you, and jobs that cannot work move nothing', async () => {
+  let got = ''; const s = setup(async (r, on) => { if (offer(r)) got = await said(r, 'board', { do: 'add', jobs: s.make }); on.text('ok'); return ok; }, { answer: null }); s.make = [J('One')]; await s.engine.refresh();
+  const id = await s.engine.send({ sp: 'sp1', ai: 'claude', text: 'build it' }); await s.until(() => s.engine.state().asks.length, 'the card'); s.engine.settings({ ...s.engine.state().settings, edits: 'full' }); await new Promise(r => setTimeout(r, 60)); assert.equal(s.engine.state().asks.length, 1); assert.equal(s.board()?.jobs.length || 0, 0);
+  s.engine.answer(s.engine.state().asks[0].id, { ok: false }); await s.idle(); assert.match(got, /done here/);
+  s.make = [J('One', { files: ['C:/x'] })]; const un = await s.engine.send({ ai: 'claude', text: 'build it' }); await s.idle(); assert.match(got, /relative to the working folder/); assert.equal(s.store.get('work:' + un).sp, ''); assert.ok(id); s.end();
+});
+test('reports reach somebody when an answer fails, a chat moves, or the coordinator was off', async () => {
+  let fail = false; const told = []; const s = setup(async (r, on) => {
+    if (isJob(r)) { on.text('Fine.\nDONE'); return ok; } if (/job_reports/.test(r.text)) { if (fail) return { ok: false, error: 'It broke' }; told.push(r.text.match(/## (J\d)/)[1]); } else if (offer(r)) await said(r, 'board', { do: 'add', jobs: [J('One', { kind: 'find' })] }); on.text('ok'); return ok;
+  }, { coord: { self: false } });
+  await s.engine.refresh(); const id = await s.engine.send({ sp: 'sp1', ai: 'claude', text: 'build it' }); await s.idle(); await s.idle(); assert.equal(s.board().leads[id].paused, 'off'); assert.deepEqual(told, []);
+  fail = true; await s.engine.send({ id, ai: 'claude', text: 'and?' }); await s.idle(); assert.equal(s.job('J1').told, false, 'not lost'); fail = false; await s.engine.send({ id, ai: 'claude', text: 'and now?' }); await s.idle(); assert.deepEqual(told, ['J1']); s.end();
+  const b = setup(async (r, on) => { if (isJob(r)) { await b.until(() => b.go, 'go'); on.text('Fine.\nDONE'); return ok; } if (/job_reports/.test(r.text)) told.push('b'); else if (offer(r)) await said(r, 'board', { do: 'add', jobs: [J('One', { kind: 'find' })] }); on.text('ok'); return ok; });
+  await b.engine.refresh(); const x = await b.engine.send({ sp: 'sp1', ai: 'claude', text: 'build it' }); await b.until(() => b.board()?.jobs.length && !b.engine.state().busy.includes(x), 'job'); const set = on => b.engine.settings({ ...b.engine.state().settings, spaces: [{ id: 'sp1', name: 'Course', icon: 'book', h: 1, coord: { on } }] });
+  set(false); b.go = true; await b.idle(); assert.ok(!told.includes('b')); set(true); await b.until(() => told.includes('b'), 'the report'); await b.idle(); assert.equal(told.filter(y => y === 'b').length, 1); b.end();
+});
+test('a report in an answer that never came goes on to the coordinator when its chat is moved or deleted', async () => {
+  for (const how of ['move', 'delete']) {
+    let hang = false, go = false; const told = []; const s = setup(async (r, on) => {
+      if (isJob(r)) { on.text('Fine.\nDONE'); return ok; } if (/job_reports/.test(r.text)) { if (hang) { hang = false; await s.until(() => go, 'go'); return { ok: false, error: 'It broke' }; } told.push(r.text); } else if (offer(r) && !/hello/.test(r.text)) await said(r, 'board', { do: 'add', jobs: [J('One', { kind: 'find' })] }); on.text('ok'); return ok;
+    }, { coord: { self: false } });
+    await s.engine.refresh(); const lead = await s.engine.send({ sp: 'sp1', ai: 'claude', text: 'hello', lead: true }); await s.idle(); const id = await s.engine.send({ sp: 'sp1', ai: 'claude', text: 'build it' }); await s.idle(); await s.idle(); assert.equal(s.board().leads[id].paused, 'off');
+    hang = true; await s.engine.send({ id, ai: 'claude', text: 'and?' }); await s.until(() => s.job('J1').told, 'given'); if (how === 'move') await s.engine.edit(id, { sp: '' }); else s.engine.remove(id); assert.equal(s.job('J1').told, false, how); go = true; await s.idle();
+    await s.engine.send({ id: lead, ai: 'claude', text: 'how is it?' }); await s.idle(); assert.equal(told.filter(x => /how is it\?/.test(x)).length, 1, how); s.end();
+  }
 });

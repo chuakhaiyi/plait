@@ -130,3 +130,6 @@ test('structural lookups (outline, impact, path), WHY comments, and superseding/
   const n2Undo = await v.note('s1', { text: n2.text, by: n2.by, about: n2.about, kind: n2.kind, supersedes: n2.supersedes });
   assert.deepEqual((await v.notes('s1')).map(x => x.id), [n2Undo.id], 're-adding dropped superseder re-supersedes old note');
 });
+test('a password is hidden in other languages too', () => {
+  const { mask } = require('../src/vault-read'); for (const t of ['kata laluan: abc12345', '密码：abc12345', 'contraseña es abc12345x', 'пароль: abc12345', 'パスワードはabc12345']) assert.ok(!/abc12345/.test(mask(t)), mask(t)); assert.equal(mask('Lupa kata laluan? Minta yang baru.'), 'Lupa kata laluan? Minta yang baru.');
+});

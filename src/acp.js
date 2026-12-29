@@ -1,5 +1,5 @@
 // Shared Agent Client Protocol (ACP v1) session core used by CLI backends such as OpenCode and Antigravity.
-const { randomUUID } = require('node:crypto'), { acpPictures } = require('./shots');
+const { randomUUID } = require('node:crypto'), { acpPictures } = require('./shots'), limits = require('./limits');
 
 /* What an AI shows of its work, for every vendor. It is never part of the answer, and anything unexpected in it is skipped. */
 const STATE = { completed: 'done', inProgress: 'now', in_progress: 'now', pending: 'todo' };
@@ -41,7 +41,10 @@ function acpSession({
 }) {
   let child, c, cur = null, session, model = '';
   const conn = { dead: false };
-  const end = r => { const x = cur; if (!x) return; x.kids?.close(r.ok); cur = null; x.resolve({ model, ...r }); };
+  // A used-up quota can come as if it were the answer. So words that begin with a warning sign wait until it is clear what they are.
+  const free = x => { const t = x.held; x.held = ''; if (t) x.on.text(t); };
+  const hear = (x, text) => { if (!x.held && !limits.warns(text)) return x.on.text(text); x.held += text; if (x.held.length > limits.MOST) free(x); };
+  const end = r => { const x = cur; if (!x) return; const out = limits.notice(x.held); if (out) r = { ...r, ok: false, error: out, limit: r.limit || { resets: limits.resetsAt(out) } }; else free(x); if (x.askedQ) { for (const ac of x.askedQ.values()) ac.abort(); x.askedQ.clear(); } x.kids?.close(r.ok); cur = null; x.resolve({ model, ...r }); };
   const risky = k => k === 'edit' || k === 'execute';
   const request = async (method, p) => {
     if (method !== 'session/request_permission') throw new Error('Not supported');
@@ -67,6 +70,7 @@ function acpSession({
   const note = (method, p) => {
     const u = p.update;
     if (method !== 'session/update' || !u || !cur?.asked || (p.sessionId && p.sessionId !== session)) return;
+    if (cur.held && (u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'agent_thought_chunk')) free(cur);
     cur.show(u);
     cur.kids?.got(u);
     const isTool = u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update';
@@ -74,7 +78,7 @@ function acpSession({
     if (isTool && guard(u)) return;
     if (cur.kids?.mine(u) || cur.kids?.has?.(u.toolCallId)) return;
     if (u.sessionUpdate === 'usage_update' && u.used > 0) return cur.on.context?.({ used: u.used, size: u.size || 0 });
-    if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') return cur.on.text(u.content.text);
+    if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') return hear(cur, u.content.text);
     if (u.sessionUpdate === 'tool_call') {
       if (u.toolCallId && u.kind) cur.seen.set(u.toolCallId, u.kind);
       return onToolCall?.(u, cur);
@@ -112,7 +116,7 @@ function acpSession({
     let info = { error: e.message, missing: e.missing };
     if (onError) try { info = await onError(e, x.on); } catch { /* keep original error */ }
     if (cur !== x) return;
-    end({ ok: false, ...info });
+    end({ ok: false, tokens: x.tokens, ...info });
     conn.close();
   };
   const prompt = (x, text) => {
@@ -128,12 +132,12 @@ function acpSession({
       if (cur !== x || --x.live > 0 || x.failing) return;
       const ok = !x.stop && x.done;
       end({ ok, error: ok ? '' : `${label} stopped: ${x.stop || x.lastStop}`, tokens: t });
-      await onTurnEnd?.(on);
+      await onTurnEnd?.(on, !!limits.notice(x.held));
     })().catch(failed(x));
   };
   conn.turn = (text, on) => new Promise(resolve => {
     if (conn.dead || exited(child)) { conn.dead = true; return resolve({ ok: false, model, error: closed() }); }
-    const x = cur = { on, resolve, live: 0, done: false, stop: '', lastStop: '', seen: new Map(), kinds: new Map(), allowed: new Map(), tokens: { in: 0, cached: 0, out: 0 }, show: acpView(on) };
+    const x = cur = { on, resolve, live: 0, done: false, stop: '', lastStop: '', held: '', seen: new Map(), kinds: new Map(), allowed: new Map(), tokens: { in: 0, cached: 0, out: 0 }, show: acpView(on) };
     (async () => {
       await ready;
       if (cur !== x) return;

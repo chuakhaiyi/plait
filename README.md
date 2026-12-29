@@ -37,7 +37,7 @@ Every helper an AI starts opens as a thread. You can read it, talk to it or stop
 
 ### A coordinator for every space
 
-Tell it a goal. It splits the work into jobs, Plait picks an AI for each, and every job runs in a chat of its own. The board shows what is at work, what needs you and what is ready. Plait compares each report with the files that really changed, so "done" is more than a claim. More in [the guide](docs/GUIDE.md#the-coordinator-of-a-space).
+Tell it a goal. It splits the work into jobs, Plait picks an AI for each, and every job runs in a chat of its own. The board shows what is at work, what needs you and what is ready. Plait compares each report with the files that really changed, so "done" is more than a claim. For work that matters, an AI other than the writer can review it first and send its findings back. Known routes, such as sources, outline, reviewed draft, start with one sentence. A normal chat can suggest jobs too: you say yes on a card, and the reports come back to that chat. More in [the guide](docs/GUIDE.md#the-coordinator-of-a-space).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/coordinator-dark.webp">
@@ -51,7 +51,13 @@ Good for work with several parts:
 - **A comparison:** one job for each option, and a last one that puts them in a table.
 - **A long clean-up:** many documents or a list of bugs, in batches.
 
+You can also write a long task in any chat. Its AI splits it into jobs by itself, and the reports come back there.
+
 For one question or a small fix, a normal chat is quicker: every job reads its own background first, so splitting small work uses more tokens.
+
+### Who is doing what
+
+One page for all your spaces: what needs you, what has gone quiet, what each AI does at this moment, and what just finished. Hand a chat that is stuck to another AI from there. A second page shows where your tokens went, by day, space and chat.
 
 ### A memory every AI can use
 
@@ -88,6 +94,10 @@ Sign in to Notion, Canva, GitHub or another app once, and all your AIs can work 
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/apps-dark.webp">
   <img src="docs/img/apps-light.webp" alt="Plugins and tools lists apps with their marks, such as Notion, Canva, Dropbox and GitHub, each with a Connect button.">
 </picture>
+
+### In your language
+
+The app speaks English, Bahasa Melayu and 简体中文. Switch in Settings, under Look. The texts are in [`ui/lang`](ui/lang), and `npm test` says what a language is missing.
 
 ### Work that repeats by itself
 
@@ -153,7 +163,11 @@ It is plain JavaScript on Electron, with four small libraries and no build step 
 | [`src/connect.js`](src/connect.js), [`src/apps.js`](src/apps.js), [`src/programs.js`](src/programs.js) | The apps you can connect and how you sign in to them, and signing in to or installing the vendors' programs |
 | [`src/vault.js`](src/vault.js) | The memory of each space: what it keeps, how it answers, and the points and links of its map |
 | [`native/`](native), [`src/vault-native.js`](src/vault-native.js) | The same reading, splitting and indexing in Rust. `src/vault-*.js` does it too, and `test/native.test.js` checks that both give the same result, so change them together |
-| [`src/board.js`](src/board.js) | The coordinator of a space: its jobs, when they start, and what is checked |
+| [`src/board.js`](src/board.js) | The coordinator of a space: its jobs, when they start, what is checked, and the review by another AI |
+| [`ui/i18n.js`](ui/i18n.js), [`ui/lang/`](ui/lang) | The languages of the app |
+| [`src/limits.js`](src/limits.js) | How each AI says that its plan is used up, and until when |
+| [`src/words.js`](src/words.js), [`src/spark.js`](src/spark.js) | What Plait looks for in a message, in 19 languages, and the hint it gives the AI |
+| [`src/routes.js`](src/routes.js), [`src/usage.js`](src/usage.js) | Known orders of jobs, and where the tokens went |
 | [`src/pages.js`](src/pages.js), [`src/viewer.js`](src/viewer.js) | Pages that AIs write, and opening files safely beside the chat |
 | [`src/setup.js`](src/setup.js), [`src/update.js`](src/update.js) | The installer and the updates |
 | [`ui/`](ui) | The interface: its own icons, controls, calendar and scroll bars |

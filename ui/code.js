@@ -136,10 +136,11 @@ const { codeHtml, langOf, langName } = (() => {
   }
   function diff(t) { return t.split('\n').map(l => { const c = /^(?:@@|diff |index |\+\+\+ |--- )/.test(l) ? 'com' : l[0] === '+' ? 'str' : l[0] === '-' ? 'tag' : ''; return c ? `<i class="k-${c}">${safe(l)}</i>` : safe(l); }).join('\n'); }
 
+  const LABEL = new Set(['Changes', 'Text', 'Batch', 'Shell']);
   return {
-    codeHtml(text, l) { const t = String(text ?? ''), L = LANGS[lang(l)]; return L ? L.run ? L.run(t, L) : scan(t, L) : safe(t); },
+    codeHtml(text, l) { const txt = String(text ?? ''), L = LANGS[lang(l)]; return L ? L.run ? L.run(txt, L) : scan(txt, L) : safe(txt); },
     langOf(file) { const f = String(file ?? '').split(/[\\/]/).pop().toLowerCase(); return BARE[f] || (f.includes('.') && FIND.get(f.split('.').pop())) || ''; },
-    langName(l) { return LANGS[lang(l)]?.n || String(l ?? '').trim().split(/[\s,{:]/)[0].slice(0, 24); },
+    langName(l) { const n = LANGS[lang(l)]?.n; return n ? (LABEL.has(n) && typeof t === 'function' ? t(n) : n) : String(l ?? '').trim().split(/[\s,{:]/)[0].slice(0, 24); },
   };
 })();
 if (typeof module !== 'undefined') module.exports = { codeHtml, langOf, langName };

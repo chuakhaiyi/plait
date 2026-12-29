@@ -1,4 +1,4 @@
-/* global S, R, $, I, AI, esc, clip, work, works, draw, reduced, bring */
+/* global S, R, $, I, AI, esc, clip, work, works, draw, reduced, bring, t, tMsg, locale */
 // Two places where a cord shows the way: your own messages along a chat, and the chats of a space.
 
 /* ---------- the chats of a space: one cord that comes undone, a strand for each chat ---------- */
@@ -19,13 +19,13 @@ const knots = (() => {
   const el = k => $(`m-${k.s}-${k.m}`);
   // The string between two knots is longer where the answer was longer.
   function list(w) {
-    const out = []; w.segs.forEach((s, si) => s.m.forEach((m, i) => { if (m.r === 'you') out.push({ s: si, m: i, ai: s.ai, t: (m.t || '').trim() || (m.files?.length ? m.files.join(', ') : 'Message'), n: 0 }); else if (out.length) out.at(-1).n += m.r === 'ai' ? (m.t || '').length : 60; }));
+    const out = []; w.segs.forEach((s, si) => s.m.forEach((m, i) => { if (m.r === 'you') out.push({ s: si, m: i, ai: s.ai, t: (m.t || '').trim() || (m.files?.length ? m.files.join(', ') : t('Message')), n: 0 }); else if (out.length) out.at(-1).n += m.r === 'ai' ? (m.t || '').length : 60; }));
     for (const k of out) k.g = Math.round(Math.min(30, 9 + Math.max(0, Math.log2(k.n / 300 + 1)) * 5)); return out;
   }
   function build(w) {
     const all = w.segs.reduce((n, s) => n + s.m.length, 0); if (of === w.id && count === all && Date.now() - read < 500) return; if (of !== w.id) { held = -1; fold(true); } of = w.id; count = all; read = Date.now(); const N = list(w), was = key; key = `${w.id}|${N.map(k => `${k.s}.${k.m}${k.ai}${k.g}${k.t.length}`).join()}`; if (key === was) return; L = N; cur = -1;
-    if (!nav) { nav = document.createElement('nav'); nav.id = 'knots'; nav.setAttribute('aria-label', 'Your messages in this chat'); stage.append(nav); wire(); }
-    const had = nav.contains(document.activeElement); nav.innerHTML = L.map((k, i) => `<button type="button" class="${k.ai}" data-a="knot" data-v="${i}" tabindex="-1" aria-label="${esc(clip(k.t, 120))}, answered by ${esc(AI[k.ai] || 'an AI')}"><i></i><span>${esc(clip(k.t.replace(/\s+/g, ' '), 140))}</span></button>`).join(''); if (had) nav.children[Math.min(L.length - 1, held < 0 ? L.length - 1 : held)]?.focus({ preventScroll: true });
+    if (!nav) { nav = document.createElement('nav'); nav.id = 'knots'; nav.setAttribute('aria-label', t('Your messages in this chat')); stage.append(nav); wire(); }
+    const had = nav.contains(document.activeElement); nav.innerHTML = L.map((k, i) => `<button type="button" class="${k.ai}" data-a="knot" data-v="${i}" tabindex="-1" aria-label="${t('{message}, answered by {ai}', { message: esc(clip(k.t, 120)), ai: esc(AI[k.ai] || t('an AI')) })}"><i></i><span>${esc(clip(k.t.replace(/\s+/g, ' '), 140))}</span></button>`).join(''); if (had) nav.children[Math.min(L.length - 1, held < 0 ? L.length - 1 : held)]?.focus({ preventScroll: true });
   }
   const box = () => { const s = stage.getBoundingClientRect(), r = main.getBoundingClientRect(), d = main.querySelector('.dock')?.getBoundingClientRect(); return { r, x: r.left - s.left, top: r.top - s.top + 78, room: Math.max(120, (d?.height ? Math.min(d.top, r.bottom) : r.bottom) - r.top - 78 - 26) }; };
   function lay(near) {
@@ -73,8 +73,8 @@ const tail = (() => {
     if (of !== w.id) { of = w.id; away = false; } const left = main.scrollHeight - main.scrollTop - main.clientHeight, on = left > (away ? 140 : Math.max(320, main.clientHeight * .6));
     if (on && !away) had = size(w); away = on; if (!b) { if (!on) return; b = document.createElement('button'); b.id = 'tail'; b.type = 'button'; b.dataset.a = 'tail'; b.innerHTML = '<svg viewBox="0 0 20 24" aria-hidden="true"><path d="M10 1.500C15 5 5 9 10 14V21"/><path class="tip" d="M4.500 15.800 10 21.300 15.500 15.800"/></svg><span></span>'; stage.append(b); void b.offsetWidth; }
     b.classList.toggle('on', on); b.inert = !on; if (!on) return;
-    const ai = w.segs.at(-1).ai, asks = S.asks.some(a => a.work === w.id), busy = S.busy.includes(w.id), t = asks ? 'Needs your answer' : busy ? `${AI[ai]} is at work` : size(w) > had ? 'New answer' : ''; const cls = `on ${ai}${busy && !asks ? ' live' : ''}${t ? ' tells' : ''}`; if (b.className !== cls) b.className = cls;
-    const s = b.lastChild; if (t && s.textContent !== t) s.textContent = t; b.setAttribute('aria-label', `Go to the newest message${t ? `. ${t}` : ''}`); b.title = 'Newest message (Alt+End)';
+    const ai = w.segs.at(-1).ai, asks = S.asks.some(a => a.work === w.id), busy = S.busy.includes(w.id), txt = asks ? t('Needs your answer') : busy ? t('{ai} is at work', { ai: AI[ai] }) : size(w) > had ? t('New answer') : ''; const cls = `on ${ai}${busy && !asks ? ' live' : ''}${txt ? ' tells' : ''}`; if (b.className !== cls) b.className = cls;
+    const s = b.lastChild; if (txt && s.textContent !== txt) s.textContent = txt; b.setAttribute('aria-label', txt ? t('Go to the newest message. {what}', { what: txt }) : t('Go to the newest message')); b.title = t('Newest message (Alt+End)');
     const o = stage.getBoundingClientRect(), r = main.getBoundingClientRect(), d = main.querySelector('.dock'), c = (d?.firstElementChild || main).getBoundingClientRect(), y = d ? c.top : r.bottom; b.style.left = `${(d ? c.left + c.width / 2 : r.left + r.width / 2) - o.left}px`; b.style.top = `${y - o.top - 54}px`;
   }
   const soon = () => { if (!queued) { queued = true; requestAnimationFrame(place); } };

@@ -6,7 +6,7 @@ const NEVER = /^(node_modules|bower_components|\.?venv|__pycache__|site-packages
 // These are usually output, but some people keep sources there. A .gitignore that does not name them says so.
 const OUTPUT = /^(build|out|target|obj|bin|vendor)$/i;
 const MADE = /(\.min\.(js|css|mjs)|\.map|\.lock|-lock\.(json|yaml)|\.lockb|\.snap|\.log)$/i;
-const HIDDEN = /^(.*\.(pem|key|p12|pfx|jks|keystore|kdbx?|ppk|ovpn|gpg|asc|der|crt|cer|env|tfvars)|id_(rsa|dsa|ecdsa|ed25519)\b.*|(?:.*[^a-z0-9])?(credentials?|secrets?|passwords?|passwd|api[-_ ]?keys?|tokens?|recovery[-_ ]codes?|seed[-_ ]phrase)(\.(json|txt|ya?ml|toml|ini|csv|xml|cfg|conf|properties|md|docx?|xlsx?|pdf|rtf|html?))?|(service[-_]?account|client[-_]secret).*\.json|_?netrc|htpasswd)$/i;
+const HIDDEN = /^(.*\.(pem|key|p12|pfx|jks|keystore|kdbx?|ppk|ovpn|gpg|asc|der|crt|cer|env|tfvars)|id_(rsa|dsa|ecdsa|ed25519)\b.*|(?:.*[^a-z0-9])?(credentials?|secrets?|passwords?|passwd|api[-_ ]?keys?|tokens?|recovery[-_ ]codes?|seed[-_ ]phrase|contraseña|mot de passe|passwort|kennwort|kata (?:laluan|sandi)|senha|wachtwoord|parola|şifre|hasło|mật khẩu|пароль|पासवर्ड|密码|密碼|口令|パスワード|暗証番号|비밀번호|암호|รหัสผ่าน|كلمة (?:المرور|السر))(\.(json|txt|ya?ml|toml|ini|csv|xml|cfg|conf|properties|md|docx?|xlsx?|pdf|rtf|html?))?|(service[-_]?account|client[-_]secret).*\.json|_?netrc|htpasswd)$/i;
 const BINARY = /\.(png|jpe?g|gif|webp|bmp|ico|icns|tiff?|psd|ai|sketch|fig|heic|avif|mp[34]|m4[av]|wav|ogg|flac|aac|avi|mov|mkv|webm|zip|7z|rar|gz|tgz|bz2|xz|zst|tar|jar|war|apk|ipa|aab|exe|dll|so|dylib|lib|a|o|obj|class|pyc|pyd|node|wasm|bin|dat|db|sqlite3?|mdb|parquet|npy|npz|pkl|pt|onnx|gguf|safetensors|h5|ttf|otf|woff2?|eot|iso|img|dmg|msi|cab|blockmap|pak|asar|blend|fbx|glb|stl)$/i;
 const NAMED = /\.(doc|xlsx?|ppt|odt|ods|odp|epub|rtf|pages|numbers|mobi)$/i; // known by name only
 const DOC = /\.(md|mdx|markdown|txt|text|rst|tex|org|adoc|html?|docx|pptx|pdf|csv|tsv|bib|srt|vtt)$/i;
@@ -55,7 +55,7 @@ function counts(root, rel) {
 
 /* ---------- secrets and hidden orders ---------- */
 const KEYS = /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)|\b(?:sk|pk|rk)[-_](?:[a-z]+[-_])*[A-Za-z0-9_-]{16,}|\b(?:gh[opusr]_|github_pat_|glpat-|npm_|hf_|xox[abeoprs]-|ya29\.|dop_v1_|AIza)[\w.-]{16,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\beyJ[\w-]{10,}\.[\w-]{10,}(?:\.[\w-]*)?/g;
-const PAIR = /((?:api[_-]?key|secret(?:[_-]?(?:access[_-]?)?key)?|passw(?:or)?d|passphrase|pwd|token|private[_-]?key|credential)s?["']?(?:\s*(?::|=>?|:=)\s*|\s+is\s+))(?:(["'`])([^\s"'`<>{}$]{6,})\2|([^\s"'`,;(){}<>[\]]{8,}))/gi;
+const PAIR = /((?:api[_-]?key|secret(?:[_-]?(?:access[_-]?)?key)?|passw(?:or)?d|passphrase|pwd|token|private[_-]?key|credential|contraseña|mot de passe|passwort|kennwort|kata (?:laluan|sandi)|senha|wachtwoord|parola|şifre|hasło|mật khẩu|пароль|पासवर्ड|密码|密碼|口令|パスワード|暗証番号|비밀번호|암호|รหัสผ่าน|كلمة (?:المرور|السر))s?["']?(?:\s*(?:[:：]|=>?|:=)\s*|\s+(?:is|ialah|adalah|es|est|ist|é|è)\s+|は|是|为))(?:(["'`])([^\s"'`<>{}$]{6,})\2|([^\s"'`,;(){}<>[\]]{8,}))/gi;
 const mask = t => t.replace(KEYS, m => '[hidden]' + m.replace(/[^\n]/g, '')).replace(PAIR, (m, k, q, a, b) => a ? `${k}${q}[hidden]${q}` : /\d/.test(b) && /[a-z]/i.test(b) ? `${k}[hidden]` : m).replace(/(\w:\/\/[^\s/:@]+:)[^\s/@]{3,}@/g, '$1[hidden]@');
 
 /* ---------- words ---------- */
@@ -174,7 +174,7 @@ function split(text, file) {
       else if (tex && (m = /\\(chapter|(?:sub)*section)\*?\{([^}]*)\}/.exec(l))) marks.push({ i, label: m[2], level: m[1] === 'chapter' ? 1 : m[1].split('sub').length + 1 });
       else if (org && (m = /^(\*+)\s+(.+)/.exec(l))) marks.push({ i, label: m[2], level: m[1].length });
       else if (l.length < 90 && /^\s*([=\-~^])\1{2,}\s*$/.test(L[i + 1] || '') && !/^[\s|:-]*$/.test(l) && !l.includes('|')) marks.push({ i, label: l.trim(), level: /=/.test(L[i + 1]) ? 1 : 2 });
-      else if (soft && l.length < 80 && !(L[i - 1] || '').trim() && /^\s*(?:(?:chapter|section|part|lecture|week|unit|topic|appendix)\s+[\divx]+\b.*|\d+(?:\.\d+)+\.?\s+\p{L}.*|[\p{Lu}\d][\p{Lu}\d\s,:&'()-]{5,}|[\p{Lu}][^.!?]{2,60}:)$/u.test(l)) marks.push({ i, label: l.trim().replace(/:$/, ''), level: 2 });
+      else if (soft && l.length < 80 && !(L[i - 1] || '').trim() && /^\s*(?:(?:chapter|section|part|lecture|week|unit|topic|appendix|bab|bahagian|bagian|kuliah|minggu|capítulo|capitolo|sección|seção|chapitre|partie|kapitel|abschnitt|teil|hoofdstuk|bölüm|rozdział|chương|глава|часть|अध्याय|บทที่)\s+[\divx]+\b.*|第\s?[\d一二三四五六七八九十百]+\s?[章节節部课課回].*|제\s?\d+\s?[장절].*|\d+(?:\.\d+)+\.?\s+\p{L}.*|[\p{Lu}\d][\p{Lu}\d\s,:&'()-]{5,}|[\p{Lu}][^.!?]{2,60}:)$/u.test(l)) marks.push({ i, label: l.trim().replace(/:$/, ''), level: 2 });
     }
     for (const m of marks) { m.kind = 'section'; m.label = m.label.replace(/[*_`]|!?\[([^\]]*)\]\([^)]*\)/g, '$1').trim(); }
   }

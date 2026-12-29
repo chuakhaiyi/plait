@@ -1,15 +1,34 @@
-/* global esc, ic, AI, when, vmLayout, vmPath, vmCords, vmHash */
+/* global esc, ic, AI, when, vmLayout, vmPath, vmCords, vmHash, t, tMsg, locale */
 // The memory of a space as a map of linked points in depth, and the same as a list.
 // Drawn by hand into a pixel buffer: the app runs without the graphics card, where WebGL keeps several processor cores busy and wide canvas lines take 80 ms.
 const { vaultMap, vaultPeek } = (() => {
-  const KIND = { file: ['file', 'files', 'Files'], part: ['part', 'parts', 'Parts'], symbol: ['name in code', 'names in code', 'Code names'], chat: ['chat', 'chats', 'Chats'], note: ['note', 'notes', 'Notes'], source: ['source', 'sources', 'Sources'], passage: ['passage', 'passages', 'Passages'] }, KS = Object.keys(KIND);
-  const SAYS = { contains: ['Holds', 'Part of'], 'asked in': ['Holds', 'Asked in'], imports: ['Uses', 'Used by'], links: ['Links to', 'Linked from'], mentions: ['Mentions', 'Mentioned in'], changed: ['Changed', 'Changed by'], asked: ['Asked about', 'Asked in'], cites: ['Cites', 'Cited by'] };
+  const KIND = {
+    file: { one: 'file', oneCap: 'File', plural: 'Files', count1: '1 file', countN: '{n} files', show: 'Show files', hide: 'Hide files' },
+    part: { one: 'part', oneCap: 'Part', plural: 'Parts', count1: '1 part', countN: '{n} parts', show: 'Show parts', hide: 'Hide parts' },
+    symbol: { one: 'name in code', oneCap: 'Name in code', plural: 'Code names', count1: '1 name in code', countN: '{n} names in code', show: 'Show names in code', hide: 'Hide names in code' },
+    chat: { one: 'chat', oneCap: 'Chat', plural: 'Chats', count1: '1 chat', countN: '{n} chats', show: 'Show chats', hide: 'Hide chats' },
+    note: { one: 'note', oneCap: 'Note', plural: 'Notes', count1: '1 note', countN: '{n} notes', show: 'Show notes', hide: 'Hide notes' },
+    source: { one: 'source', oneCap: 'Source', plural: 'Sources', count1: '1 source', countN: '{n} sources', show: 'Show sources', hide: 'Hide sources' },
+    passage: { one: 'passage', oneCap: 'Passage', plural: 'Passages', count1: '1 passage', countN: '{n} passages', show: 'Show passages', hide: 'Hide passages' }
+  }, KS = Object.keys(KIND);
+  const GROUPS = { 'top folder': 'top folder', notes: 'notes', passages: 'passages', conversations: 'conversations', web: 'web' };
+  const SAYS = {
+    contains: ['Holds', 'Part of', 'Holds the one above', 'Part of the one above'],
+    'asked in': ['Holds', 'Asked in', 'Holds the one above', 'Asked in the one above'],
+    imports: ['Uses', 'Used by', 'Uses the one above', 'Used by the one above'],
+    links: ['Links to', 'Linked from', 'Links to the one above', 'Linked from the one above'],
+    mentions: ['Mentions', 'Mentioned in', 'Mentions the one above', 'Mentioned in the one above'],
+    changed: ['Changed', 'Changed by', 'Changed the one above', 'Changed by the one above'],
+    asked: ['Asked about', 'Asked in', 'Asked about the one above', 'Asked in the one above'],
+    cites: ['Cites', 'Cited by', 'Cites the one above', 'Cited by the one above']
+  };
   const SHAPE = { file: 'M4.500 2.500h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z', part: 'M8 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', symbol: 'M8 1.800 14.200 8 8 14.200 1.800 8z', chat: 'M8 1.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zm0 3a3.500 3.500 0 1 1 0 7 3.500 3.500 0 0 1 0-7z', note: 'M8 2.200 14.500 13h-13z', source: 'M8 1.300l5.900 3.350v6.700L8 14.700l-5.900-3.350v-6.700z', passage: 'M4.500 5h7a3 3 0 0 1 0 6h-7a3 3 0 0 1 0-6z' };
   const BASE = { file: .2, part: .085, symbol: .08, chat: .21, note: .2, source: .21, passage: .11 }, TIMES = [['0', 'Any time'], ['1', 'Today'], ['7', '7 days'], ['30', '30 days']], PATHI = 'M5 19a2 2 0 1 0 0-.010M19 5a2 2 0 1 0 0-.010M7 18.500c6-.5 2-6 5-6.500M13.800 11.400C16 10.500 15 6.500 17 5.300', FIT = 'M4.500 9V6c0-.8.7-1.500 1.500-1.500h3M15 4.500h3c.8 0 1.500.7 1.500 1.500v3M19.500 15v3c0 .8-.7 1.500-1.500 1.500h-3M9 19.500H6c-.8 0-1.500-.7-1.500-1.500v-3';
-  const inside = l => l[2] === 'contains' || l[2] === 'asked in', svg = d => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`, clamp = (v, a, b) => v < a ? a : v > b ? b : v, num = n => Number(n || 0).toLocaleString(), size = b => b < 1024 ? `${b} B` : b < 1048576 ? `${Math.round(b / 1024)} KB` : `${(b / 1048576).toFixed(b < 1e7 ? 1 : 0)} MB`;
+  const inside = l => l[2] === 'contains' || l[2] === 'asked in', svg = d => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`, clamp = (v, a, b) => v < a ? a : v > b ? b : v, num = n => Number(n || 0).toLocaleString(locale()), size = b => b < 1024 ? t('{n} B', { n: num(b) }) : b < 1048576 ? t('{n} KB', { n: num(Math.round(b / 1024)) }) : t('{n} MB', { n: (b / 1048576).toLocaleString(locale(), { minimumFractionDigits: b < 1e7 ? 1 : 0, maximumFractionDigits: b < 1e7 ? 1 : 0 }) });
   const ais = v => (Array.isArray(v.ref?.ais) ? v.ref.ais : []).filter(a => typeof a === 'string' && Object.hasOwn(AI, a)), hue = v => v.kind === 'chat' && ais(v)[0] ? `var(--${ais(v)[0]})` : `var(--vm-${v.kind})`;
   const glyph = v => `<svg class="vmg" viewBox="0 0 16 16" aria-hidden="true" style="color:${hue(v)}"><path fill-rule="evenodd" d="${SHAPE[v.kind]}"/></svg>`;
-  const counts = V => { const c = {}; for (const v of V) c[v.kind] = (c[v.kind] || 0) + 1; return c; }, count = (k, n) => `${num(n)} ${KIND[k][n === 1 ? 0 : 1]}`, join = L => L.length < 2 ? L.join('') : `${L.slice(0, -1).join(', ')} and ${L.at(-1)}`;
+  const groupLabel = g => Object.hasOwn(GROUPS, g) ? t(GROUPS[g]) : g, subLabel = v => v.kind === 'note' || v.kind === 'chat' ? tMsg(v.sub) : v.sub;
+  const counts = V => { const c = {}; for (const v of V) c[v.kind] = (c[v.kind] || 0) + 1; return c; }, count = (k, n) => t(n === 1 ? KIND[k].count1 : KIND[k].countN, { n: num(n) }), join = L => { if (L.length < 2) return L.join(''); if (typeof Intl !== 'undefined' && Intl.ListFormat) { try { return new Intl.ListFormat(locale(), { style: 'long', type: 'conjunction' }).format(L); } catch {} } return t('{items} and {last}', { items: L.slice(0, -1).join(', '), last: L.at(-1) }); };
   // The data comes from files and chats, so nothing in it is taken for granted. shortcut: at most 3,000 points, the heaviest stay.
   function clean(data) {
     let V = (data?.nodes || []).map((v, i) => ({ v: { ...v, id: String(v.id), kind: Object.hasOwn(KIND, v.kind) ? v.kind : 'part', label: String(v.label || v.id).slice(0, 200), sub: String(v.sub || ''), group: String(v.group ?? ''), weight: Math.max(0, +v.weight || 0), at: +v.at || 0 }, i })); const seen = new Set; V = V.filter(o => !seen.has(o.v.id) && seen.add(o.v.id));
@@ -73,9 +92,9 @@ const { vaultMap, vaultPeek } = (() => {
   function keep(key, V, P) { if (!key) return; const all = kept(), a = []; V.forEach((v, i) => a.push(vmHash(v.id), Math.round(P[i * 3] * 50), Math.round(P[i * 3 + 1] * 50), Math.round(P[i * 3 + 2] * 50))); delete all[key]; all[key] = a; for (const k of Object.keys(all).slice(0, -12)) delete all[k]; try { localStorage.vmap = JSON.stringify(all); } catch { /* full: the places are worked out again */ } }
 
   function vaultMap(el, data, { open, ask, forget, reduced, key } = {}) {
-    el.innerHTML = `<div class="vm acc"><div class="vmt"><label class="vms">${ic('find')}<input class="fld" placeholder="Light up a word" aria-label="Find in this memory" autocomplete="off" spellcheck="false"><span class="soft" aria-hidden="true"></span></label><button class="b vmfit" data-v="fit" hidden>${svg(FIT)}Whole map</button><div class="seg3 vmsw" role="group" aria-label="Show as"><button class="b" data-v="map">Map</button><button class="b" data-v="list">List</button></div></div>
-      <div class="vmw"><canvas tabindex="0" role="application" aria-label="Memory map. Arrow keys move between points, Enter opens one, plus and minus come closer or move away, Shift with an arrow turns the map. The list shows the same."></canvas><canvas class="vmlab" aria-hidden="true"></canvas><div class="vml" hidden></div><aside class="vmp" aria-label="Chosen point"></aside><div class="vmn" hidden></div><p class="vmh" role="status"></p></div>
-      <div class="vmb"><div class="vmk1" role="group" aria-label="Kinds to show"></div><div class="seg3 vmd" role="group" aria-label="Changed lately">${TIMES.map(t => `<button class="b" data-t="${t[0]}">${t[1]}</button>`).join('')}</div></div><p class="sr" aria-live="polite"></p></div>`;
+    el.innerHTML = `<div class="vm acc"><div class="vmt"><label class="vms">${ic('find')}<input class="fld" placeholder="${esc(t('Light up a word'))}" aria-label="${esc(t('Find in this memory'))}" autocomplete="off" spellcheck="false"><span class="soft" aria-hidden="true"></span></label><button class="b vmfit" data-v="fit" hidden>${svg(FIT)}${esc(t('Whole map'))}</button><div class="seg3 vmsw" role="group" aria-label="${esc(t('Show as'))}"><button class="b" data-v="map">${esc(t('Map'))}</button><button class="b" data-v="list">${esc(t('List'))}</button></div></div>
+      <div class="vmw"><canvas tabindex="0" role="application" aria-label="${esc(t('Memory map. Arrow keys move between points, Enter opens one, plus and minus come closer or move away, Shift with an arrow turns the map. The list shows the same.'))}"></canvas><canvas class="vmlab" aria-hidden="true"></canvas><div class="vml" hidden></div><aside class="vmp" aria-label="${esc(t('Chosen point'))}"></aside><div class="vmn" hidden></div><p class="vmh" role="status"></p></div>
+      <div class="vmb"><div class="vmk1" role="group" aria-label="${esc(t('Kinds to show'))}"></div><div class="seg3 vmd" role="group" aria-label="${esc(t('Changed lately'))}">${TIMES.map(tm => `<button class="b" data-t="${tm[0]}">${esc(t(tm[1]))}</button>`).join('')}</div></div><p class="sr" aria-live="polite"></p></div>`;
     const q = s => el.querySelector(s), root = q('.vm'), wrap = q('.vmw'), cv = q('canvas'), cv2 = q('.vmlab'), X2 = cv2.getContext('2d'), box = q('.vms input'), panel = q('.vmp'), list = q('.vml'), live = root.querySelector(':scope>.sr'), hint = q('.vmh'), still = () => !!(reduced?.matches ?? reduced) || matchMedia('(prefers-reduced-motion:reduce)').matches || document.documentElement.classList.contains('still');
     const P = painter(cv), D0 = { t: [0, 0, 0], yaw: .5, pitch: .3, d: 20 }; let wide = 1, tall = 1, posed = 0, V = [], L = [], N = 0, at = new Map, near = [], stats = {}, n = 0; // V, L, N: living points. n also counts the ones still fading.
     let p, tp, em, et, life, sx, sy, sr, sd, sa, wr, kind, cols, gone = [], order, bucket, la, lb, lc, lf, cords = [], cordOf = new Set, G = [], gOf, R = 6, home = [0, 0, 0], atHome = true, cam = { ...D0, t: [0, 0, 0] }, goal = { ...D0, t: [0, 0, 0] };
@@ -124,7 +143,7 @@ const { vaultMap, vaultPeek } = (() => {
     }
 
     /* ---------- what stands out ---------- */
-    const has = v => { const s = `${v.label} ${v.sub} ${v.group}`.toLowerCase(); return word.split(/\s+/).every(w => s.includes(w)); }, passes = i => !off.has(V[i].kind);
+    const has = v => { const s = `${v.label} ${v.sub} ${subLabel(v)} ${v.group} ${groupLabel(v.group)}`.toLowerCase(); return word.split(/\s+/).every(w => s.includes(w)); }, passes = i => !off.has(V[i].kind);
     function mood() {
       let only = null; const both = new Set; matches = []; if (word || since) { const from = since ? since === 1 ? new Date().setHours(0, 0, 0, 0) : Date.now() - since * 864e5 : 0; for (let i = 0; i < N; i++) if (passes(i) && (!since || V[i].at >= from) && (!word || has(V[i]))) matches.push(i); only = new Set(matches); }
       if (path.length > 1) path.forEach(i => both.add(i)); else if (picked >= 0) { both.add(picked); for (const [i] of near[picked]) both.add(i); } else if (lit.length && !only) lit.forEach(i => both.add(i));
@@ -183,7 +202,7 @@ const { vaultMap, vaultPeek } = (() => {
       if (!tagAt || now - tagAt > 170 || !raf) {
         tagAt = now; const large = order.filter(i => i < N && sr[i] > 5.5 * scale && sa[i] > .2), had = new Map(tags.map(t => [t.id, t])), boxes = [], next = [], try1 = (id, i, g, text, big, on) => { const t = had.get(id) || { id, i, g, a: 0 }; t.c = say(text, big, on); t.i = i; t.g = g; t.on = on; const w = t.c.width, h = t.c.height, pad = 2 * s, free = (side, near1) => { t.side = side; const [x, y] = spot(t); if (x < 0 || y < 0 || x + w > dw || y + h > dh) return false; for (const b of boxes) if (x < b[2] + pad && x + w + pad > b[0] && y < b[3] && y + h > b[1]) return false; if (near1) for (const j of large) { if (j === i) continue; const jx = sx[j] * rx, jy = sy[j] * ry, jr = sr[j] * ks; if (jx > x - jr && jx < x + w + jr && jy > y - jr && jy < y + h + jr) return false; } boxes.push([x, y, x + w, y + h]); return true; }, side = t.side || 0; const ways = g ? [side, 0, 1, 2, 3, 4] : [side, 0, 1, 2, 3]; if (ways.some(k => free(k, true)) || !g && ways.some(k => free(k))) { t.want = 1; next.push(t); } else t.side = side; }; // right of its point, or another side when that is taken
         for (const t of tags) t.want = 0; const must = new Set([over, picked, byKey ? ring : -1, ...path, ...lit].filter(i => i >= 0 && sa[i] > .05)); for (const i of must) try1(V[i].id, i, null, V[i].label, false, true);
-        const calm = !(picked >= 0 || path.length || word || since || lit.length); if (calm && G.length > 1) for (const g of [...G].sort((x, y) => y.n - x.n)) if (g.name && g.n > 1 && g.d < R * .55) try1('g:' + g.name, 0, g, g.name.split(/[\\/]/).filter(Boolean).slice(-2).join(' / '), true);
+        const calm = !(picked >= 0 || path.length || word || since || lit.length); if (calm && G.length > 1) for (const g of [...G].sort((x, y) => y.n - x.n)) if (g.name && g.n > 1 && g.d < R * .55) try1('g:' + g.name, 0, g, groupLabel(g.name).split(/[\\/]/).filter(Boolean).slice(-2).join(' / '), true);
         const many = Math.min(30, cw * ch / 26000), hot = picked >= 0 ? new Set(near[picked].map(x => x[0])) : null, L1 = []; for (let i = 0; i < N; i++) if (sa[i] > .3 && em[i] > .6 && !must.has(i) && sx[i] > 0 && sx[i] < W && sy[i] > 0 && sy[i] < H) L1.push([i, (V[i].w + .12) * sa[i] * Math.sqrt(sr[i]) * (had.get(V[i].id)?.want === undefined ? 1 : 1.35) * (hot?.has(i) ? 3 : 1)]); L1.sort((x, y) => y[1] - x[1] || x[0] - y[0]);
         for (const [i] of L1.slice(0, 130)) { if (next.length >= many + must.size) break; try1(V[i].id, i, null, V[i].label, false, false); } tags = [...tags.filter(t => !t.want && t.a > .03 && !still()), ...next];
       }
@@ -229,48 +248,58 @@ const { vaultMap, vaultPeek } = (() => {
     cv.onpointerleave = () => { if (over >= 0 && !held) { over = -1; tagAt = 0; kick(); } };
     cv.addEventListener('wheel', e => { e.preventDefault(); zoomTo(Math.exp(clamp(e.deltaY, -240, 240) * (e.ctrlKey ? .01 : .0014)), ...spotOf(e)); }, { passive: false });
     const tap = i => { if (i < 0) { if (path.length || pathFrom >= 0 || picked >= 0) choose(-1); return; } if (pathFrom >= 0 && i !== pathFrom) return trace(i); choose(i); };
-    function choose(i, keys) { path = []; pathFrom = -1; picked = i; ring = i < 0 ? ring : i; over = -1; hint.textContent = ''; card(); mood(); if (i >= 0) { fly([i], near[i].map(e => Math.hypot(...[0, 1, 2].map(k => tp[e[0] * 3 + k] - tp[i * 3 + k]))).sort((a, b) => a - b)[Math.floor(near[i].length * .7)] || 0); live.textContent = `${V[i].label}, ${KIND[V[i].kind][0]}, ${near[i].length} links`; if (keys) panel.querySelector('button')?.focus({ preventScroll: true }); } else { went(atHome); if (keys) (view === 'map' ? cv : box).focus({ preventScroll: true }); } }
-    function trace(to) { const from = pathFrom; pathFrom = -1; const r = vmPath(N, L, from, to); if (r.length < 2) { hint.textContent = 'No links join these two.'; path = []; picked = from; } else { hint.textContent = ''; path = r; picked = -1; ring = to; fly(r); live.textContent = `Path: ${r.map(i => V[i].label).join(', ')}`; } card(); mood(); }
+    const announce = i => { const m = near[i].length; return t(m === 1 ? '{label}, {kind}, 1 link' : '{label}, {kind}, {n} links', { label: V[i].label, kind: t(KIND[V[i].kind].one), n: num(m) }); };
+    function choose(i, keys) { path = []; pathFrom = -1; picked = i; ring = i < 0 ? ring : i; over = -1; hint.textContent = ''; card(); mood(); if (i >= 0) { fly([i], near[i].map(e => Math.hypot(...[0, 1, 2].map(k => tp[e[0] * 3 + k] - tp[i * 3 + k]))).sort((a, b) => a - b)[Math.floor(near[i].length * .7)] || 0); live.textContent = announce(i); if (keys) panel.querySelector('button')?.focus({ preventScroll: true }); } else { went(atHome); if (keys) (view === 'map' ? cv : box).focus({ preventScroll: true }); } }
+    function trace(to) { const from = pathFrom; pathFrom = -1; const r = vmPath(N, L, from, to); if (r.length < 2) { hint.textContent = t('No links join these two.'); path = []; picked = from; } else { hint.textContent = ''; path = r; picked = -1; ring = to; fly(r); live.textContent = t('Path: {steps}', { steps: r.map(i => V[i].label).join(', ') }); } card(); mood(); }
     cv.onblur = () => { byKey = false; kick(); };
     cv.onkeydown = e => {
       const w = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (e.ctrlKey || e.altKey || e.metaKey) return; if (w || e.key === 'Enter') byKey = true;
       if (w && e.shiftKey) { goal.yaw += w[0] * .22; goal.pitch = clamp(goal.pitch - w[1] * .16, -1.25, 1.25); went(atHome); } else if (w) {
         let from = ring >= 0 && passes(ring) ? ring : -1, best = -1, m = Infinity; const x0 = from < 0 ? cw * scale / 2 : sx[from], y0 = from < 0 ? ch * scale / 2 : sy[from]; for (let i = 0; i < N; i++) { if (i === from || sa[i] < .12 || et[i] < .5 && !focusless() || !et[i]) continue; const dx = sx[i] - x0, dy = sy[i] - y0, d = Math.hypot(dx, dy) || 1, c = (dx * w[0] + dy * w[1]) / d, s = d * (1 + 3 * (1 - c)) * (1.5 - .5 * V[i].w); if ((from < 0 || c > .45) && s < m) { m = s; best = i; } }
-        if (best >= 0) { ring = best; tagAt = 0; live.textContent = `${V[best].label}, ${KIND[V[best].kind][0]}, ${near[best].length} links`; if (sx[best] < 30 || sy[best] < 30 || sx[best] > cw * scale - 60 || sy[best] > ch * scale - 30) goal.t = [tp[best * 3], tp[best * 3 + 1], tp[best * 3 + 2]], went(); else went(atHome); }
+        if (best >= 0) { ring = best; tagAt = 0; live.textContent = announce(best); if (sx[best] < 30 || sy[best] < 30 || sx[best] > cw * scale - 60 || sy[best] > ch * scale - 30) goal.t = [tp[best * 3], tp[best * 3 + 1], tp[best * 3 + 2]], went(); else went(atHome); }
       } else if (e.key === 'Enter' || e.key === ' ') { if (ring >= 0) pathFrom >= 0 && ring !== pathFrom ? trace(ring) : choose(ring, true); } else if (e.key === '+' || e.key === '=') zoomTo(.8); else if (e.key === '-') zoomTo(1.25); else if (e.key === 'Home' || e.key === '0') fit(); else if (e.key === 'Escape' && (picked >= 0 || path.length || pathFrom >= 0)) choose(-1, true); else return;
       e.preventDefault(); e.stopPropagation();
     };
     const focusless = () => picked < 0 && !path.length && !word && !since;
 
     /* ---------- around the map ---------- */
-    const line1 = (i, note) => `<li><button class="op" data-go="${i}">${glyph(V[i])}<span>${esc(V[i].label)}${note ? `<small>${esc(note)}</small>` : ''}</span></button></li>`, place = v => [KIND[v.kind][0][0].toUpperCase() + KIND[v.kind][0].slice(1) + (v.group ? ' in ' + v.group : ''), v.at ? when(v.at) : ''].filter(Boolean).join(' · ');
+    const line1 = (i, note) => `<li><button class="op" data-go="${i}">${glyph(V[i])}<span>${esc(V[i].label)}${note ? `<small>${esc(note)}</small>` : ''}</span></button></li>`, place = v => [v.group ? t('{kind} in {group}', { kind: t(KIND[v.kind].oneCap), group: groupLabel(v.group) }) : t(KIND[v.kind].oneCap), v.at ? when(v.at) : ''].filter(Boolean).join(' · ');
     function card(more) {
-      const i = picked, on = i >= 0 || path.length > 1; panel.classList.toggle('on', on); panel.inert = !on; if (!on) return; const x = `<button class="b ico" data-v="shut" aria-label="Close" title="Close">${ic('shut')}</button>`;
-      if (path.length > 1) { panel.innerHTML = `<header><h3>How they are linked</h3>${x}</header><ol class="vmpath">${path.map((j, k) => { const e = k ? near[path[k - 1]].find(o => o[0] === j) : null; return line1(j, e ? (SAYS[L[e[1]][2]] || SAYS.links)[1 - e[2]] + ' the one above' : 'Start'); }).join('')}</ol>`; return; }
+      const i = picked, on = i >= 0 || path.length > 1; panel.classList.toggle('on', on); panel.inert = !on; if (!on) return; const x = `<button class="b ico" data-v="shut" aria-label="${esc(t('Close'))}" title="${esc(t('Close'))}">${ic('shut')}</button>`;
+      if (path.length > 1) { panel.innerHTML = `<header><h3>${esc(t('How they are linked'))}</h3>${x}</header><ol class="vmpath">${path.map((j, k) => { const e = k ? near[path[k - 1]].find(o => o[0] === j) : null; return line1(j, e ? t((SAYS[L[e[1]][2]] || SAYS.links)[3 - e[2]]) : t('Start')); }).join('')}</ol>`; return; }
       const v = V[i], A = ais(v), M = [...near[i]].sort((a, b) => V[b[0]].w - V[a[0]].w || a[0] - b[0]), lim = more ? 400 : 7;
-      panel.innerHTML = `<header>${glyph(v)}<h3>${esc(v.label)}</h3>${x}</header><p class="soft">${esc(place(v))}</p>${v.sub && v.sub !== v.label ? `<p class="vmsub">${esc(v.sub)}</p>` : ''}${A.length ? `<p class="vmai">${A.map(a => `<span class="ai" style="--ai:var(--${a})">${ic(a)}${esc(AI[a])}</span>`).join('')}</p>` : ''}
-        <div class="acts"><button class="b go acc" data-v="ask">Ask about this</button><button class="b up" data-v="open">Open</button>${M.length ? `<button class="b ico" data-v="path" aria-label="Show how it is linked to another point" title="Show how it is linked to another point">${svg(PATHI)}</button>` : ''}${v.kind === 'note' ? `<button class="b ico" data-v="forget" aria-label="Remove this note" title="Remove this note">${ic('bin')}</button>` : ''}</div>
-        ${M.length ? `<h4>Linked to ${num(M.length)}</h4><ul>${M.slice(0, lim).map(([o, l, back]) => line1(o, (SAYS[L[l][2]] || SAYS.links)[back ? 1 : 0])).join('')}</ul>${M.length > lim && !more ? `<button class="b" data-v="more">Show all ${num(M.length)}</button>` : ''}` : '<p class="soft">Nothing is linked to it yet.</p>'}`; panel.scrollTop = 0;
+      panel.innerHTML = `<header>${glyph(v)}<h3>${esc(v.label)}</h3>${x}</header><p class="soft">${esc(place(v))}</p>${v.sub && v.sub !== v.label ? `<p class="vmsub">${esc(subLabel(v))}</p>` : ''}${A.length ? `<p class="vmai">${A.map(a => `<span class="ai" style="--ai:var(--${a})">${ic(a)}${esc(AI[a])}</span>`).join('')}</p>` : ''}
+        <div class="acts"><button class="b go acc" data-v="ask">${esc(t('Ask about this'))}</button><button class="b up" data-v="open">${esc(t('Open'))}</button>${M.length ? `<button class="b ico" data-v="path" aria-label="${esc(t('Show how it is linked to another point'))}" title="${esc(t('Show how it is linked to another point'))}">${svg(PATHI)}</button>` : ''}${v.kind === 'note' ? `<button class="b ico" data-v="forget" aria-label="${esc(t('Remove this note'))}" title="${esc(t('Remove this note'))}">${ic('bin')}</button>` : ''}</div>
+        ${M.length ? `<h4>${esc(t('Linked to {n}', { n: num(M.length) }))}</h4><ul>${M.slice(0, lim).map(([o, l, back]) => line1(o, t((SAYS[L[l][2]] || SAYS.links)[back ? 1 : 0]))).join('')}</ul>${M.length > lim && !more ? `<button class="b" data-v="more">${esc(t('Show all {n}', { n: num(M.length) }))}</button>` : ''}` : `<p class="soft">${esc(t('Nothing is linked to it yet.'))}</p>`}`; panel.scrollTop = 0;
     }
     function rows() {
       const from = word || since ? matches : V.map((_, i) => i).filter(passes), late = !!since, I = [...from].sort((a, b) => late ? V[b].at - V[a].at : V[a].group < V[b].group ? -1 : V[a].group > V[b].group ? 1 : V[b].w - V[a].w || a - b); let g = null, h = '';
-      I.slice(0, shown).forEach(i => { const v = V[i], t = late ? when(v.at) : v.group || 'Everything else'; if (t !== g) { h += `${g === null ? '' : '</ul>'}<h3>${esc(t)}</h3><ul>`; g = t; } h += `<li><button class="vmr" data-go="${i}"${i === picked ? ' aria-current="true"' : ''}>${glyph(v)}<span><b>${esc(v.label)}</b><small>${esc(v.sub && v.sub !== v.label ? v.sub : KIND[v.kind][0])}</small></span><i class="soft">${near[i].length ? `${num(near[i].length)} link${near[i].length > 1 ? 's' : ''}` : ''}</i><time class="soft">${v.at ? esc(when(v.at)) : ''}</time></button></li>`; });
-      list.innerHTML = h ? h + '</ul>' + (I.length > shown ? `<button class="b up" data-v="rows">Show ${num(Math.min(200, I.length - shown))} more</button>` : '') : `<p class="empty">${N ? 'Nothing here fits. Try another word, time or kind.' : ''}</p>`;
+      I.slice(0, shown).forEach(i => { const v = V[i], grp = late ? when(v.at) : v.group ? groupLabel(v.group) : t('Everything else'); if (grp !== g) { h += `${g === null ? '' : '</ul>'}<h3>${esc(grp)}</h3><ul>`; g = grp; } h += `<li><button class="vmr" data-go="${i}"${i === picked ? ' aria-current="true"' : ''}>${glyph(v)}<span><b>${esc(v.label)}</b><small>${esc(v.sub && v.sub !== v.label ? subLabel(v) : t(KIND[v.kind].one))}</small></span><i class="soft">${near[i].length ? esc(t(near[i].length === 1 ? '1 link' : '{n} links', { n: num(near[i].length) })) : ''}</i><time class="soft">${v.at ? esc(when(v.at)) : ''}</time></button></li>`; });
+      list.innerHTML = h ? h + '</ul>' + (I.length > shown ? `<button class="b up" data-v="rows">${esc(t('Show {n} more', { n: num(Math.min(200, I.length - shown)) }))}</button>` : '') : `<p class="empty">${N ? esc(t('Nothing here fits. Try another word, time or kind.')) : ''}</p>`;
     }
-    function status() { const c = counts(V), main = ['file', 'chat', 'note', 'source'].filter(k => c[k]).map(k => count(k, c[k])); hint.innerHTML = pathFrom >= 0 ? `Choose where the path from ${esc(V[pathFrom].label)} should end.` : lit.length ? `<span class="ai" style="--ai:var(--${litAi || 'accent'})">${litAi ? ic(litAi) : ''}${esc(litAi ? AI[litAi] : 'An AI')}</span> used ${lit.length === 1 ? 'this memory' : `these ${lit.length} memories`}<button class="b ico" data-v="dark" aria-label="Stop showing them" title="Stop showing them">${ic('shut')}</button>` : since ? `${num(matches.length)} changed ${since === 1 ? 'today' : `in the last ${since} days`}` : N ? `${esc(join(main))}${stats.sourceBytes && stats.bytes ? `. ${size(stats.sourceBytes)} remembered in ${size(stats.bytes)}` : ''}${stats.left > 0 ? `. ${num(stats.left)} smaller points are not drawn` : ''}` : ''; }
+    function status() {
+      const c = counts(V), main = ['file', 'chat', 'note', 'source'].filter(k => c[k]).map(k => count(k, c[k]));
+      if (pathFrom >= 0) hint.innerHTML = esc(t('Choose where the path from {label} should end.', { label: V[pathFrom].label }));
+      else if (lit.length) {
+        const badge = `<span class="ai" style="--ai:var(--${litAi || 'accent'})">${litAi ? ic(litAi) : ''}${esc(litAi ? AI[litAi] : t('An AI'))}</span>`;
+        hint.innerHTML = `${esc(t(lit.length === 1 ? '{ai} used this memory' : '{ai} used these {n} memories', { ai: '\0', n: num(lit.length) })).replace('\0', badge)}<button class="b ico" data-v="dark" aria-label="${esc(t('Stop showing them'))}" title="${esc(t('Stop showing them'))}">${ic('shut')}</button>`;
+      } else if (since) hint.innerHTML = esc(since === 1 ? t('{n} changed today', { n: num(matches.length) }) : t('{n} changed in the last {days} days', { n: num(matches.length), days: num(since) }));
+      else if (N) hint.innerHTML = esc([join(main), stats.sourceBytes && stats.bytes ? t('{source} remembered in {used}', { source: size(stats.sourceBytes), used: size(stats.bytes) }) : '', stats.left > 0 ? t(stats.left === 1 ? '1 smaller point is not drawn' : '{n} smaller points are not drawn', { n: num(stats.left) }) : ''].filter(Boolean).join('. '));
+      else hint.innerHTML = '';
+    }
     function chrome() {
-      const c = counts(V); q('.vmk1').innerHTML = KS.filter(k => c[k]).map(k => `<button class="b" data-k="${k}" aria-pressed="${!off.has(k)}" title="${off.has(k) ? 'Show' : 'Hide'} ${KIND[k][1]}">${glyph({ kind: k })}${KIND[k][2]} <small>${num(c[k])}</small></button>`).join('');
+      const c = counts(V); q('.vmk1').innerHTML = KS.filter(k => c[k]).map(k => `<button class="b" data-k="${k}" aria-pressed="${!off.has(k)}" title="${esc(t(off.has(k) ? KIND[k].show : KIND[k].hide))}">${glyph({ kind: k })}${esc(t(KIND[k].plural))} <small>${num(c[k])}</small></button>`).join('');
       root.querySelectorAll('.vmd [data-t]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.t === since)); root.querySelectorAll('.vmsw [data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === view)); root.classList.toggle('none', !N); list.hidden = view !== 'list' || !N; cv.hidden = cv2.hidden = view !== 'map' || !N && !gone.length; if (cv2.hidden) X2.clearRect(0, 0, cv2.width, cv2.height); q('.vmfit').hidden = view !== 'map' || atHome || !N; root.dataset.view = view; status(); card();
-      const none = q('.vmn'); none.hidden = !!N; if (!N && !none.innerHTML) none.innerHTML = `${ghost()}<h2>Nothing to remember yet</h2><p class="soft">Files, chats and notes from this space will appear here as linked points, so every AI can find them quickly.</p>`;
+      const none = q('.vmn'); none.hidden = !!N; if (!N && none.dataset.loc !== locale()) { none.dataset.loc = locale(); none.innerHTML = `${ghost()}<h2>${esc(t('Nothing to remember yet'))}</h2><p class="soft">${esc(t('Files, chats and notes from this space will appear here as linked points, so every AI can find them quickly.'))}</p>`; }
     }
     root.addEventListener('click', e => {
-      const b = e.target.closest('button'); if (!b || !root.contains(b)) return; const keys = !e.detail, k = b.dataset.k, t = b.dataset.t, v = b.dataset.v;
-      if (b.dataset.go) return tap(+b.dataset.go); if (k) { off.has(k) ? off.delete(k) : off.add(k); chrome(); mood(); return q(`[data-k="${k}"]`)?.focus({ preventScroll: true }); } if (t) { since = +t; shown = 200; chrome(); return mood(); }
+      const b = e.target.closest('button'); if (!b || !root.contains(b)) return; const keys = !e.detail, k = b.dataset.k, tm = b.dataset.t, v = b.dataset.v;
+      if (b.dataset.go) return tap(+b.dataset.go); if (k) { off.has(k) ? off.delete(k) : off.add(k); chrome(); mood(); return q(`[data-k="${k}"]`)?.focus({ preventScroll: true }); } if (tm) { since = +tm; shown = 200; chrome(); return mood(); }
       if (v === 'map' || v === 'list') { view = v; chrome(); if (v === 'list') rows(); else { fitBox(); act(); kick(); } } else if (v === 'fit') { choose(-1); fit(); } else if (v === 'shut') choose(-1, keys); else if (v === 'more') card(true); else if (v === 'rows') { shown += 200; rows(); } else if (v === 'dark') light([]);
       else if (v === 'open') open?.(V[picked]); else if (v === 'ask') ask?.(V[picked]); else if (v === 'forget') { const o = V[picked]; choose(-1, keys); forget?.(o); } else if (v === 'path') { pathFrom = picked; status(); if (keys) cv.focus({ preventScroll: true }); }
     });
     panel.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); choose(-1, true); } });
-    box.oninput = () => { word = box.value.toLowerCase().trim(); shown = 200; mood(); live.textContent = word ? `${matches.length} found` : ''; };
+    box.oninput = () => { word = box.value.toLowerCase().trim(); shown = 200; mood(); live.textContent = word ? t('{n} found', { n: num(matches.length) }) : ''; };
     box.onkeydown = e => { if (e.key === 'Enter' && matches.length) { e.preventDefault(); const l = word, best = [...matches].sort((a, b) => (V[b].label.toLowerCase().startsWith(l) - V[a].label.toLowerCase().startsWith(l)) || V[b].w - V[a].w)[0]; tap(best); } else if (e.key === 'Escape' && box.value) { e.stopPropagation(); box.value = ''; box.oninput(); } };
 
     /* ---------- what the page can ask ---------- */
@@ -294,10 +323,24 @@ const { vaultMap, vaultPeek } = (() => {
   }
   const peeks = new WeakMap; let peek1 = null;
   function vaultPeek(data) {
-    if (data && peeks.has(data)) return peeks.get(data); const { V, L } = clean(data), c = counts(V); let html;
-    if (!V.length) html = `<button class="vmo" data-a="vault">${peek1 ||= ghost()}<span><b>This space remembers nothing yet</b><small>Files, chats and notes will link up here as you work.</small></span></button>`;
-    else { const pickd = V.map((v, i) => i).sort((a, b) => V[b].weight * (V[b].kind === 'part' || V[b].kind === 'symbol' ? .5 : 1) - V[a].weight * (V[a].kind === 'part' || V[a].kind === 'symbol' ? .5 : 1) || a - b).slice(0, 64), to = new Map(pickd.map((i, j) => [i, j])), main = ['file', 'chat', 'note', 'source'].filter(k => c[k]).slice(0, 3); html = `<button class="vmo" data-a="vault">${still2(pickd.map(i => V[i]), L.filter(l => to.has(l[0]) && to.has(l[1])).slice(0, 220).map(l => [to.get(l[0]), to.get(l[1]), l[2]]), 'vmstill')}<span><b>This space remembers ${esc(join((main.length ? main : KS.filter(k => c[k])).map(k => count(k, c[k]))))}</b><small>See how they are linked, or find one</small></span>${ic('chev', 'vmgo')}</button>`; }
-    if (data) peeks.set(data, html); return html;
+    const loc = locale(), hit = data && peeks.get(data);
+    if (hit && hit.loc === loc) return hit.html;
+    let svgHtml, summary;
+    if (hit) ({ svgHtml, summary } = hit);
+    else {
+      const { V, L } = clean(data), c = counts(V);
+      if (!V.length) { svgHtml = peek1 ||= ghost(); summary = null; }
+      else {
+        const pickd = V.map((v, i) => i).sort((a, b) => V[b].weight * (V[b].kind === 'part' || V[b].kind === 'symbol' ? .5 : 1) - V[a].weight * (V[a].kind === 'part' || V[a].kind === 'symbol' ? .5 : 1) || a - b).slice(0, 64), to = new Map(pickd.map((i, j) => [i, j])), main = ['file', 'chat', 'note', 'source'].filter(k => c[k]).slice(0, 3);
+        svgHtml = still2(pickd.map(i => V[i]), L.filter(l => to.has(l[0]) && to.has(l[1])).slice(0, 220).map(l => [to.get(l[0]), to.get(l[1]), l[2]]), 'vmstill');
+        summary = (main.length ? main : KS.filter(k => c[k])).map(k => [k, c[k]]);
+      }
+    }
+    const html = !summary
+      ? `<button class="vmo" data-a="vault">${svgHtml}<span><b>${esc(t('This space remembers nothing yet'))}</b><small>${esc(t('Files, chats and notes will link up here as you work.'))}</small></span></button>`
+      : `<button class="vmo" data-a="vault">${svgHtml}<span><b>${esc(t('This space remembers {items}', { items: join(summary.map(([k, cnt]) => count(k, cnt))) }))}</b><small>${esc(t('See how they are linked, or find one'))}</small></span>${ic('chev', 'vmgo')}</button>`;
+    if (data) peeks.set(data, { loc, svgHtml, summary, html });
+    return html;
   }
   return { vaultMap, vaultPeek };
 })();

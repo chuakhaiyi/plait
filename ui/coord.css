@@ -1,6 +1,5 @@
-/* The coordinator of a space. No boxes: small headings hold the jobs together, and a strand in the colour of each AI runs along them. */
-.cto{width:fit-content;margin:0 0 12px;padding:3px;border-radius:14px;background:var(--well)}.cto .b{min-height:34px;padding:0 13px;color:var(--soft)}.cto .b[aria-pressed=true]{color:var(--ink)}.cto .i{width:17px;height:17px}
-.coord{margin:22px 0 0}.coord>header{display:flex;align-items:center;gap:10px;min-height:40px}.coord>header>.i{width:20px;height:20px;color:var(--accent)}.coord h2{margin:0;font-size:16px;font-weight:620}.coord>header .soft{font-size:14px}.coord>header>div{margin-left:auto;display:flex;gap:6px}
+/* The board and coordinator of a space. No boxes: small headings hold the jobs together, and a strand in the colour of each AI runs along them. */
+.coord{margin:22px 0 0}.coord>header{display:flex;align-items:center;gap:10px;min-height:40px}.coord>header>.i{width:20px;height:20px;color:var(--accent)}.coord h2{margin:0;font-size:16px;font-weight:620}.coord>header .soft{font-size:14px}.coord>header>div{margin-left:auto;display:flex;gap:6px}.coord>header .b.up .i{width:16px;height:16px}
 .clead{margin:2px 0 0 30px;max-width:62ch}.cgoal{margin:4px 0 6px 30px;max-width:68ch}.cps{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:8px 0 4px 30px}
 .cgr{margin:16px 0 2px;font-size:14px;font-weight:600;color:var(--soft)}.cgr span,.cdone summary span{font-weight:400;font-variant-numeric:tabular-nums}
 .cjobs{list-style:none;margin:0;padding:0}.cjob{position:relative;display:grid;grid-template-columns:30px minmax(0,1fr) auto auto;align-items:center;gap:0 12px;min-height:54px;padding:4px 0}
@@ -13,3 +12,8 @@
 .cask>.b{margin:4px 0 -2px -6px;color:var(--soft);font-size:14px}.cask .hand{margin:4px 0 12px}
 #who .cjob{grid-template-columns:28px minmax(0,1fr) auto;padding-inline:8px}#who .cjob em{display:none}#who .cgr{margin:8px 10px 0}#who .cjob .cnm{margin-left:-4px}#who .cbt .b.ico{width:30px}#who .cdone summary{padding:0 10px}#who .warn .cmk::before{left:28px}
 @media(max-width:640px){.cjob{grid-template-columns:30px minmax(0,1fr) auto}.cjob em{display:none}}@media(prefers-reduced-motion:reduce){.cmk::after{animation:none!important}}.still .cmk::after{animation:none!important}
+
+/* jobs inside the chat that asked for them, and the eye under an answer */
+.jobsin{margin:10px 0 16px;padding-top:4px;border-top:1px solid color-mix(in oklch,var(--soft) 18%,transparent);border-bottom:1px solid color-mix(in oklch,var(--soft) 18%,transparent)}.jobsin>header{display:flex;align-items:center;gap:9px;min-height:40px;font-size:15px}.jobsin>header>.i{width:18px;height:18px;color:var(--accent)}.jobsin>header .soft{font-size:14px}.jobsin>header .soft{margin-right:auto}.jobsin>header .b{color:var(--soft);font-size:14px}.jobsin .cps{margin-left:0}.jgone{margin:8px 0}
+.eyeon{margin:0 0 10px 40px}.eyeon .b{gap:7px;margin-left:-8px;padding:0 10px;min-height:34px;color:var(--soft);font-size:14px}.eyeon .b:hover{color:var(--ink)}.eyeon .i{width:16px;height:16px}.eyeon .ai{display:grid;opacity:.75}.eyeon .b:hover .ai{opacity:1}
+.team summary>.soft{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.team summary>.soft .i{width:17px;height:17px}

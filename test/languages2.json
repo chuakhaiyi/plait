@@ -1,0 +1,178 @@
+{
+  "ms": {
+    "steps": ["Tolong bantu saya siapkan panduan onboarding untuk pekerja baharu: mula-mula senaraikan maklumat yang perlu mereka tahu, kemudian susun jadual latihan minggu pertama, dan akhirnya tulis draf panduan ringkas yang boleh disemak oleh pasukan." , "Saya nak lancarkan buletin bulanan untuk kelab kami. Mula dengan cadangkan bahagian yang sesuai, selepas itu sediakan kalendar kandungan tiga bulan, kemudian tulis contoh keluaran pertama dengan gaya santai dan jelas."],
+    "find": ["Boleh carikan beberapa sumber yang boleh dipercayai tentang kesan kerja jarak jauh terhadap produktiviti pasukan kecil?"],
+    "ideas": ["Beri saya beberapa idea nama yang ringkas dan mudah diingati untuk aplikasi pengurusan belanja bersama rakan serumah."],
+    "compare": ["Bantu saya timbang baik buruk simpan data pelanggan dalam hamparan berbanding menggunakan pangkalan data kecil."],
+    "check": ["Semak sama ada fakta dalam ayat ini tepat, dan beritahu jika ada kesilapan: air mendidih pada suhu 100 darjah Celsius di mana-mana tempat."],
+    "small": ["Terima kasih, penerangan tadi memang membantu. Sekarang saya nampak cara paling mudah untuk menerangkan perkara itu kepada rakan sekerja.", "Apa maksud istilah ‘kos peluang’ dalam bahasa mudah? Saya selalu jumpa istilah itu dalam laporan tetapi masih keliru sedikit.", "Tolong betulkan ejaan dalam ayat ini: Saya akan hantar dokumen itu esok pagi.", "Boleh sambung dari bahagian terakhir tadi?"]
+  },
+  "id": {
+    "steps": ["Bantu saya menyiapkan panduan singkat untuk relawan baru di komunitas. Pertama, rangkum tugas dan aturan penting, lalu susun agenda orientasi selama dua jam, kemudian tulis draf panduan yang ramah dan mudah dipakai." , "Saya ingin membuat situs sederhana untuk acara kantor. Mulailah dengan merancang susunan halaman dan informasi yang dibutuhkan, setelah itu buat contoh teks untuk tiap halaman, lalu siapkan daftar pemeriksaan sebelum situs dipublikasikan."],
+    "find": ["Tolong carikan sumber atau penelitian tepercaya tentang kebiasaan tidur dan pengaruhnya pada konsentrasi saat bekerja."],
+    "ideas": ["Kasih saya ide nama yang terdengar hangat untuk grup warga yang rutin berbagi makanan berlebih."],
+    "compare": ["Bantu bandingkan memakai aplikasi catatan bersama dengan mengelola tugas lewat surel untuk tim kecil."],
+    "check": ["Periksa apakah pernyataan ini benar dan tunjukkan bagian yang keliru: semua mamalia hidup di darat."],
+    "small": ["Makasih, contoh yang kamu berikan tadi gampang sekali saya pahami. Penjelasannya pas dan sekarang saya bisa mencoba sendiri tanpa bingung.", "Apa perbedaan ringkas antara cuaca dan iklim? Saya ingin menjelaskannya kepada adik dengan contoh yang mudah dimengerti.", "Tolong rapikan tanda baca kalimat ini: Besok kita rapat, pukul sembilan di ruang besar.", "Lanjutkan saja dari poin terakhir yang sudah kita bahas."]
+  },
+  "zh": {
+    "steps": ["请帮我为社区读书会准备一份新成员指南：先整理大家最常问的问题，再安排第一次见面的流程，最后写成一页清楚友好的说明，方便我发到群里。", "我想把每周的团队例会改得更有效。请先列出会议目标和必需信息，再设计一套新的议程，然后写一段通知，说明怎么试行以及如何收集反馈。"],
+    "find": ["能帮我找几篇关于城市绿地如何影响居民心理健康的可靠研究或资料吗？"],
+    "ideas": ["给我想几个适合二手书交换活动的名字，最好简短、亲切，也容易做成海报标题。"],
+    "compare": ["请从维护成本、使用方便和数据安全这几个方面，比较团队用共享表格和轻量数据库管理库存的差别。"],
+    "check": ["请核实这句话有没有事实错误，并指出需要改的地方：地球离太阳最近的时候正好是北半球的夏天。"],
+    "small": ["谢谢你刚才解释得很清楚，我现在知道该从哪里开始了。等我把第一步做完，再回来看看后面的安排。", "“沉没成本”用简单的话怎么解释？我想给没学过经济学的朋友讲明白这个词。", "帮我改一下这句话的标点：周五下午我们在前台见面好吗", "继续讲刚才那个例子就可以。"]
+  },
+  "zht": {
+    "steps": ["請幫我替社區讀書會準備一份新成員指南：先整理大家最常問的問題，再安排第一次見面的流程，最後寫成一頁清楚友善的說明，方便我發到群組。", "我想讓每週的團隊例會更有效率。請先列出會議目標和必要資訊，再設計一套新議程，接著寫一段通知，說明如何試行以及怎麼收集大家的回饋。"],
+    "find": ["可以幫我找幾篇關於城市綠地如何影響居民心理健康的可靠研究或資料嗎？"],
+    "ideas": ["請想幾個適合二手書交換活動的名稱，最好簡短、親切，也容易拿來當海報標題。"],
+    "compare": ["請從維護成本、操作方便和資料安全幾個方面，比較團隊用共用試算表和輕量資料庫管理庫存的差異。"],
+    "check": ["請核實這句話有沒有事實錯誤，並指出需要修改的地方：地球離太陽最近的時候正好是北半球的夏天。"],
+    "small": ["謝謝你剛才說明得很清楚，我現在知道該從哪裡開始了。等我整理好手邊的資料，就照這個方向試試看。", "「沉沒成本」用簡單的話要怎麼解釋？我想講給沒有學過經濟的朋友聽。", "幫我修一下這句的標點：星期五下午我們在櫃檯見面好嗎", "接著說剛才那個例子就可以。"]
+  },
+  "ja": {
+    "steps": ["社内の新しいメンバー向けに、使いやすい業務ガイドを作りたいです。まず必要な情報を洗い出し、次に初週の研修日程を組み、最後に誰でも読みやすい案内文にまとめてください。", "地域の小さなイベントを告知するページを準備します。最初に載せる情報とページ構成を決め、次に各欄の文章案を書き、最後に公開前に確認する項目をチェックリストにしてください。"],
+    "find": ["在宅勤務がチーム内のコミュニケーションに与える影響について、信頼できる論文や資料をいくつか探してください。"],
+    "ideas": ["近所の人が余った食材を気軽に分け合う活動に、覚えやすくて親しみやすい名前をいくつか考えてください。"],
+    "compare": ["小さなチームのタスク管理について、共有スプレッドシートと専用アプリを費用や使いやすさの面から比べてください。"],
+    "check": ["次の説明に事実誤認がないか確認して、間違いがあれば理由も教えてください。『季節は地球と太陽の距離だけで決まる』。"],
+    "small": ["ありがとうございます。さっきの説明のおかげで、やることがはっきりしました。まずは教えてもらった順番で少しずつ進めます。", "「固定費」って、簡単に言うとどういう意味ですか？家計の話で見かけたので、身近な例も知りたいです。", "この文の読点だけ自然に直してください：明日は資料を持って午後三時に伺います", "前の話の続きからお願いします。"]
+  },
+  "ko": {
+    "steps": ["신입 팀원이 바로 참고할 수 있는 업무 안내서를 만들고 싶어요. 먼저 꼭 알아야 할 규칙과 정보를 정리하고, 다음으로 첫 주 교육 일정을 짠 뒤, 마지막으로 읽기 쉬운 안내문 초안을 작성해 주세요.", "동네 작은 행사를 알릴 웹페이지를 준비 중입니다. 우선 필요한 정보와 페이지 구성을 정하고, 그다음 각 항목에 들어갈 문구를 작성한 후, 공개 전에 확인할 점을 체크리스트로 만들어 주세요."],
+    "find": ["재택근무가 팀의 의사소통 방식에 미치는 영향을 다룬 믿을 만한 논문이나 자료를 몇 가지 찾아 주세요."],
+    "ideas": ["이웃끼리 남는 식재료를 나누는 모임에 어울리는, 기억하기 쉽고 따뜻한 이름을 몇 개 제안해 주세요."],
+    "compare": ["작은 팀의 업무를 관리할 때 공유 스프레드시트와 전용 앱을 비용, 편리함, 관리 측면에서 비교해 주세요."],
+    "check": ["다음 문장에 사실과 다른 내용이 있는지 확인하고, 틀렸다면 왜 그런지도 알려 주세요: 계절은 지구와 태양 사이의 거리만으로 정해진다."],
+    "small": ["고마워요. 아까 설명해 준 덕분에 이제 무엇부터 할지 알겠어요. 알려 준 순서대로 하나씩 해 보고 다시 확인해 볼게요.", "고정비가 뭔지 쉬운 말로 설명해 줄래요? 생활비를 정리하다가 봤는데 구체적인 예도 궁금해요.", "이 문장의 띄어쓰기만 자연스럽게 고쳐 주세요: 내일 오후 세시에 자료를 가져갈게요", "아까 이야기하던 부분부터 이어서 말해 주세요."]
+  },
+  "th": {
+    "steps": ["ช่วยทำคู่มือสำหรับอาสาสมัครใหม่ของชุมชนให้หน่อย เริ่มจากรวบรวมหน้าที่และกติกาที่ควรรู้ ต่อด้วยจัดตารางปฐมนิเทศสองชั่วโมง แล้วเขียนร่างคู่มือให้อ่านง่ายและเป็นมิตรเพื่อส่งในกลุ่ม", "ฉันอยากปรับการประชุมทีมประจำสัปดาห์ให้กระชับขึ้น ช่วยระบุเป้าหมายและข้อมูลที่ต้องเตรียมก่อน จากนั้นออกแบบลำดับวาระใหม่ แล้วเขียนข้อความแจ้งทีมพร้อมวิธีทดลองใช้และเก็บความคิดเห็น"],
+    "find": ["ช่วยหาแหล่งข้อมูลหรืองานวิจัยที่น่าเชื่อถือเกี่ยวกับการนอนหลับกับสมาธิในการทำงานให้หน่อยได้ไหม"],
+    "ideas": ["ช่วยคิดชื่อกิจกรรมแลกเปลี่ยนหนังสือมือสองที่ฟังดูเป็นกันเอง จำง่าย และเหมาะจะใช้เป็นหัวโปสเตอร์สักหลายชื่อ"],
+    "compare": ["ช่วยเปรียบเทียบการใช้สเปรดชีตร่วมกันกับแอปจัดการงานสำหรับทีมเล็ก โดยดูทั้งค่าใช้จ่าย ความสะดวก และการดูแลข้อมูล"],
+    "check": ["ช่วยตรวจว่าข้อความนี้ถูกต้องไหม และชี้จุดที่ผิดให้ด้วย: ฤดูกาลเกิดจากระยะห่างระหว่างโลกกับดวงอาทิตย์เพียงอย่างเดียว"],
+    "small": ["ขอบคุณนะ คำอธิบายเมื่อกี้ช่วยให้ฉันเข้าใจว่าจะเริ่มตรงไหนแล้ว เดี๋ยวฉันจะลองทำตามทีละขั้นก่อนนะ", "ต้นทุนคงที่หมายถึงอะไร อธิบายแบบง่าย ๆ ได้ไหม ฉันเห็นคำนี้ในเอกสารงบประมาณแล้วยังนึกภาพไม่ออก", "ช่วยแก้เครื่องหมายวรรคตอนในประโยคนี้ให้หน่อย พรุ่งนี้บ่ายสามเราเจอกันที่ห้องประชุมนะ", "เล่าต่อจากประเด็นเมื่อกี้ได้เลย"]
+  },
+  "es": {
+    "steps": ["Quiero preparar una guía de bienvenida para las personas nuevas del equipo. Primero reúne la información que necesitan, después organiza un plan de formación para su primera semana y, por último, redacta una versión clara que podamos revisar entre todos." , "Vamos a lanzar un boletín mensual para la asociación. Empieza proponiendo sus secciones, luego crea un calendario de temas para los próximos tres meses y finalmente escribe un borrador de la primera edición con un tono cercano."],
+    "find": ["¿Puedes localizar estudios o fuentes fiables sobre cómo influye el teletrabajo en la comunicación de los equipos pequeños?"],
+    "ideas": ["Dame varias ideas de nombres breves y memorables para una aplicación que ayude a repartir los gastos de un piso compartido."],
+    "compare": ["Compara una hoja de cálculo compartida y una base de datos sencilla para controlar el inventario de una oficina pequeña, incluyendo costes y mantenimiento."],
+    "check": ["Comprueba si esta afirmación es correcta y señala cualquier error: la distancia entre la Tierra y el Sol es la única causa de las estaciones."],
+    "small": ["Gracias, ahora sí entiendo cómo organizar el primer paso. Voy a probarlo con calma y luego revisaré si me falta algo importante.", "¿Qué significa exactamente el término «coste de oportunidad»? Lo veo en algunos artículos y quisiera entenderlo con un ejemplo sencillo.", "Corrige solo la puntuación de esta frase: Mañana revisamos el informe, a las diez en la sala grande.", "Sigue desde el punto en el que lo dejamos, por favor."]
+  },
+  "pt": {
+    "steps": ["Quero preparar um guia de boas-vindas para quem está entrando na equipe. Primeiro reúna as informações essenciais, depois monte um plano de treinamento para a primeira semana e, por fim, escreva uma versão clara que possamos revisar juntos." , "Vamos lançar um boletim mensal para a associação. Comece sugerindo as seções, depois monte um calendário de assuntos para os próximos três meses e, por último, escreva um rascunho da primeira edição com um tom acolhedor."],
+    "find": ["Você pode encontrar pesquisas ou fontes confiáveis sobre como o trabalho remoto afeta a comunicação em equipes pequenas?"],
+    "ideas": ["Me dê algumas ideias de nomes curtos e fáceis de lembrar para um aplicativo que divide as despesas de uma casa compartilhada."],
+    "compare": ["Compare uma planilha compartilhada com um banco de dados simples para controlar o estoque de um escritório pequeno, considerando custo e manutenção."],
+    "check": ["Confira se esta afirmação está correta e aponte qualquer erro: a distância entre a Terra e o Sol é a única causa das estações do ano."],
+    "small": ["Obrigado, agora ficou bem mais claro por onde devo começar. Vou organizar as tarefas nessa ordem e depois vejo o que ainda precisa de atenção.", "O que quer dizer exatamente ‘custo de oportunidade’? Encontrei essa expressão num texto e queria um exemplo bem cotidiano.", "Ajuste só a pontuação desta frase: Amanhã revisamos o relatório às dez na sala grande.", "Pode continuar do ponto em que a gente parou."]
+  },
+  "fr": {
+    "steps": ["Je prépare un guide d’accueil pour les nouvelles personnes de l’équipe. Commence par réunir les informations indispensables, organise ensuite un parcours de formation pour la première semaine, puis rédige une version claire que nous pourrons relire ensemble." , "Nous voulons lancer une infolettre mensuelle pour l’association. Propose d’abord ses rubriques, établis ensuite un calendrier de sujets pour trois mois, puis rédige le brouillon du premier numéro dans un ton chaleureux."],
+    "find": ["Peux-tu trouver des études ou des sources fiables sur l’effet du télétravail sur la communication dans les petites équipes ?"],
+    "ideas": ["Propose plusieurs noms courts et faciles à retenir pour une application qui répartit les dépenses entre colocataires."],
+    "compare": ["Compare un tableur partagé et une petite base de données pour suivre le stock d’un bureau, notamment en matière de coût et d’entretien."],
+    "check": ["Vérifie cette affirmation et signale toute erreur : les saisons sont uniquement causées par la distance entre la Terre et le Soleil."],
+    "small": ["Merci, ton explication m’aide vraiment à voir par quoi commencer. Je vais essayer cette méthode et je reviendrai si une étape me bloque.", "Que signifie exactement l’expression « coût d’opportunité » ? Je l’ai rencontrée dans un article et j’aimerais un exemple concret.", "Corrige seulement la ponctuation : Demain on relit le rapport à dix heures dans la grande salle.", "Tu peux reprendre à partir du dernier point, s’il te plaît ?"]
+  },
+  "de": {
+    "steps": ["Ich möchte einen verständlichen Leitfaden für neue Teammitglieder erstellen. Sammle zuerst die wichtigsten Informationen, plane danach den Ablauf für die erste Schulungswoche und formuliere anschließend einen Entwurf, den wir gemeinsam überarbeiten können." , "Für unseren Verein soll ein monatlicher Newsletter starten. Schlage zunächst passende Rubriken vor, erstelle danach einen Themenplan für drei Monate und schreibe zum Schluss einen freundlichen Entwurf für die erste Ausgabe."],
+    "find": ["Kannst du verlässliche Studien oder Quellen dazu finden, wie sich Homeoffice auf die Kommunikation in kleinen Teams auswirkt?"],
+    "ideas": ["Nenne mir ein paar kurze, einprägsame Namen für eine App, mit der eine Wohngemeinschaft gemeinsame Ausgaben aufteilen kann."],
+    "compare": ["Vergleiche eine gemeinsame Tabelle mit einer kleinen Datenbank für die Lagerverwaltung im Büro, besonders mit Blick auf Kosten und Pflegeaufwand."],
+    "check": ["Prüfe diese Aussage auf sachliche Fehler und erkläre sie kurz: Die Jahreszeiten entstehen ausschließlich durch den Abstand zwischen Erde und Sonne."],
+    "small": ["Danke, mit deiner Erklärung weiß ich jetzt besser, was ich zuerst angehen sollte. Ich probiere es in dieser Reihenfolge aus und melde mich bei Fragen.", "Was bedeutet der Begriff Opportunitätskosten in einfachen Worten? Ich habe ihn im Bericht gelesen und hätte gern ein alltägliches Beispiel.", "Bitte ändere nur die Zeichensetzung: Morgen prüfen wir den Bericht um zehn Uhr im großen Besprechungsraum.", "Mach bitte an der Stelle weiter, an der wir aufgehört haben."]
+  },
+  "it": {
+    "steps": ["Vorrei preparare una guida di benvenuto per chi entra nel team. Per prima cosa raccogli le informazioni essenziali, poi organizza il programma di formazione della prima settimana e infine scrivi una bozza chiara che possiamo rivedere insieme." , "L'associazione vuole avviare una newsletter mensile. Inizia proponendo le rubriche, prepara poi un calendario di argomenti per tre mesi e infine scrivi una bozza della prima uscita con un tono cordiale."],
+    "find": ["Puoi trovare studi o fonti affidabili su come il lavoro da remoto influisce sulla comunicazione nei team piccoli?"],
+    "ideas": ["Suggeriscimi alcuni nomi brevi e facili da ricordare per un'app che divide le spese tra coinquilini."],
+    "compare": ["Confronta un foglio di calcolo condiviso e un piccolo database per gestire le scorte di un ufficio, considerando costi e manutenzione."],
+    "check": ["Verifica questa frase e indicami eventuali errori: le stagioni dipendono soltanto dalla distanza tra la Terra e il Sole."],
+    "small": ["Grazie, con la tua spiegazione mi è più chiaro da dove cominciare. Proverò a seguire questi passaggi e poi controllerò il risultato con calma.", "Che cosa significa esattamente «costo opportunità»? Ho trovato questa espressione in un articolo e vorrei un esempio pratico.", "Sistema solo la punteggiatura: Domani rivediamo il documento alle dieci nella sala grande.", "Puoi riprendere dal punto in cui ci eravamo fermati?"]
+  },
+  "nl": {
+    "steps": ["Ik wil een handige welkomstgids maken voor nieuwe teamleden. Verzamel eerst de belangrijkste informatie, plan daarna het trainingsprogramma voor de eerste week en schrijf vervolgens een duidelijke versie die we samen kunnen nalezen." , "Onze vereniging wil een maandelijkse nieuwsbrief beginnen. Bedenk eerst passende rubrieken, maak daarna een onderwerpenkalender voor drie maanden en schrijf ten slotte een vriendelijke eerste editie als voorbeeld."],
+    "find": ["Kun je betrouwbare onderzoeken of bronnen vinden over de invloed van thuiswerken op de communicatie binnen kleine teams?"],
+    "ideas": ["Bedenk een paar korte, herkenbare namen voor een app waarmee huisgenoten gezamenlijke uitgaven kunnen verdelen."],
+    "compare": ["Vergelijk een gedeeld spreadsheet met een kleine database voor het bijhouden van kantoorvoorraad, met aandacht voor kosten en onderhoud."],
+    "check": ["Controleer deze bewering op fouten en licht ze toe: de seizoenen worden alleen veroorzaakt door de afstand tussen de aarde en de zon."],
+    "small": ["Dank je, door die uitleg weet ik nu beter waar ik mee moet beginnen. Ik probeer deze volgorde eerst en kijk daarna of er nog iets ontbreekt.", "Wat betekent de term opportuniteitskosten in gewone taal? Ik kwam het begrip tegen in een artikel en wil graag een simpel voorbeeld.", "Pas alleen de leestekens aan: Morgen bekijken we het verslag om tien uur in de grote vergaderzaal.", "Ga alsjeblieft verder vanaf het punt waar we gebleven waren."]
+  },
+  "tr": {
+    "steps": ["Yeni ekip üyeleri için işe yarar bir başlangıç kılavuzu hazırlamak istiyorum. Önce bilmeleri gereken bilgileri derle, sonra ilk haftanın eğitim programını oluştur ve son olarak birlikte gözden geçirebileceğimiz açık bir taslak yaz." , "Dernek için aylık bir bülten başlatacağız. Önce uygun bölümleri öner, ardından üç aylık konu takvimi hazırla ve son olarak ilk sayının sıcak bir dille yazılmış örnek metnini oluştur."],
+    "find": ["Uzaktan çalışmanın küçük ekiplerde iletişim üzerindeki etkisiyle ilgili güvenilir araştırmalar veya kaynaklar bulabilir misin?"],
+    "ideas": ["Ev arkadaşlarının ortak harcamaları paylaşmasına yarayan bir uygulama için kısa ve akılda kalıcı birkaç isim öner."],
+    "compare": ["Ofis stoklarını takip etmek için paylaşılan bir tabloyla basit bir veritabanını maliyet ve bakım açısından karşılaştır."],
+    "check": ["Şu ifadeyi doğrula ve varsa hatasını açıkla: mevsimler yalnızca Dünya ile Güneş arasındaki uzaklıktan kaynaklanır."],
+    "small": ["Teşekkürler, açıklaman sayesinde nereden başlayacağım artık daha net. Söylediğin sırayla ilerleyip takıldığım yeri sonra tekrar kontrol edeceğim.", "Fırsat maliyeti terimi basitçe ne anlama geliyor? Bir yazıda gördüm ve günlük hayattan kısa bir örnek de isterim.", "Sadece noktalama işaretlerini düzelt: Yarın raporu saat onda büyük toplantı odasında inceleyelim.", "Kaldığımız yerden devam edebilir misin lütfen?"]
+  },
+  "pl": {
+    "steps": ["Chcę przygotować praktyczny poradnik dla nowych osób w zespole. Najpierw zbierz najważniejsze informacje, potem ułóż plan szkolenia na pierwszy tydzień, a na końcu napisz jasny projekt, który będziemy mogli wspólnie poprawić." , "Nasze stowarzyszenie chce uruchomić comiesięczny biuletyn. Najpierw zaproponuj jego rubryki, następnie przygotuj kalendarz tematów na trzy miesiące, a potem napisz przyjazny szkic pierwszego wydania."],
+    "find": ["Znajdź proszę wiarygodne badania lub źródła o wpływie pracy zdalnej na komunikację w małych zespołach."],
+    "ideas": ["Podaj kilka krótkich, łatwych do zapamiętania nazw aplikacji do dzielenia wspólnych wydatków między współlokatorami."],
+    "compare": ["Porównaj wspólny arkusz kalkulacyjny z niewielką bazą danych do kontroli zapasów biurowych, uwzględniając koszty i utrzymanie."],
+    "check": ["Sprawdź, czy to zdanie zawiera błąd merytoryczny, i krótko go wyjaśnij: pory roku zależą wyłącznie od odległości Ziemi od Słońca."],
+    "small": ["Dzięki, po tym wyjaśnieniu wiem już lepiej, od czego zacząć. Spróbuję teraz wykonać te kroki po kolei i sprawdzę, czego jeszcze brakuje.", "Co dokładnie oznacza pojęcie koszt alternatywny? Znalazłem je w artykule i przydałby mi się prosty przykład z życia.", "Popraw wyłącznie interpunkcję: Jutro o dziesiątej omówimy raport w dużej sali.", "Możesz wrócić do miejsca, w którym skończyliśmy?"]
+  },
+  "vi": {
+    "steps": ["Mình muốn chuẩn bị cẩm nang dễ dùng cho thành viên mới của nhóm. Trước hết hãy gom những thông tin quan trọng, tiếp theo lập lịch hướng dẫn trong tuần đầu, rồi viết bản nháp rõ ràng để cả nhóm cùng góp ý." , "Nhóm mình định làm bản tin hằng tháng cho câu lạc bộ. Hãy đề xuất các mục trước, sau đó lập lịch chủ đề trong ba tháng, cuối cùng viết thử số đầu tiên với giọng thân thiện và dễ đọc."],
+    "find": ["Bạn tìm giúp mình một số nghiên cứu hoặc nguồn đáng tin về ảnh hưởng của làm việc từ xa đến giao tiếp trong nhóm nhỏ nhé."],
+    "ideas": ["Gợi ý vài cái tên ngắn, dễ nhớ cho ứng dụng giúp những người ở chung nhà chia các khoản chi chung."],
+    "compare": ["Hãy so sánh bảng tính dùng chung với cơ sở dữ liệu nhỏ để theo dõi đồ dùng văn phòng, xét cả chi phí lẫn công sức bảo trì."],
+    "check": ["Kiểm tra xem câu này có sai về kiến thức không và giải thích ngắn gọn: các mùa chỉ hình thành do khoảng cách giữa Trái Đất và Mặt Trời."],
+    "small": ["Cảm ơn nhé, nhờ phần giải thích đó mà mình biết nên bắt đầu từ đâu rồi. Mình sẽ thử làm theo thứ tự này trước rồi xem còn thiếu gì không.", "Chi phí cơ hội nghĩa là gì, giải thích bằng lời đơn giản được không? Mình gặp cụm này trong bài đọc và muốn có ví dụ gần gũi.", "Chỉ sửa dấu câu trong câu này giúp mình: Mai chúng ta xem báo cáo lúc mười giờ ở phòng họp lớn.", "Bạn nói tiếp từ đoạn mình vừa dừng nhé."]
+  },
+  "ru": {
+    "steps": ["Хочу подготовить понятную памятку для новых сотрудников команды. Сначала собери важную информацию, затем составь план обучения на первую неделю, а после этого напиши ясный черновик, который мы сможем вместе проверить." , "Наше объединение запускает ежемесячную рассылку. Сначала предложи постоянные рубрики, потом составь календарь тем на три месяца и наконец подготовь дружелюбный черновик первого выпуска."],
+    "find": ["Найди, пожалуйста, надежные исследования или источники о том, как удаленная работа влияет на общение в небольших командах."],
+    "ideas": ["Предложи несколько коротких и запоминающихся названий для приложения, которое помогает соседям по квартире делить общие расходы."],
+    "compare": ["Сравни общую таблицу и небольшую базу данных для учета офисных запасов, уделив внимание стоимости и дальнейшему обслуживанию."],
+    "check": ["Проверь это утверждение на фактические ошибки и объясни их: времена года зависят только от расстояния между Землей и Солнцем."],
+    "small": ["Спасибо, теперь благодаря объяснению я лучше понимаю, с чего начать. Попробую пройти эти пункты по порядку и потом проверю результат.", "Что простыми словами означает выражение «альтернативные издержки»? Я встретил его в статье и хотел бы увидеть обычный пример.", "Исправь только пунктуацию: Завтра в десять мы обсудим отчет в большом зале.", "Продолжи, пожалуйста, с того места, где мы остановились."]
+  },
+  "ar": {
+    "steps": ["أريد إعداد دليل واضح للموظفين الجدد في الفريق. اجمع أولاً المعلومات الأساسية التي يحتاجونها، ثم ضع خطة تدريب للأسبوع الأول، وبعد ذلك اكتب مسودة سهلة يمكننا مراجعتها معاً." , "سنبدأ نشرة شهرية للجمعية. اقترح أولاً أقساماً ثابتة، ثم أعد جدولاً للموضوعات خلال ثلاثة أشهر، وأخيراً اكتب مسودة ودية للعدد الأول بلغة بسيطة."],
+    "find": ["هل يمكنك العثور على دراسات أو مصادر موثوقة عن تأثير العمل عن بُعد في التواصل داخل الفرق الصغيرة؟"],
+    "ideas": ["اقترح أسماء قصيرة وسهلة التذكر لتطبيق يساعد زملاء السكن على تقسيم المصاريف المشتركة."],
+    "compare": ["قارن بين جدول بيانات مشترك وقاعدة بيانات صغيرة لمتابعة مخزون المكتب، مع مراعاة التكلفة وسهولة الصيانة."],
+    "check": ["تحقق من صحة هذه العبارة واشرح أي خطأ فيها: الفصول تحدث فقط بسبب المسافة بين الأرض والشمس."],
+    "small": ["شكراً، ساعدني شرحك على معرفة الخطوة التي ينبغي أن أبدأ بها. سأجرب هذه الطريقة بالترتيب ثم أراجع النتيجة بهدوء.", "ما معنى تكلفة الفرصة البديلة بكلمات بسيطة؟ قرأت المصطلح في مقال وأريد مثالاً قريباً من الحياة اليومية.", "صحح علامات الترقيم فقط في هذه الجملة: غداً نراجع التقرير الساعة العاشرة في القاعة الكبيرة.", "تابع من النقطة التي توقفنا عندها من فضلك."]
+  },
+  "hi": {
+    "steps": ["मुझे टीम में नए लोगों के लिए एक आसान मार्गदर्शिका बनानी है। पहले ज़रूरी जानकारी इकट्ठा करें, फिर पहले हफ़्ते का प्रशिक्षण कार्यक्रम बनाएँ, और अंत में ऐसा साफ़ मसौदा लिखें जिसे हम सब मिलकर जाँच सकें।" , "हमारे समूह के लिए हर महीने एक न्यूज़लेटर शुरू करना है। पहले उसके नियमित हिस्से सुझाएँ, फिर तीन महीनों का विषय कैलेंडर बनाएँ, और आखिर में पहले अंक का दोस्ताना नमूना लिखें।"],
+    "find": ["छोटी टीमों में दूर से काम करने का आपसी संवाद पर क्या असर पड़ता है, इस विषय पर भरोसेमंद अध्ययन या स्रोत ढूँढ़ दें।"],
+    "ideas": ["ऐसे ऐप के लिए कुछ छोटे और याद रहने वाले नाम सुझाएँ जिससे साथ रहने वाले लोग साझा खर्च बाँट सकें।"],
+    "compare": ["ऑफिस के सामान का हिसाब रखने के लिए साझा स्प्रेडशीट और छोटे डेटाबेस की लागत तथा रखरखाव के आधार पर तुलना करें।"],
+    "check": ["इस कथन की तथ्य-जाँच करें और गलती हो तो समझाएँ: ऋतुएँ केवल पृथ्वी और सूर्य के बीच की दूरी से बनती हैं।"],
+    "small": ["धन्यवाद, आपकी बात से अब समझ आया कि मुझे शुरुआत कहाँ से करनी चाहिए। मैं पहले बताए गए क्रम में काम करके फिर नतीजा देखूँगा।", "अवसर लागत का मतलब आसान भाषा में क्या होता है? यह शब्द एक लेख में मिला था, इसलिए रोज़मर्रा का उदाहरण भी बताइए।", "इस वाक्य में सिर्फ विराम चिह्न ठीक करें: कल दस बजे बड़े कमरे में रिपोर्ट देखेंगे।", "कृपया वहीं से आगे बढ़ें जहाँ हमारी बात रुकी थी।"]
+  },
+  "sv": {
+    "steps": ["Jag vill ta fram en lättanvänd introduktionsguide för nya personer i teamet. Samla först den viktigaste informationen, planera sedan utbildningen för första veckan och skriv till sist ett tydligt utkast som vi kan läsa igenom tillsammans." , "Föreningen ska börja skicka ut ett månadsbrev. Föreslå först återkommande avdelningar, gör sedan en ämnesplan för tre månader och skriv till sist ett vänligt utkast till det första brevet."],
+    "find": ["Kan du hitta pålitliga studier eller källor om hur distansarbete påverkar kommunikationen i små arbetsgrupper?"],
+    "ideas": ["Ge mig några korta och minnesvärda namnförslag till en app som hjälper sambor att dela gemensamma utgifter."],
+    "compare": ["Jämför ett delat kalkylblad med en liten databas för kontorets lager, särskilt när det gäller kostnad och underhåll."],
+    "check": ["Kontrollera om det här påståendet stämmer och förklara eventuella fel: årstiderna beror bara på avståndet mellan jorden och solen."],
+    "small": ["Tack, nu förstår jag bättre vad jag borde börja med. Jag testar stegen i den ordningen och ser sedan om något fortfarande är oklart.", "Vad betyder alternativkostnad med enkla ord? Jag stötte på ordet i en text och vill gärna ha ett vardagligt exempel.", "Ändra bara skiljetecknen i meningen: I morgon går vi igenom rapporten klockan tio i stora mötesrummet.", "Fortsätt gärna där vi slutade nyss."]
+  },
+  "el": {
+    "steps": ["Θέλω να ετοιμάσω έναν εύχρηστο οδηγό για τα νέα μέλη της ομάδας. Συγκέντρωσε πρώτα τις βασικές πληροφορίες, οργάνωσε μετά το πρόγραμμα εκπαίδευσης της πρώτης εβδομάδας και τέλος γράψε ένα καθαρό προσχέδιο για κοινή αναθεώρηση." , "Ο σύλλογός μας θα ξεκινήσει ένα μηνιαίο ενημερωτικό δελτίο. Πρότεινε αρχικά σταθερές ενότητες, έπειτα φτιάξε πρόγραμμα θεμάτων για τρεις μήνες και στο τέλος γράψε ένα φιλικό προσχέδιο για το πρώτο τεύχος."],
+    "find": ["Μπορείς να βρεις αξιόπιστες έρευνες ή πηγές για την επίδραση της τηλεργασίας στην επικοινωνία μικρών ομάδων;"],
+    "ideas": ["Πρότεινε μερικά σύντομα και αξιομνημόνευτα ονόματα για εφαρμογή που μοιράζει τα κοινά έξοδα των συγκατοίκων."],
+    "compare": ["Σύγκρινε ένα κοινόχρηστο υπολογιστικό φύλλο με μια μικρή βάση δεδομένων για την παρακολούθηση αποθεμάτων γραφείου, ως προς κόστος και συντήρηση."],
+    "check": ["Έλεγξε αν υπάρχει πραγματολογικό λάθος στην πρόταση και εξήγησέ το: οι εποχές οφείλονται μόνο στην απόσταση της Γης από τον Ήλιο."],
+    "small": ["Ευχαριστώ, τώρα καταλαβαίνω καλύτερα από πού πρέπει να ξεκινήσω. Θα ακολουθήσω αυτά τα βήματα και μετά θα ελέγξω το αποτέλεσμα.", "Τι σημαίνει με απλά λόγια το κόστος ευκαιρίας; Το συνάντησα σε ένα κείμενο και θα ήθελα ένα καθημερινό παράδειγμα.", "Διόρθωσε μόνο τη στίξη: Αύριο στις δέκα θα εξετάσουμε την αναφορά στη μεγάλη αίθουσα.", "Συνέχισε από το σημείο όπου σταματήσαμε, σε παρακαλώ."]
+  },
+  "he": {
+    "steps": ["אני רוצה להכין מדריך ברור לעובדים חדשים בצוות. קודם אסוף את המידע החשוב שהם צריכים, אחר כך בנה תוכנית הכשרה לשבוע הראשון, ולבסוף כתוב טיוטה פשוטה שנוכל לעבור עליה יחד." , "העמותה שלנו עומדת להתחיל לשלוח עלון חודשי. הצע קודם מדורים קבועים, אחר כך בנה לוח נושאים לשלושה חודשים, ולבסוף כתוב טיוטה ידידותית לגיליון הראשון."],
+    "find": ["תוכל למצוא מחקרים או מקורות אמינים על ההשפעה של עבודה מרחוק על התקשורת בצוותים קטנים?"],
+    "ideas": ["תן לי כמה רעיונות לשמות קצרים וזכירים לאפליקציה שעוזרת לשותפים לדירה לחלק הוצאות משותפות."],
+    "compare": ["השווה בין גיליון משותף למסד נתונים קטן לניהול מלאי משרדי, במיוחד מבחינת עלות ותחזוקה."],
+    "check": ["בדוק אם יש טעות עובדתית במשפט הזה והסבר אותה: עונות השנה נגרמות רק מהמרחק בין כדור הארץ לשמש."],
+    "small": ["תודה, ההסבר שלך עזר לי להבין מאיפה כדאי להתחיל. אנסה להתקדם לפי הסדר הזה ואבדוק אחר כך אם נשאר משהו לא ברור.", "מה המשמעות של עלות אלטרנטיבית במילים פשוטות? נתקלתי במושג הזה במאמר ואשמח לדוגמה מחיי היום־יום.", "תקן רק את סימני הפיסוק במשפט: מחר בשעה עשר נעבור על הדוח בחדר הגדול.", "אפשר להמשיך מהמקום שבו עצרנו, בבקשה?"]
+  }
+}

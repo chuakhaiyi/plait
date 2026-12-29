@@ -1,4 +1,4 @@
-/* global $, I, ic, op, pop, shut, toast, oops, sure, esc, S, work, plait, view, composer, R */
+/* global $, I, ic, op, pop, shut, toast, oops, sure, esc, S, work, plait, view, composer, R, t */
 /* exported fileUnder, fileOps, fileDo */
 // The menu of a file: wherever one is named in the window, a right click offers the same things.
 Object.assign(I, { away: 'M13 5h6v6M19 5l-8.500 8.500M16 13.500v3A2.500 2.500 0 0 1 13.500 19h-6A2.500 2.500 0 0 1 5 16.500v-6A2.500 2.500 0 0 1 7.500 8h3', at: 'M15.500 12a3.500 3.500 0 1 1-7 0 3.500 3.500 0 0 1 7 0v1.500c0 1.300.900 2.200 2.100 2.200 1.500 0 2.400-1.500 2.400-3.700a8 8 0 1 0-3.200 6.400', route: 'M5 7l4.500 5L5 17M12 17.500h7' });
@@ -22,15 +22,15 @@ async function fileUnder(x, y) {
   const n = named(x, y); if (!n) return null; if (n.page) return n; if (!n.file) return null; const id = R.id;
   try { const f = await plait.fileAct(id, n.file, 'is'); return f && { ...f, id, file: n.file }; } catch { return null; }
 }
-const fileOps = f => f.page ? op('f-page', ic('vright'), 'Open at the side') + op('f-save', ic('down'), 'Save as a file')
-  : `<p class="fname" title="${esc(f.path)}">${esc(f.name)}</p>${op('f-side', ic('vright'), 'Open at the side')}${op('f-open', ic('away'), f.runs ? 'Run it' : 'Open in its own program')}${op('f-show', ic('tray'), 'Show in folder')}<hr>${op('f-path', ic('copy'), 'Copy full path')}${f.rel ? op('f-rel', ic('route'), 'Copy short path') : ''}${$('ask') ? op('f-say', ic('at'), 'Mention in the message') : ''}`;
+const fileOps = f => f.page ? op('f-page', ic('vright'), esc(t('Open at the side'))) + op('f-save', ic('down'), esc(t('Save as a file')))
+  : `<p class="fname" title="${esc(f.path)}">${esc(f.name)}</p>${op('f-side', ic('vright'), esc(t('Open at the side')))}${op('f-open', ic('away'), esc(t(f.runs ? 'Run it' : 'Open in its own program')))}${op('f-show', ic('tray'), esc(t('Show in folder')))}<hr>${op('f-path', ic('copy'), esc(t('Copy full path')))}${f.rel ? op('f-rel', ic('route'), esc(t('Copy short path'))) : ''}${$('ask') ? op('f-say', ic('at'), esc(t('Mention in the message'))) : ''}`;
 async function fileDo(v, f, spot) {
   try {
     if (v === 'f-page') return view.page(R.id, f.page.split('|')[0], +f.page.split('|')[1] || undefined);
     if (v === 'f-save') return view.saveAs(f.page.split('|')[0], spot);
     if (v === 'f-side') return view.file(f.id, f.file, true);
-    if (v === 'f-say') { const t = $('ask'); if (!t) return; const gap = t.s && !/\s/.test(t.v[t.s - 1]) ? ' ' : ''; t.focus(); t.put(`${gap}\`${f.rel || f.path}\` `, 'paste'); return; }
-    if (v === 'f-open' && f.runs && !await sure(`Run ${f.name}?`, 'This file is a program or a script. It can do anything on this computer that you can. Run it only if you know what it does.', 'Run it', true)) return;
-    await plait.fileAct(f.id, f.file, v.slice(2), true); if (v === 'f-path' || v === 'f-rel') toast('Copied');
+    if (v === 'f-say') { const box = $('ask'); if (!box) return; const gap = box.s && !/\s/.test(box.v[box.s - 1]) ? ' ' : ''; box.focus(); box.put(`${gap}\`${f.rel || f.path}\` `, 'paste'); return; }
+    if (v === 'f-open' && f.runs && !await sure(t('Run {name}?', { name: f.name }), t('This file is a program or a script. It can do anything on this computer that you can. Run it only if you know what it does.'), t('Run it'), true)) return;
+    await plait.fileAct(f.id, f.file, v.slice(2), true); if (v === 'f-path' || v === 'f-rel') toast(t('Copied'));
   } catch (e) { oops(e); }
 }

@@ -86,7 +86,7 @@ test('one AI can ask another through Plait, only with a yes, and a bad token get
   await s.engine.refresh();
   setup.onAsk = (e, a) => { assert.equal(a.kind, 'relay'); e.answer(a.id, { ok: true }); };
   const id = await s.engine.send({ ai: 'claude', text: 'ask gemini' }); await s.idle();
-  assert.equal(said[0], 401); assert.equal(said[1], 8); assert.equal(said[2].content[0].text, '42');
+  assert.equal(said[0], 401); assert.equal(said[1], 9); assert.equal(said[2].content[0].text, '42');
   const m = s.one().segs[0].m; assert.deepEqual(m.map(x => x.r), ['you', 'aside', 'ai']); assert.equal(m[1].by, 'claude'); assert.equal(s.runs[1].hub, null);
   setup.onAsk = (e, a) => e.answer(a.id, { ok: false });
   await s.engine.send({ id, ai: 'claude', text: 'again' }); await s.idle(); assert.equal(said[5].isError, true);
@@ -164,7 +164,7 @@ test('search, export files, backup, delete and old data', async () => {
   s.engine.remove(id); assert.deepEqual(s.engine.find('photo'), [[]]); s.engine.restore(id); assert.deepEqual(s.engine.find('photo'), [[id]]); s.engine.wipe(); assert.equal(s.engine.state().works.length, 0);
   s.store.set('work:old', { id: 'old', t: 'Before', files: [], sessions: {}, segs: [{ ai: 'claude', m: [{ r: 'you', t: 'cells' }] }] }); const again = createStore(path.join(s.dir, 't.db')); assert.deepEqual(again.find('cell'), ['old']); assert.equal(again.get('head:old').last, 'cells'); again.close(); s.end();
 });
-test('a team: approved once, at most two agents per AI, and a failed part moves to another chosen AI', async () => {
+test('a team: approved once, all agents run side by side, and a failed part moves to another chosen AI', async () => {
   let now = 0, top = 0, out, card; const s = setup(async (r, on) => {
     if (r.consult) { now++; top = Math.max(top, now); await new Promise(x => setTimeout(x, 30)); now--; if (r.ai === 'gemini') return { ok: false, error: 'broken' }; on.text('did ' + r.text); return ok; }
     const q = await fetch(r.hub.url, { method: 'POST', headers: { authorization: 'Bearer ' + r.hub.token }, body: JSON.stringify({ id: 1, method: 'tools/call', params: { name: 'run_agents', arguments: { tasks: [{ ai: 'gemini', title: 'A', brief: 'a' }, { ai: 'self', title: 'B', brief: 'b' }, { ai: 'self', title: 'C', brief: 'c' }, { ai: 'chatgpt', title: 'D', brief: 'd' }] } } }) });

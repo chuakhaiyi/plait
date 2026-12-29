@@ -19,7 +19,7 @@
 .k-close{margin-bottom:6px;padding-bottom:5px;border-radius:0 0 12px 12px}
 .t-tick,.k-close{color:color-mix(in oklch,var(--soft) 55%,transparent)}
 .k-open,.k-close{font-size:12.5px}.t-lang{color:var(--soft);font-weight:600}
-.k-open::after{content:"Press \2193  at the end to leave" / "";position:absolute;right:14px;top:9px;font:12.5px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:var(--soft);opacity:0;transition:opacity .2s;pointer-events:none;user-select:none}
+.k-open::after{content:attr(data-hint) / "";position:absolute;right:14px;top:9px;font:12.5px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:var(--soft);opacity:0;transition:opacity .2s;pointer-events:none;user-select:none}
 .k-open.here::after{opacity:1}
 
 /* Pasted text and pictures: a sheet of paper, with the next sheet showing under it */

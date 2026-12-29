@@ -3,7 +3,7 @@ const setup = require('./setup'), where = require('./where'), { createUpdater } 
 const { step: timed, watchStalls } = require('./stall');
 const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, clipboard, safeStorage, Notification, net, protocol, nativeImage, ClipboardItem } = require('electron');
 const path = require('node:path'), fs = require('node:fs'), os = require('node:os');
-const { createStore } = require('./store'), shots = require('./shots'), { createHub } = require('./hub'), { createEngine, DEFAULTS } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom'), browser = require('./browser'), programs = require('./programs'), plugins = require('./plugins'), restore = require('./restore'), skills = require('./skills'), { createPastes } = require('./pastes'), viewer = require('./viewer'), { createVault } = require('./vault'), { setTray } = require('./tray'), { createHandsOverlay } = require('./hands-overlay');
+const { createStore } = require('./store'), shots = require('./shots'), { createHub } = require('./hub'), { createEngine, DEFAULTS } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom'), browser = require('./browser'), programs = require('./programs'), plugins = require('./plugins'), restore = require('./restore'), skills = require('./skills'), { createPastes } = require('./pastes'), viewer = require('./viewer'), { createVault } = require('./vault'), { setTray } = require('./tray'), { createHandsOverlay } = require('./hands-overlay'), { t: tr, setLang } = require('../ui/i18n');
 
 if (process.env.PLAIT_DATA) app.setPath('userData', process.env.PLAIT_DATA);
 app.setAppUserModelId(app.isPackaged ? 'app.plait.desktop' : 'app.plait.dev'); // Windows lists one shortcut per ID, so a test run must not take the installed app's place in search
@@ -12,6 +12,7 @@ if (!app.requestSingleInstanceLock()) return app.quit();
 viewer.scheme();
 // Drawing without the graphics card saves about 50 MB. The choice is a file, because it is needed before the settings can be read.
 const GPU = path.join(app.getPath('userData'), 'use-gpu'); if (!fs.existsSync(GPU)) app.disableHardwareAcceleration();
+const LANG_FILE = path.join(app.getPath('userData'), 'lang');
 
 let win, engine, updater, overlay, quitting = false; const HIDDEN = '--hidden'; // Windows starts Plait with this, so that it waits by the clock
 // Electron points the Start menu shortcut at whichever copy shows a notification, so a test run stays silent.
@@ -34,7 +35,7 @@ function createWindow() {
   win.once('ready-to-show', () => { if (!(process.argv.includes(HIDDEN) && engine.state().settings.tray)) win.show(); });
   win.on('close', e => {
     const s = engine.state().settings; if (quitting || !s.tray) return; e.preventDefault(); win.hide();
-    if (!s.trayed) { engine.settings({ trayed: true }); tell('settings', engine.state().settings); notify({ title: 'Plait is still running', body: 'Answers and automations carry on. Find Plait by the clock to open or quit it.' }, show); }
+    if (!s.trayed) { engine.settings({ trayed: true }); tell('settings', engine.state().settings); notify({ title: tr('Plait is still running', null, s.lang), body: tr('Answers and automations carry on. Find Plait by the clock to open or quit it.', null, s.lang) }, show); }
   });
   win.loadFile(path.join(__dirname, '../ui/index.html'));
 }
@@ -59,7 +60,7 @@ app.whenReady().then(() => {
         tell(type, d);
         if (type !== 'done') return;
         const s = settings(); if (!s.notify || (d.kind === 'reply' && !s.notifyDone) || !win || win.isFocused()) return;
-        const title = d.kind === 'ask' ? 'Permission needed' : d.kind === 'question' ? 'Question from AI' : d.kind === 'limit' ? 'Limit reached' : d.kind === 'error' ? 'Needs attention' : d.ok ? 'Chat done' : 'Plait needs you';
+        const title = tr(d.kind === 'ask' ? 'Permission needed' : d.kind === 'question' ? 'Question from AI' : d.kind === 'limit' ? 'Limit reached' : d.kind === 'error' ? 'Needs attention' : d.ok ? 'Chat done' : 'Plait needs you', null, s.lang);
         const body = d.detail ? `${d.t} — ${d.detail}` : d.t;
         win.flashFrame(true);
         if (s.notifyWin) notify({ title, body, silent: !s.notifySound }, () => { show(); tell('go', d.id); });
@@ -73,12 +74,14 @@ app.whenReady().then(() => {
   const byClock = {
     show, act: (name, x) => { if (name === 'quit') return app.quit(); if (name === 'update') { if (updater.install()) app.quit(); return; } show(); if (name === 'work' && x) tell('go', String(x)); },
     state() {
-      const s = engine.state(), L = s.works.filter(w => s.busy.includes(w.id)), { tint, tintc, accent, depth, hues, marks, custom } = s.settings;
-      return { dark: nativeTheme.shouldUseDarkColors, look: { tint, tintc, accent, depth, hues, marks, custom: custom.map(({ id, name, hue }) => ({ id, name, hue })) }, now: L.slice(0, 4).map(w => ({ id: w.id, t: w.t, ai: w.segs.at(-1)?.ai || 'who', ask: s.asks.some(a => a.work === w.id) })), more: Math.max(0, L.length - 4),
+      const s = engine.state(), L = s.works.filter(w => s.busy.includes(w.id)), { tint, tintc, accent, depth, hues, marks, custom, lang } = s.settings;
+      return { lang: lang || 'en', dark: nativeTheme.shouldUseDarkColors, look: { tint, tintc, accent, depth, hues, marks, custom: custom.map(({ id, name, hue }) => ({ id, name, hue })) }, now: L.slice(0, 4).map(w => ({ id: w.id, t: w.t, ai: w.segs.at(-1)?.ai || 'who', ask: s.asks.some(a => a.work === w.id) })), more: Math.max(0, L.length - 4),
         next: s.autos.filter(a => a.on && a.next > Date.now()).sort((a, b) => a.next - b.next).map(a => ({ name: a.name, next: a.next }))[0], update: updater?.now.state === 'ready' ? updater.now.version : '' };
     },
   };
   const look = s => {
+    const lang = s.lang || 'en'; setLang(lang);
+    try { fs.writeFileSync(LANG_FILE, lang); } catch { /* only used by setup/problem window */ }
     try { s.lean === false ? fs.writeFileSync(GPU, '') : fs.rmSync(GPU, { force: true }); } catch { /* only affects memory use */ }
     nativeTheme.themeSource = ['light', 'dark'].includes(s.theme) ? s.theme : 'system';
     win?.webContents.setZoomFactor(Math.min(2, Math.max(.5, Number(s.zoom) || 1)));
@@ -98,7 +101,7 @@ app.whenReady().then(() => {
   on('state', () => ({ ...engine.state(), update: updater.now, programs: upkeep.now() }));
   on('checkUpdate', () => updater.check());
   on('installUpdate', () => { if (updater.install()) app.quit(); });
-  for (const f of ['open', 'send', 'takeBack', 'tell', 'toMain', 'endThread', 'putAway', 'stop', 'answer', 'edit', 'remove', 'restore', 'purge', 'preview', 'context', 'compact', 'refresh', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'checkToolUpdates', 'updateTool', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff', 'memory', 'dropNote', 'addNote', 'board', 'front', 'connectApp', 'dropApp', 'cancelApp', 'addApp', 'setHands']) on(f, (...a) => engine[f](...a));
+  for (const f of ['open', 'send', 'takeBack', 'tell', 'toMain', 'endThread', 'putAway', 'doingNow', 'usageOf', 'routes', 'stop', 'answer', 'edit', 'remove', 'restore', 'purge', 'preview', 'context', 'compact', 'refresh', 'look', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'checkToolUpdates', 'updateTool', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff', 'memory', 'dropNote', 'addNote', 'board', 'front', 'connectApp', 'dropApp', 'cancelApp', 'addApp', 'setHands']) on(f, (...a) => engine[f](...a));
   on('find', q => engine.find(String(q)));
   on('settings', s => { engine.settings(s); look(settings()); engine.startSync(); });
   // Signing in to an AI, or installing its program. One at a time for each, and it can be stopped.
@@ -112,14 +115,14 @@ app.whenReady().then(() => {
   const then = fn => async (ai, ...a) => { await fn(vendor(ai), ...a); await engine.refresh(ai); };
   on('catalog', (ai, q) => plugins.catalog(vendor(ai), String(q || ''))); on('plugin', then(plugins.plugin)); on('pluginOptions', n => plugins.options(n)); on('pluginConfigure', (n, v) => plugins.configure(n, v));
   on('vendorServer', then((ai, verb, x) => verb === 'add' ? plugins.addServer(ai, x) : plugins.server(ai, verb, x)));
-  on('skillFrom', async link => { const to = path.join(dir, 'skills'); if (link) return skills.fromGitHub(link, to); const f = (await dialog.showOpenDialog(win, { title: 'Choose the folder that holds SKILL.md', properties: ['openDirectory'] })).filePaths[0]; return f && skills.fromFolder(f, to); });
+  on('skillFrom', async link => { const to = path.join(dir, 'skills'); if (link) return skills.fromGitHub(link, to); const f = (await dialog.showOpenDialog(win, { title: tr('Choose the folder that holds SKILL.md'), properties: ['openDirectory'] })).filePaths[0]; return f && skills.fromFolder(f, to); });
   const pastes = createPastes(path.join(dir, 'pastes'));
   on('keepPaste', x => pastes.save(x)); on('peekPaste', p => pastes.peek(p)); on('readPaste', p => pastes.read(p)); on('cleanPastes', L => pastes.clean([...L, ...[...engine.state().works, ...engine.state().bin].flatMap(w => (w.queue || []).flatMap(q => q.files || []))]));
   on('wipe', () => { engine.wipe(); pastes.clean([], 0); return true; });
   on('openLink', u => { if (/^https?:/i.test(u)) web(String(u)); });
   on('windowsAlerts', () => { shell.openExternal('ms-settings:notifications'); });
   on('pickFiles', async () => (await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'] })).filePaths);
-  on('pickFolder', async () => (await dialog.showOpenDialog(win, { title: 'Choose a folder you trust. AIs can read it, and may run setup files inside it.', properties: ['openDirectory', 'createDirectory'] })).filePaths[0]);
+  on('pickFolder', async () => (await dialog.showOpenDialog(win, { title: tr('Choose a folder you trust. AIs can read it, and may run setup files inside it.'), properties: ['openDirectory', 'createDirectory'] })).filePaths[0]);
   on('openFolder', id => { const f = engine.folder(id); if (f && fs.statSync(f).isDirectory()) shell.openPath(f); });
   on('showFile', (id, file) => { const f = engine.file(id, file); if (f) shell.showItemInFolder(f); });
   const views = viewer.create({ folder: engine.folder, files: engine.files, page: engine.page, tell, dialog });
@@ -131,9 +134,9 @@ app.whenReady().then(() => {
   // Pictures in the chat: ones kept with it, or files of the work.
   const pic = (id, x) => x.s ? engine.picture(String(id), String(x.s)) : views.where(String(id), String(x.f)); protocol.handle(shots.SCHEME, shots.serve(pic));
   on('picture', async (id, x, how) => {
-    const f = pic(id, x || {}); if (how === 'copy') { const n = nativeImage.createFromPath(f); if (n.isEmpty()) throw new Error('This type of picture cannot be copied. Save it instead.'); await clipboard.write([new ClipboardItem({ 'image/png': new Blob([n.toPNG()], { type: 'image/png' }) })]); return true; }
-    if (how !== 'save') throw new Error('Refused'); const e = path.extname(f).slice(1), name = String(x.n || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/\.\w{2,4}$/, '').slice(0, 80) || 'Picture';
-    const { filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('pictures'), `${name}.${e}`), filters: [{ name: 'Picture', extensions: [e] }] }); if (!filePath) return ''; if (path.resolve(filePath) !== path.resolve(f)) fs.copyFileSync(f, filePath); saved = filePath; return path.basename(filePath);
+    const f = pic(id, x || {}); if (how === 'copy') { const n = nativeImage.createFromPath(f); if (n.isEmpty()) throw new Error(tr('This type of picture cannot be copied. Save it instead.')); await clipboard.write([new ClipboardItem({ 'image/png': new Blob([n.toPNG()], { type: 'image/png' }) })]); return true; }
+    if (how !== 'save') throw new Error('Refused'); const e = path.extname(f).slice(1), name = String(x.n || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/\.\w{2,4}$/, '').slice(0, 80) || tr('Picture');
+    const { filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('pictures'), `${name}.${e}`), filters: [{ name: tr('Picture'), extensions: [e] }] }); if (!filePath) return ''; if (path.resolve(filePath) !== path.resolve(f)) fs.copyFileSync(f, filePath); saved = filePath; return path.basename(filePath);
   });
   on('viewSave', async (id, what, as) => { const f = await views.save(win, id, what, as); if (f) saved = f; return f && path.basename(f); });
   on('dataFolder', () => shell.showItemInFolder(path.join(dir, 'plait.db')));
@@ -142,22 +145,22 @@ app.whenReady().then(() => {
   // Chats from the websites come in official export files. Plait looks for one in Downloads only while the person waits for it.
   const bring = require('./bring').createBring({ dir: app.getPath('downloads'), found: x => tell('bring', x) }); on('bringWatch', yes => bring.watch(!!yes)); app.on('before-quit', () => bring.close());
   on('importChats', async paths => {
-    const L = Array.isArray(paths) ? paths.map(String).filter(path.isAbsolute) : (await dialog.showOpenDialog(win, { title: 'Choose your export files', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Export', extensions: ['zip', 'json', 'html', 'htm', 'tgz', 'gz'] }] })).filePaths; if (!L.length) return null;
+    const L = Array.isArray(paths) ? paths.map(String).filter(path.isAbsolute) : (await dialog.showOpenDialog(win, { title: tr('Choose your export files'), properties: ['openFile', 'multiSelections'], filters: [{ name: tr('Export'), extensions: ['zip', 'json', 'html', 'htm', 'tgz', 'gz'] }] })).filePaths; if (!L.length) return null;
     const { chats, skipped, bad } = require('./import').readExports(L); if (!chats.length && bad.length) throw new Error(bad[0].error);
     return { ...engine.importChats(chats), skipped: skipped + bad.length, ais: chats.reduce((n, c) => ({ ...n, [c.ai]: (n[c.ai] || 0) + 1 }), {}) };
   });
-  on('backup', async () => { const { filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), `Plait backup ${new Date().toLocaleDateString('sv')}.plait`), filters: [{ name: 'Plait backup', extensions: ['plait'] }] }); if (!filePath) return false; await engine.backup(filePath); return true; });
+  on('backup', async () => { const { filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), `Plait backup ${new Date().toLocaleDateString('sv')}.plait`), filters: [{ name: tr('Plait backup'), extensions: ['plait'] }] }); if (!filePath) return false; await engine.backup(filePath); return true; });
   on('restoreBackup', async () => {
-    const f = await oneFile({ title: 'Choose a backup', filters: [{ name: 'Plait backup', extensions: ['plait'] }] }); if (!f) return;
+    const f = await oneFile({ title: tr('Choose a backup'), filters: [{ name: tr('Plait backup'), extensions: ['plait'] }] }); if (!f) return;
     restore.prepare(f, path.join(dir, 'restore.db'), DEFAULTS);
     app.relaunch(); app.quit();
   });
   // Saved as a file of your choice. The PDF is printed from a page that runs no scripts and loads nothing.
   let saved = ''; const TYPES = { docx: 'Word document', pdf: 'PDF', md: 'Markdown' };
   on('export', async (what, how) => {
-    if (!Object.hasOwn(TYPES, how)) throw new Error('Unknown format'); const works = await engine.whole(what || {}); if (!works.length) throw new Error('There is nothing to save yet.');
-    const name = (what.sp ? settings().spaces.find(s => s.id === what.sp)?.name || 'Space' : works[0].t).replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/\.+$/, '').slice(0, 80) || 'Conversation';
-    const { filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), `${name}.${how}`), filters: [{ name: TYPES[how], extensions: [how] }] }); if (!filePath) return false;
+    if (!Object.hasOwn(TYPES, how)) throw new Error('Unknown format'); const works = await engine.whole(what || {}); if (!works.length) throw new Error(tr('There is nothing to save yet.'));
+    const name = (what.sp ? settings().spaces.find(s => s.id === what.sp)?.name || tr('Space') : works[0].t).replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/\.+$/, '').slice(0, 80) || tr('Conversation');
+    const { filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), `${name}.${how}`), filters: [{ name: tr(TYPES[how]), extensions: [how] }] }); if (!filePath) return false;
     const x = require('./export'); let data = how === 'md' ? x.markdown(works) : how === 'docx' ? x.docx(works) : null;
     if (how === 'pdf') data = await viewer.toPdf(x.html(works));
     fs.writeFileSync(filePath, data); saved = filePath; return path.basename(filePath);

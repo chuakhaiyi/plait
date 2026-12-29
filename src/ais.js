@@ -1,7 +1,7 @@
 // The three AIs. Each one is the vendor's own program, unmodified, signed in by the user.
 // Plait never sees or stores a password or login token.
 const { spawn, execFile } = require('node:child_process'), { step } = require('./stall');
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { find, PROGRAM } = require('./find'), { privateIp } = require('./address'), opencode = require('./opencode'), { steps, view, acpView, acpMcp, acpInit, acpSession } = require('./acp'), { claudeHelpers, codexHelpers, geminiHelpers } = require('./helpers'), { pictures } = require('./shots');
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { find, PROGRAM } = require('./find'), { privateIp } = require('./address'), opencode = require('./opencode'), limits = require('./limits'), { steps, view, acpView, acpMcp, acpInit, acpSession } = require('./acp'), { claudeHelpers, codexHelpers, geminiHelpers } = require('./helpers'), { pictures } = require('./shots');
 
 const home = os.homedir();
 const live = new Set();
@@ -321,11 +321,11 @@ function chatgpt(o) {
     if (method === 'item/completed' && p.item.type === 'imageGeneration') on.result?.(p.item.id, !p.item.failure, 'No picture came back.', [p.item.savedPath ? { path: p.item.savedPath } : { data: p.item.result }]);
     if (method === 'turn/completed') finish(p.turn, on);
   };
-  const limits = async on => { try { const w = codexWindows(await within(c.call('account/rateLimits/read'), 5000)); on.usage?.(w); return w; } catch { return []; } }; // usage is a nicety, the answer is not
+  const figures = async on => { try { const w = codexWindows(await within(c.call('account/rateLimits/read'), 5000)); on.usage?.(w); return w; } catch { return []; } }; // usage is a nicety, the answer is not
   async function finish(turn, on) {
-    const e = turn.error, ok = turn.status === 'completed', out = e?.codexErrorInfo === 'usageLimitExceeded', windows = out ? await limits(on) : [];
+    const e = turn.error, ok = turn.status === 'completed', out = /(?:Limit|Budget)Exceeded$/.test(e?.codexErrorInfo) || limits.spent(e?.message), windows = out ? await figures(on) : [];
     end({ ok, error: e?.message || (ok ? '' : 'ChatGPT was interrupted.'), refused: refusal(e?.message || ''), limit: out ? { resets: windows.find(w => !w.left)?.resets || null } : null });
-    if (!out) limits(on);
+    if (!out) figures(on);
   }
   const ready = (async () => {
     c = await codexOpen({ request, note }, { PLAIT_TOKEN: o.hub?.token || '' }, x => { early = x; });
@@ -341,8 +341,8 @@ function chatgpt(o) {
     const rules = full
       ? 'Commands run without a sandbox. Change text files with apply_patch when practical so that the user can see what changes.'
       : `Commands run in a sandbox that ${ask ? 'can only read' : 'can write only inside the working folder'}. If one needs more, run it with sandbox_permissions "require_escalated" and a short question in justification: the user then allows or refuses it. Change text files with apply_patch, not with a command, so that the user can see what changes.`;
-    const p = { cwd: o.cwd, sandbox: full ? 'danger-full-access' : ask ? 'read-only' : 'workspace-write', approvalPolicy: full || (o.consult && !o.may) ? 'never' : 'on-request', ...(o.model && { model: o.model }), config,
-      ...(o.light ? { baseInstructions: o.system, ...((!o.consult || o.may) && { developerInstructions: o.may ? 'Commands can only read. Change files with apply_patch, and never ask for more access.' : rules }) } : o.system && { developerInstructions: o.system }) };
+    const p = { cwd: o.cwd, sandbox: full ? 'danger-full-access' : ask ? 'read-only' : 'workspace-write', approvalPolicy: full || (o.consult && !o.may && !o.hub) ? 'never' : 'on-request', ...(o.model && { model: o.model }), config,
+      ...(o.light ? { baseInstructions: o.system, ...((!o.consult || o.may || o.hub) && { developerInstructions: o.may ? 'Commands can only read. Change files with apply_patch, and never ask for more access.' : o.consult ? 'Commands can only read. Never ask for more access.' : rules }) } : o.system && { developerInstructions: o.system }) };
     const t = await (o.session ? c.call(o.fork ? 'thread/fork' : 'thread/resume', { threadId: o.session, ...p }) : c.call('thread/start', { ...p, ephemeral: !!o.consult }));
     model = t.model; thread = t.thread.id;
   })();
@@ -437,7 +437,41 @@ function geminiPermit(o) {
 }
 // light is a folder of Plait's own here: Antigravity reads plugins and rules from the folder it is given, and has no switch for them.
 function gemini(o) {
-  return acpSession({
+  let conn;
+  const askQ = (u, cur) => {
+    if (o.consult || !cur || !u?.toolCallId) return;
+    const isQ = /^ask[ _]question$/i.test(u.name || '') || /^ask[ _]question$/i.test(u.title || '');
+    const rawQ = Array.isArray(u.rawInput?.questions) ? u.rawInput.questions : null;
+    if (!isQ || !rawQ?.length) return;
+    const map = cur.askedQ ||= new Map();
+    if (map.has(u.toolCallId)) return;
+    const questions = rawQ.slice(0, 4).map((q, i) => ({
+      id: String(q?.question || `Q${i + 1}`),
+      text: String(q?.question || ''),
+      many: !!(q?.is_multi_select || q?.multiSelect || q?.many),
+      options: (Array.isArray(q?.options) ? q.options : []).slice(0, 5).map(opt =>
+        typeof opt === 'string' ? { label: opt, note: '' } : { label: String(opt?.label || opt?.text || opt), note: String(opt?.note || opt?.description || '') }),
+    })).filter(q => q.text);
+    if (!questions.length) return;
+    const ac = new AbortController(); map.set(u.toolCallId, ac);
+    cur.on.ask({ kind: 'question', questions, signal: ac.signal }).then(a => {
+      map.delete(u.toolCallId);
+      if (a.gone || ac.signal.aborted || !conn || conn.dead) return;
+      const reply = a.ok
+        ? (questions.length === 1
+          ? [].concat(a.answers?.[questions[0].id] || 'No answer').join(', ')
+          : questions.map((q, i) => `Q${i + 1}: ${[].concat(a.answers?.[q.id] || 'No answer').join(', ')}`).join('\n'))
+        : 'Skip the question. Decide yourself and say what you assumed.';
+      conn.steer(reply, () => {}).catch(() => {});
+    }).catch(() => { map.delete(u.toolCallId); });
+  };
+  const dropQ = (cur, id) => {
+    if (!cur?.askedQ) return;
+    if (id) { cur.askedQ.get(id)?.abort(); cur.askedQ.delete(id); return; }
+    for (const ac of cur.askedQ.values()) ac.abort();
+    cur.askedQ.clear();
+  };
+  conn = acpSession({
     label: 'Gemini', rpc, kill, clientVersion: '0.1.0', consult: !!o.consult, session: o.session, allowAlways: true, strictGuard: false, canSteer: true, hold: HOLD, patient: true,
     spawn: () => { if (o.light) fs.mkdirSync(o.light, { recursive: true }); return open('gemini', ['acp', ...(o.light ? ['--gemini-dir', o.light] : [])], { cwd: o.cwd }); },
     sessionParams: () => ({ cwd: o.cwd, mcpServers: acpMcp(o.hub), ...(o.system && { _meta: { antigravity: { systemPrompt: { append: o.system } } } }) }),
@@ -449,18 +483,21 @@ function gemini(o) {
       return want || current || '';
     },
     permit: geminiPermit(o),
-    onToolCall: (u, cur) => cur.on.tool?.({ id: u.toolCallId, name: (u.name || u.kind || 'Tool').replace(/_/g, ' '), detail: (u.title || '').slice(0, 300), path: u.kind === 'edit' ? u.locations?.[0]?.path : undefined }),
+    onToolCall: (u, cur) => { askQ(u, cur); cur.on.tool?.({ id: u.toolCallId, name: (u.name || u.kind || 'Tool').replace(/_/g, ' '), detail: (u.title || '').slice(0, 300), path: u.kind === 'edit' ? u.locations?.[0]?.path : undefined }); },
+    onToolUpdate: (u, cur) => { askQ(u, cur); if (u.status === 'completed' || u.status === 'failed') dropQ(cur, u.toolCallId); },
     failText: u => JSON.stringify(u.rawOutput || u.content || ''),
     helpers: (on, getSession) => geminiHelpers(on, path.join(o.light || path.join(home, '.gemini'), 'antigravity-cli', 'brain'), getSession),
     // asking starts another program
-    async onTurnEnd(on) { if (Date.now() - agyAsked > 300000) { agyAsked = Date.now(); on.usage?.(await agyUsage()); } },
+    async onTurnEnd(on, out) { if (out || Date.now() - agyAsked > 300000) { agyAsked = Date.now(); on.usage?.(await agyUsage()); } },
     async onError(e, on) {
-      // Antigravity reports a used-up quota as plain text, so the usage figures decide.
-      let limit = null;
-      if (/quota|limit|exhaust|429/i.test(e.message)) { const w = await agyUsage(); on.usage?.(w); const out = w.find(x => x.left <= 0); if (out) limit = { resets: out.resets }; }
+      // Its words decide. Asking for the figures takes seconds, so that is only waited for when they do not say until when.
+      let limit = null; const sure = limits.spent(e.message), resets = limits.resetsAt(e.message);
+      if (sure && resets) { limit = { resets }; agyUsage().then(w => on.usage?.(w)).catch(() => {}); }
+      else if (sure || /quota|limit|exhaust|429/i.test(e.message)) { const w = await agyUsage(); on.usage?.(w); const out = w.find(x => x.left <= 0); if (out || sure) limit = { resets: out?.resets || null }; }
       return { error: e.message, missing: e.missing, limit, refused: !limit && refusal(e.message) };
     },
   });
+  return conn;
 }
 async function agyInfo(cwd) {
   let commands = [];
@@ -474,6 +511,16 @@ async function agyInfo(cwd) {
       plugins: (plugins || []).map(p => ({ id: p.name, name: p.name, on: p.enabled })) };
   } finally { kill(c.child); }
 }
+// Only what is left of a plan, for "Check again": no plugins, tools or models, so it takes a fraction of the time. null when it could not be read.
+const USAGE = {
+  async claude(cwd) {
+    const child = open('claude', [...CLAUDE_IO, '--setting-sources', '', '--strict-mcp-config', '--tools', '', '--disable-slash-commands'], { cwd }), ctl = claudeControl(child); eachLine(child, j => j.type === 'control_response' && ctl.got(j));
+    try { const [, use] = await within(Promise.all([ctl.ask('initialize'), ctl.ask('get_usage')]), 25000) || []; return claudeWindows(use?.rate_limits); } finally { kill(child); }
+  },
+  async chatgpt() { const c = await codexOpen(); try { return codexWindows(await within(c.call('account/rateLimits/read'), 20000)); } finally { kill(c.child); } },
+  gemini: () => agyUsage(),
+};
+async function usage(ai, cwd) { try { const w = await USAGE[ai]?.(cwd); return w?.length ? w : null; } catch { return null; } }
 
 const INFO = { claude: claudeInfo, chatgpt: codexInfo, gemini: agyInfo, opencode: () => { if (!find('opencode')) throw Object.assign(new Error('opencode is not installed on this computer.'), { missing: true }); return opencode.info(text); } };
 // What a program prints when it does not know a command, which says nothing to a person.
@@ -482,4 +529,4 @@ async function info(ai, cwd) {
   try { return await INFO[ai](cwd); } catch (e) { return { state: e.missing ? 'missing' : 'error', error: ODD.test(e.message) ? `The ${PROGRAM[ai]} program on this computer is too old or damaged, and does not know what Plait asks for. Press Repair.` : e.message, windows: [], commands: [], models: [], mcp: [], plugins: [] }; }
 }
 
-module.exports = { find, PROGRAM, rpc, claudeControl, geminiPermit, codexOpen, agyOpen, connect, refusal, info, codexLogin, kill, killAll, claudeWindows, codexWindows, agyWindows, toolLine, claudeView, codexView, nearby };
+module.exports = { find, PROGRAM, rpc, claudeControl, geminiPermit, codexOpen, agyOpen, connect, refusal, info, usage, codexLogin, kill, killAll, claudeWindows, codexWindows, agyWindows, toolLine, claudeView, codexView, nearby };

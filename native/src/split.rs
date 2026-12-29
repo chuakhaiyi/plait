@@ -65,7 +65,7 @@ fn doc_marks(L: &[&str], ext: &str) -> Vec<Mark> {
         if ext == "org" { if let Some(m) = rx!(r"^(\*+)\s+(.+)").captures(l) { add(i, &m[2], m[1].len()); continue } }
         let under = L.get(i + 1).map_or("", |x| trim(x)); let line = under.len() >= 3 && "=-~^".contains(&under[..under.chars().next().unwrap().len_utf8()]) && under.bytes().all(|c| c == under.as_bytes()[0]);
         if line && len(l) < 90 && !l.contains('|') && !l.chars().all(|c| js::is_space(c) || c == ':' || c == '-') { add(i, trim(l), if under.starts_with('=') { 1 } else { 2 }); continue }
-        if soft && len(l) < 80 && (i == 0 || blank(L[i - 1])) && rx!(r"^\s*(?:(?:chapter|section|part|lecture|week|unit|topic|appendix)\s+[\divx]+\b.*|\d+(?:\.\d+)+\.?\s+\p{L}.*|[\p{Lu}\d][\p{Lu}\d\s,:&'()-]{5,}|[\p{Lu}][^.!?]{2,60}:)$").is_match(l) { let t = trim(l); add(i, t.strip_suffix(':').unwrap_or(t), 2) }
+        if soft && len(l) < 80 && (i == 0 || blank(L[i - 1])) && rx!(r"^\s*(?:(?:chapter|section|part|lecture|week|unit|topic|appendix|bab|bahagian|bagian|kuliah|minggu|capítulo|capitolo|sección|seção|chapitre|partie|kapitel|abschnitt|teil|hoofdstuk|bölüm|rozdział|chương|глава|часть|अध्याय|บทที่)\s+[\divx]+\b.*|第\s?[\d一二三四五六七八九十百]+\s?[章节節部课課回].*|제\s?\d+\s?[장절].*|\d+(?:\.\d+)+\.?\s+\p{L}.*|[\p{Lu}\d][\p{Lu}\d\s,:&'()-]{5,}|[\p{Lu}][^.!?]{2,60}:)$").is_match(l) { let t = trim(l); add(i, t.strip_suffix(':').unwrap_or(t), 2) }
     }
     marks
 }

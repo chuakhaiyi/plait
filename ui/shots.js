@@ -1,4 +1,4 @@
-/* global S, R, $, I, ic, AI, esc, doing, work, plait, reduced */
+/* global S, R, $, I, ic, AI, esc, doing, work, plait, reduced, t, tMsg */
 /* exported shots */
 // Pictures in the chat hang on a cord in the colour of the AI that brought them, like prints on a line. Opened, one fills the window, and the same line below leads to the others.
 Object.assign(I, { eye: 'M3.500 12.500C6 8.500 9 6.500 12 6.500c2 0 4 .900 5.800 2.600M20.500 11.500C18 15.500 15 17.500 12 17.500c-2 0-4-.900-5.800-2.600M14.500 12a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0' });
@@ -11,12 +11,12 @@ const shots = (() => {
   /* ---------- in the chat ---------- */
   function tile(x, i, before) {
     const wide = x.w && x.h ? Math.round(Math.max(76, Math.min(230, HIGH * x.w / x.h))) : 0, little = x.w && x.w < 160 && x.h < HIGH;
-    return `<button type="button" class="shot${little ? ' little' : ''}" data-i="${i}"${x.f ? ` data-pf="${esc(x.f)}"` : ''}${wide ? ` style="width:${wide}px"` : ''} aria-label="${esc(before ? `${x.n}, and ${before} earlier` : `Open the picture: ${x.n}`)}"><img src="${esc(src(x))}" alt="${esc(x.n)}" loading="lazy" decoding="async">${before ? `<span class="shotn">+${before}</span>` : ''}</button>`;
+  return `<button type="button" class="shot${little ? ' little' : ''}" data-i="${i}"${x.f ? ` data-pf="${esc(x.f)}"` : ''}${wide ? ` style="width:${wide}px"` : ''} aria-label="${esc(before ? t('{name}, and {n} earlier', { name: x.n, n: before }) : t('Open the picture: {name}', { name: x.n }))}"><img src="${esc(src(x))}" alt="${esc(x.n)}" loading="lazy" decoding="async">${before ? `<span class="shotn">+${before}</span>` : ''}</button>`;
   }
   // The newest ones show, because the last picture is usually the result. The first of them says how many came before.
   function strip(L, ai = '', cls = '') {
     if (!L.length) return ''; const from = Math.max(0, L.length - ROW);
-    return `<div class="shots ${ai} ${cls}" data-shots="${esc(JSON.stringify(L))}" role="group" aria-label="${L.length === 1 ? 'Picture' : `${L.length} pictures`}">${rope()}${L.slice(from).map((x, i) => tile(x, from + i, i ? 0 : from)).join('')}</div>`;
+  return `<div class="shots ${ai} ${cls}" data-shots="${esc(JSON.stringify(L))}" role="group" aria-label="${esc(L.length === 1 ? t('Picture') : t('{n} pictures', { n: L.length }))}">${rope()}${L.slice(from).map((x, i) => tile(x, from + i, i ? 0 : from)).join('')}</div>`;
   }
   const said = m => { const d = doing(m); return ['read', 'look', 'write'].includes(d.kind) ? d.what : `${d.did} ${d.what}`.trim(); };
   const steps = (L, ai) => strip(L.flatMap(m => (m.pics || []).map(p => ({ ...p, n: said(m) }))), ai);
@@ -28,25 +28,32 @@ const shots = (() => {
   function inText(box, shown) {
     for (const img of box.querySelectorAll('img')) {
       const raw = img.getAttribute('src') || ''; let n = img.alt || '';
-      if (/^https?:/i.test(raw)) { const a = document.createElement('a'); a.href = a.title = raw; a.textContent = n || 'Picture on the web'; img.replaceWith(a); continue; }
+ if (/^https?:/i.test(raw)) { const a = document.createElement('a'); a.href = a.title = raw; a.textContent = n || t('Picture on the web'); img.replaceWith(a); continue; }
       if (img.closest('a')) img.closest('a').replaceWith(img);
       const b = document.createElement('button'), own = /^data:/i.test(raw); let x = null;
       if (!own) { let k = raw.split(/[?#]/)[0].replace(/^plait-file\//, ''); try { k = decodeURI(k); } catch { /* as written */ } k = k.replace(/\\/g, '/'); n ||= base(k); x = { ...(shown?.[k] || {}), f: k, n }; img.setAttribute('src', src(x)); b.dataset.pf = k; if (x.w) { img.width = x.w; img.height = x.h; } }
-      b.type = 'button'; b.className = 'shot in'; b.dataset.one = JSON.stringify(x || { n: n || 'Picture' }); b.setAttribute('aria-label', `Open the picture: ${n || 'Picture'}`); img.alt = n || 'Picture'; img.decoding = 'async'; img.replaceWith(b); b.append(img);
+ b.type = 'button'; b.className = 'shot in'; b.dataset.one = JSON.stringify(x || { n: n || t('Picture') }); b.setAttribute('aria-label', t('Open the picture: {name}', { name: n || t('Picture') })); img.alt = n || t('Picture'); img.decoding = 'async'; img.replaceWith(b); b.append(img);
     }
   }
 
   /* ---------- the large view ---------- */
-  const d = document.createElement('dialog'); d.id = 'shotv'; d.tabIndex = -1; d.setAttribute('aria-label', 'Picture');
+  const d = document.createElement('dialog'); d.id = 'shotv'; d.tabIndex = -1;
   d.innerHTML = `<header><p><b></b><small></small></p><div class="r"><button class="b svz" data-sv="zoom"></button><button class="b ico" data-sv="copy">${ic('copy')}</button><button class="b ico" data-sv="save">${ic('down')}</button><button class="b ico" data-sv="folder">${ic('tray')}</button><button class="b ico" data-sv="shut">${ic('shut')}</button></div></header><div class="svs"></div><button class="b ico svp" data-sv="prev">${ic('back')}</button><button class="b ico svn turn" data-sv="next">${ic('back')}</button><footer><div class="svl"></div></footer>`;
   document.body.append(d); const [head, stage, prev, next, foot] = d.children, line = foot.firstChild;
-  for (const [k, t] of Object.entries({ copy: 'Copy the picture', save: 'Save as a file', folder: 'Show in folder', shut: 'Close', prev: 'Previous picture', next: 'Next picture' })) { const b = d.querySelector(`[data-sv=${k}]`); b.setAttribute('aria-label', t); b.title = t; }
+  function labelDialog() {
+    d.setAttribute('aria-label', t('Picture'));
+    for (const [k, key] of Object.entries({ copy: 'Copy the picture', save: 'Save as a file', folder: 'Show in folder', shut: 'Close', prev: 'Previous picture', next: 'Next picture' })) {
+      const b = d.querySelector(`[data-sv=${k}]`), label = t(key);
+      b.setAttribute('aria-label', label); b.title = label;
+    }
+  }
+  new MutationObserver(() => { labelDialog(); if (d.open && img) { put(); facts(); } }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
   let L = [], at = 0, id = '', img = null, fit = 1, z = 1, x = 0, y = 0, gone = null, back = null, leaving = false;
   const fits = () => { const p = L[at], w = img.naturalWidth || p.w || 0, h = img.naturalHeight || p.h || 0, W = stage.clientWidth - 48, H = stage.clientHeight - 12; if (!w || !h) return; fit = Math.min(1, W / w, H / h); img.style.width = `${Math.round(w * fit)}px`; img.style.height = `${Math.round(h * fit)}px`; };
   const top = () => Math.max(3, 3 / fit);
   function put() {
     const w = img.offsetWidth * z, h = img.offsetHeight * z, mx = Math.max(0, (w - stage.clientWidth) / 2 + 24), my = Math.max(0, (h - stage.clientHeight) / 2 + 24); x = z === 1 ? 0 : Math.max(-mx, Math.min(mx, x)); y = z === 1 ? 0 : Math.max(-my, Math.min(my, y));
-    img.style.transform = z === 1 ? '' : `translate(${x}px,${y}px) scale(${z})`; stage.classList.toggle('zoomed', z > 1); const b = head.querySelector('.svz'), t = `${Math.round(fit * z * 100)}%`; b.textContent = t; b.title = z > 1 ? 'Fit the window' : 'Full size'; b.setAttribute('aria-label', `${t}. ${b.title}`);
+ img.style.transform = z === 1 ? '' : `translate(${x}px,${y}px) scale(${z})`; stage.classList.toggle('zoomed', z > 1); const b = head.querySelector('.svz'), pct = `${Math.round(fit * z * 100)}%`; b.textContent = pct; b.title = t(z > 1 ? 'Fit the window' : 'Full size'); b.setAttribute('aria-label', t('{percent}. {size}', { percent: pct, size: b.title }));
   }
   // Zooms so that the point under the pointer stays there.
   function zoom(to, cx, cy) { const r = stage.getBoundingClientRect(), px = (cx ?? r.left + r.width / 2) - r.left - r.width / 2, py = (cy ?? r.top + r.height / 2) - r.top - r.height / 2; to = Math.max(1, Math.min(top(), to)); if (to < 1.02) to = 1; x = px - (px - x) * to / z; y = py - (py - y) * to / z; z = to; put(); }
@@ -67,14 +74,14 @@ const shots = (() => {
     for (const n of [at + 1, at - 1]) if (L[n]) new Image().src = src(L[n], id); // the neighbours are ready before you ask
   }
   function facts(note) {
-    const p = L[at], w = img.naturalWidth || p.w, h = img.naturalHeight || p.h; head.querySelector('b').textContent = p.n; head.querySelector('small').textContent = note || [p.ai && AI[p.ai], L.length > 1 && `${at + 1} of ${L.length}`, w && h && `${w} × ${h}`].filter(Boolean).join(' · ');
+ const p = L[at], w = img.naturalWidth || p.w, h = img.naturalHeight || p.h; head.querySelector('b').textContent = p.n; head.querySelector('small').textContent = note ? tMsg(note) : [p.ai && AI[p.ai], L.length > 1 && t('{n} of {total}', { n: at + 1, total: L.length }), w && h && `${w} × ${h}`].filter(Boolean).join(' · ');
     head.querySelector('[data-sv=folder]').hidden = !p.f; for (const k of ['copy', 'save']) head.querySelector(`[data-sv=${k}]`).hidden = !p.s && !p.f;
   }
   function go(n) { n = Math.max(0, Math.min(L.length - 1, n)); if (n === at) return; const by = Math.sign(n - at); at = n; hideThumb(thumb(L[at])); paint(by); }
   // L: { s or f or src, n, w, h, ai, el }. el: its print on the page.
   function show(list, i = 0, work = R.id) {
-    if (!list.length || d.open) return; L = list; at = i; id = work; img = null; leaving = false; stage.replaceChildren(); back = document.activeElement;
-    line.innerHTML = L.length < 2 ? '' : `<div>${rope()}${L.map((p, i) => `<button type="button" class="${p.ai || 'acc'}" data-sv="to" data-i="${i}" aria-label="Picture ${i + 1}, ${esc(p.n)}"><img src="${esc(src(p, id))}" alt="" loading="lazy" decoding="async"></button>`).join('')}</div>`; foot.hidden = L.length < 2;
+    if (!list.length || d.open) return; labelDialog(); L = list; at = i; id = work; img = null; leaving = false; stage.replaceChildren(); back = document.activeElement;
+ line.innerHTML = L.length < 2 ? '' : `<div>${rope()}${L.map((p, i) => `<button type="button" class="${p.ai || 'acc'}" data-sv="to" data-i="${i}" aria-label="${esc(t('Picture {n}, {name}', { n: i + 1, name: p.n }))}"><img src="${esc(src(p, id))}" alt="" loading="lazy" decoding="async"></button>`).join('')}</div>`; foot.hidden = L.length < 2;
     d.showModal(); paint(0); d.focus({ preventScroll: true }); const el = thumb(L[at]), start = () => { const F = el && !still() && flight(el); if (F) { hideThumb(el); img.animate(F, { duration: 400, easing: OUT }); } };
     if (!still()) d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 }); if (img.complete && img.naturalWidth) { fits(); put(); } start();
   }

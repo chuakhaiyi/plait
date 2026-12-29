@@ -1,6 +1,6 @@
 // Plait's own installer, updater, uninstaller and problem window. main.js loads this before anything else.
 // PLAIT_SETUP_TARGET and PLAIT_SETUP_DRY are for tests: another folder, and a log file in place of the registry and shortcuts.
-const { app, BrowserWindow, ipcMain, shell, Menu, dialog } = require('electron'), where = require('./where');
+const { app, BrowserWindow, ipcMain, shell, Menu, dialog } = require('electron'), where = require('./where'), { t: tr } = require('../ui/i18n');
 const path = require('node:path'), os = require('node:os'), { execFile, spawn } = require('node:child_process');
 const fs = require('original-fs'); // Electron's own fs treats app.asar as a folder and would unpack it while copying
 
@@ -25,9 +25,11 @@ function open(hash, handlers) {
   return { win, say: d => { if (!win.isDestroyed()) win.webContents.send('setup', d); } };
 }
 
+const savedLang = () => { try { const v = fs.readFileSync(path.join(home, 'lang'), 'utf8').trim(); if (['en', 'ms', 'zh'].includes(v)) return v; } catch {} const l = String(app.getLocale?.() || '').toLowerCase(); return l.startsWith('ms') ? 'ms' : l.startsWith('zh') ? 'zh' : 'en'; };
+
 // Something stopped Plait from starting.
 function problem(title, text, dir, back) {
-  app.whenReady().then(() => open('problem', { state: () => ({ title, text, back: !!back }), back: () => back?.(), folder: () => shell.openPath(dir), close: () => app.exit(1) }));
+  app.whenReady().then(() => { const lang = savedLang(); open('problem', { state: () => ({ lang, title, text, back: !!back }), back: () => back?.(), folder: () => shell.openPath(dir), close: () => app.exit(1) }); });
 }
 
 async function reg(...a) { if (dry) return log('DRY reg', JSON.stringify(a)); await new Promise((ok, no) => execFile(system('reg.exe'), a, { windowsHide: true }, e => e ? no(new Error('Windows did not accept the installation entry.')) : ok())); }
@@ -113,10 +115,11 @@ function start() {
       try { await (kind === 'uninstall' ? uninstall(o) : install(o, n => ui.say({ percent: n }))); ui.say({ done: true }); if (kind === 'update') { launch(); await sleep(700); app.exit(0); } }
       catch (e) { log('FAILED', e.message); ui.say({ error: e.message }); } busy = false;
     };
-    ui = open(kind, { state: () => ({ version: app.getVersion(), target, data: was.data || home, files: was.files || path.join(app.getPath('documents'), 'Plait'), again: fs.existsSync(exe) }),
+    const lang = savedLang();
+    ui = open(kind, { state: () => ({ lang, version: app.getVersion(), target, data: was.data || home, files: was.files || path.join(app.getPath('documents'), 'Plait'), again: fs.existsSync(exe) }),
       // Whatever is picked, folders come back that work together.
       pick: async ({ kind: k, dirs }) => {
-        const f = (await dialog.showOpenDialog(ui.win, { title: ({ one: 'Where to keep Plait', app: 'Where to install Plait', data: 'Where to keep your conversations', files: 'Where your AIs save files' })[k], defaultPath: k === 'one' ? path.parse(home).root : dirs[k], properties: ['openDirectory', 'createDirectory'] })).filePaths[0]; if (!f) return null;
+        const f = (await dialog.showOpenDialog(ui.win, { title: tr(({ one: 'Where to keep Plait', app: 'Where to install Plait', data: 'Where to keep your conversations', files: 'Where your AIs save files' })[k], null, lang), defaultPath: k === 'one' ? path.parse(home).root : dirs[k], properties: ['openDirectory', 'createDirectory'] })).filePaths[0]; if (!f) return null;
         return k === 'one' ? { one: where.ours(f), dirs: where.split(where.ours(f)) } : { dirs: where.apart({ ...dirs, [k]: where.ours(f) }, fs.existsSync(exe)) };
       }, check: o => { try { const t = target; choose(o); target = t; exe = path.join(t, 'Plait.exe'); return ''; } catch (e) { return e.message; } }, go, launch: () => { launch(); app.exit(0); }, close: () => { if (!busy) app.exit(0); }, ready: () => { if (kind === 'update') go({}); } });
   });

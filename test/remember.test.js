@@ -93,7 +93,7 @@ function bootApp({ storage = makeStorage(), worksList, settingsOverride = {} } =
     again: () => false, plaitCmds: () => [], winButtons() {}, rightClick() {}, joinNews() {},
     longs: { wrap: x => x, keep() {}, line: x => x }, shots: { row: () => '' }, filesCard: () => '', diffView: () => '', patch: () => '',
     about: () => '', finder() {}, unfind: () => false, unlook() {}, land() {}, jump: null, rowMenu() {}, rich() {}, exportMenu() {}, sources: () => '',
-    coord: { choice: () => '', on: () => false, chat: () => '', panel: () => '', mine: () => false, jobs: () => [], news() {}, act: {} }, tidy: x => x, md: x => x, autoCard: () => '', sync() {}, seatsNow: () => null, settle() {}, inFront() {}, firstAIs: () => '', sec: () => '', thread: () => [], body: () => [], askCard: () => '', limitCard: () => '',
+    nowPage: { needs: () => 0, show() {}, look() {}, page() {}, act: {} }, usagePage: { page() {}, act: {} }, coord: { choice: () => '', on: () => false, chat: () => '', panel: () => '', mine: () => false, jobs: () => [], news() {}, act: {} }, tidy: x => x, md: x => x, autoCard: () => '', sync() {}, seatsNow: () => null, settle() {}, inFront() {}, firstAIs: () => '', sec: () => '', thread: () => [], body: () => [], askCard: () => '', limitCard: () => '',
     marked: { lexer: () => [] }, DOMPurify: { sanitize: x => x },
     lift: null, held: new Set(), strands: () => '',
     localStorage: storage,
@@ -117,6 +117,7 @@ function bootApp({ storage = makeStorage(), worksList, settingsOverride = {} } =
     },
   };
   sandbox.window = sandbox;
+  for (const [k, v] of Object.entries(require('../ui/i18n'))) if (!(k in sandbox)) sandbox[k] = v;
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../ui/app.js'), 'utf8') + '\nthis.__test = { plan, act, send, getR: () => R, getS: () => S, getPick: () => pick, getMdl: () => $("mdl"), emit: (t, d) => onEv(t, d) };', sandbox, { filename: 'ui/app.js' });
   sandbox.__test.getLastPop = () => lastPop;

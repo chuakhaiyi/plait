@@ -1,16 +1,17 @@
 // The notes an AI gets when it joins a chat, or starts afresh in it after compacting. Made from Plait's own record, so they cost no AI call and also work when an AI has run out.
 // Nothing is lost by leaving it out: every older message has a number, and read_work gives it back whole.
-const path = require('node:path'), { flat, line, cut, clip, NAME } = require('./lib'), { terms } = require('./vault-read');
+const path = require('node:path'), { flat, line, cut, clip, NAME } = require('./lib'), { terms } = require('./vault-read'), { says, start } = require('./words');
 
 // What a person forbids, wants or decides. Such a sentence is kept when the message around it is too long.
 const RULE = /\b(don['’]?t|do not|never|always|must|make sure|only|instead|prefer|should(n['’]?t)?|want|need|without|avoid|keep|stop|from now on|remember|not)\b|[!:]$/i;
+const rules = x => RULE.test(x) || says('rule', x);
 const NARRATES = /^(?:(?:now|next|then|first|okay|ok|great|good|alright|done|so|and)[,.!]? )?(?:i['’]ll|i will|let me|i['’]m (?:going|now)|i am|checking|looking|reading|running|waiting|working)\b/i;
 const sentences = t => t.replace(/\s+/g, ' ').match(/[^.!?。！？]+(?:[.!?。！？]+(?=\s|$)|$)|\S+/g)?.map(x => x.trim()).filter(Boolean) || [];
 
 // Shortened by leaving out whole sentences. The first says what it is about, the last what is asked, and rules come before the rest.
 function gist(t, max) {
   t = t.trim(); if (t.length <= max) return t;
-  const L = sentences(t.replace(/```[\s\S]*?(?:```|$)/g, ' [code] ')), order = [0, L.length - 1, ...L.map((x, i) => i).filter(i => RULE.test(L[i])), ...L.keys()], keep = new Set(); let left = max;
+  const L = sentences(t.replace(/```[\s\S]*?(?:```|$)/g, ' [code] ')), order = [0, L.length - 1, ...L.map((x, i) => i).filter(i => rules(L[i])), ...L.keys()], keep = new Set(); let left = max;
   for (const i of order) { if (keep.has(i)) continue; const n = L[i].length + 3; if (n > left) { if (!keep.size) return clip(t, max); continue; } keep.add(i); left -= n; }
   let out = '', was = -1; for (const i of [...keep].sort((a, b) => a - b)) { out += (was < 0 ? '' : i === was + 1 ? ' ' : ' […] ') + L[i]; was = i; } return was < L.length - 1 ? out + ' […]' : out;
 }
@@ -65,7 +66,7 @@ function settled(all) {
   return out.reverse();
 }
 // "Yes" and "continue" say nothing once the answer to them is known.
-const EMPTY = t => t.length < 60 && !/\b(don['’]?t|not|never|only|instead)\b/i.test(t) && /^(?:\/?\w+[.!]? ?)?(?:yes|yep|yeah|ok(?:ay)?|sure|approved?|go(?: ahead)?|continue|please|thanks?|thank you|done|no|next|afterwards|after|something went wrong|publish|do it)\b/i.test(t.trim());
+const GO = start('empty'), EMPTY = t => t.length < 60 && !(GO.test(t.trim()) && says('rule', t)) && (t.trim().length < 24 && GO.test(t.trim()) || !/\b(don['’]?t|not|never|only|instead)\b/i.test(t) && /^(?:\/?\w+[.!]? ?)?(?:yes|yep|yeah|ok(?:ay)?|sure|approved?|go(?: ahead)?|continue|please|thanks?|thank you|done|no|next|afterwards|after|something went wrong|publish|do it)\b/i.test(t.trim()));
 
 /* Everything said since this AI last took part. When there is too much, the newest messages stay whole and the older ones become a short, numbered record.
    key: which of its sessions, see kind() in engine.js. ask: what the user wants now. look: whether the AI has Plait's tools to read more.

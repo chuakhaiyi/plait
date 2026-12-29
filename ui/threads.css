@@ -40,7 +40,7 @@
 
 /* what the AI does now */
 .now{display:grid;grid-template-columns:20px minmax(0,1fr);gap:4px 12px;margin:10px 0 12px 44px;max-width:66ch}.now>.i{width:19px;height:19px;margin-top:2px;color:var(--ai);animation:nowdo 1.8s ease-in-out infinite}@keyframes nowdo{50%{opacity:.45;transform:scale(.9)}}
-.now b{font-weight:600;overflow-wrap:anywhere}.now details{grid-column:2;font-size:14px;color:var(--soft);min-width:0}.now summary{padding:0;display:block}.now summary>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.now details[open] summary>span{display:none}.now details[open] summary::after{content:"Hide its thoughts"}.now details>div{white-space:pre-wrap;overflow-wrap:anywhere;padding:6px 0;max-height:260px;overflow:auto}
+.now b{font-weight:600;overflow-wrap:anywhere}.now details{grid-column:2;font-size:14px;color:var(--soft);min-width:0}.now summary{padding:0;display:block}.now summary>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.now details[open] summary>span{display:none}.now details[open] summary::after{content:attr(data-hide)}.now details>div{white-space:pre-wrap;overflow-wrap:anywhere;padding:6px 0;max-height:260px;overflow:auto}
 
 /* what to do next */
 .rd-next{--c:var(--ai,var(--accent));margin-top:1.3em!important;padding:12px 8px 8px;border-radius:18px;background:var(--lift);box-shadow:var(--edge),var(--s1);max-width:560px}

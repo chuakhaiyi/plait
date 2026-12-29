@@ -135,8 +135,9 @@ async function files(S, cwd, full) {
 
 const URLS = /\[([^\]\n]{1,200})\]\((https?:\/\/[^\s)]{4,400})\)|https?:\/\/[^\s<>()[\]"'`]{4,400}/g;
 const DECIDED = /\b(decid|chose|choos|agreed|will use|we(?:'ll| will)|going with|recommend|conclu|therefore|because|root cause|the (?:answer|problem|cause|fix|reason) (?:is|was)|fixed|instead of|must|should)/i;
+const { says } = require('./words'), settles = x => DECIDED.test(x) || says('decided', x);
 // What an answer came to: its first sentence, and those where something is settled.
-function gist(t) { const L = t.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/[#*_>|]+/g, ' ').split(/(?<=[.!?。！？])\s+|\n+/).map(x => clip(x, 240)).filter(x => x.length > 15); return clip([L[0], ...L.slice(1).filter(x => DECIDED.test(x)).slice(0, 2)].filter(Boolean).join(' '), 420); }
+function gist(t) { const L = t.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/[#*_>|]+/g, ' ').split(/(?<=[.!?。！？])\s+|\n+/).map(x => clip(x, 240)).filter(x => x.length > 15); return clip([L[0], ...L.slice(1).filter(settles).slice(0, 2)].filter(Boolean).join(' '), 420); }
 const tidy = p => p.replaceAll('\\', '/');
 // Turns of a conversation: what was asked, and everything up to the next question.
 function turns(w) {

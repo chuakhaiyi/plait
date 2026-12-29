@@ -38,5 +38,7 @@ function verdict({ report = '', error = '', limit, stopped }) {
   if (stopped || limit) return { ok: false, why: 'env' }; if (error) return { ok: false, why: /without a report|empty|refused every model|too long for/i.test(error) ? 'model' : 'env' };
   const end = report.trim().split('\n').slice(-6).join('\n'); return /\bBLOCKED\b/.test(end) ? { ok: false, why: 'brief' } : { ok: true };
 }
-const guess = t => /\b(sources?|papers?|research|look up|find out|facts?|literature|search)\b/i.test(t) ? 'find' : /\b(ideas?|brainstorm|options|names?|concepts?)\b/i.test(t) ? 'ideas' : /\b(review|check|verify|critique|audit|proofread)\b/i.test(t) ? 'check' : /\b(code|bug|function|implement|refactor|tests?|\w+\.(js|ts|py|css|html))\b/i.test(t) ? 'code' : 'write';
+const { says, english } = require('./words');
+const guess = t => guess1(t) || (!english(t) && ['find', 'check', 'ideas', 'code'].find(k => says(k, t))) || 'write';
+const guess1 = t => /\b(sources?|papers?|research|look up|find out|facts?|literature|search)\b/i.test(t) ? 'find' : /\b(ideas?|brainstorm|options|names?|concepts?)\b/i.test(t) ? 'ideas' : /\b(review|check|verify|critique|audit|proofread)\b/i.test(t) ? 'check' : /\b(code|bug|function|implement|refactor|tests?|\w+\.(js|ts|py|css|html))\b/i.test(t) ? 'code' : '';
 module.exports = { KINDS, LEVELS, MOST, pick, levelFor, verdict, guess, up };

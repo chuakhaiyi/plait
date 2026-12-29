@@ -42,13 +42,14 @@ const clip = (s, n) => (s = s.replace(/\s+/g, ' ').trim()).length > n ? s.slice(
 const tail = s => (s = s.replace(/\s+/g, ' ').trim()).length > 400 ? '…' + s.slice(-400).replace(/^\S*\s/, '') : s;
 
 // Built from the record, because an AI that has run out cannot write its own handover.
-function brief(w) {
+// say: puts Plait's own words of it in the language of the app.
+function brief(w, say = s => s) {
   const you = flat(w).filter(m => m.r === 'you' && !m.btw), said = flat(w).filter(m => m.r === 'ai' && m.t);
-  return [`Goal: ${clip(you[0]?.t || w.t, 400)}`, w.due && `Due: ${w.due}`,
-    w.files?.length && `Files: ${w.files.map(f => f.name).join(', ')}`,
-    you.length > 1 && `Last request: ${clip(you.at(-1).t, 400)}`,
-    said.length && `Stopped at: ${tail(said.at(-1).t)}`,
-    'Next: carry on from there. Check the files before changing them.'].filter(Boolean).join('\n');
+  return [`${say('Goal:')} ${clip(you[0]?.t || w.t, 400)}`, w.due && `${say('Due:')} ${w.due}`,
+    w.files?.length && `${say('Files:')} ${w.files.map(f => f.name).join(', ')}`,
+    you.length > 1 && `${say('Last request:')} ${clip(you.at(-1).t, 400)}`,
+    said.length && `${say('Stopped at:')} ${tail(said.at(-1).t)}`,
+    say('Next: carry on from there. Check the files before changing them.')].filter(Boolean).join('\n');
 }
 
 // Plait's own commands exist only for what a single AI cannot do alone.

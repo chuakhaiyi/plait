@@ -1,4 +1,4 @@
-/* global $, S, R:writable, works, act, esc, AI, names, cord, space, draw, nav, toast, oops, addSpace, openEditor, reduced */
+/* global $, S, R:writable, works, act, esc, AI, names, cord, space, draw, nav, toast, oops, addSpace, openEditor, reduced, plait, SP, HUE, t */
 // Pick a chat up from any list and drop it in a space.
 let lift = null; const held = new Set(); // what is in your hand, and the rows that stay behind faded until the move is done
 const still = () => reduced.matches || S.settings.still, SPRING = 'cubic-bezier(.3,1.5,.5,1)', EASE = 'cubic-bezier(.2,.8,.2,1)';
@@ -9,7 +9,8 @@ async function moveTo(id, sp) {
     const n = await plait.edit(id, { sp }); if (n !== id && R.id === id) act.work(n);
     const at = works.get(n)?.at;
     // A synced chat goes back to its list, unless you already wrote in it.
-    toast(`Moved to ${space(sp)?.name || 'Unfiled'}. ${S.busy.includes(n) ? 'The answer being written now is finished in the old folder.' : 'Its files stay where they are.'}`, async () => { try { if (n === id || works.get(n)?.at !== at) await plait.edit(n, { sp: was }); else { await plait.remove(n); if (R.id === n) R = { v: 'chats' }; } draw(); } catch (e) { oops(e); } });
+    const dest = space(sp)?.name || t('Unfiled');
+    toast(S.busy.includes(n) ? t('Moved to {space}. The answer being written now is finished in the old folder.', { space: dest }) : t('Moved to {space}. Its files stay where they are.', { space: dest }), async () => { try { if (n === id || works.get(n)?.at !== at) await plait.edit(n, { sp: was }); else { await plait.remove(n); if (R.id === n) R = { v: 'chats' }; } draw(); } catch (e) { oops(e); } });
   } catch (e) { oops(e); } finally { held.delete(id); draw(); }
 }
 
@@ -28,9 +29,9 @@ function takeUp(row, from, now) {
   let x = now.clientX, y = now.clientY, px = x, tilt = 0, size = 1, aim = null, frame = 0, tick = performance.now();
   lift = { web: w.web }; held.add(id); row.classList.add('held'); window.dragged = true; document.body.classList.add('carrying'); card.style.transformOrigin = `${gx}px ${gy}px`; nav();
   const here = space(w.sp) ? w.sp : w.chat ? null : '';
-  const point = el => { if (el === aim) return; aim?.classList.remove('aim'); aim = el; aim?.classList.add('aim'); const d = el?.dataset.drop; card.classList.toggle('over', !!el); say.textContent = !el ? names(w) : d === '+' ? 'Put in a new space' : `Move to ${space(d)?.name || (w.web ? 'Synced chats' : 'Unfiled')}`; };
-  const step = t => {
-    const f = Math.min(3, (t - tick) / 16.7); tick = t;
+  const point = el => { if (el === aim) return; aim?.classList.remove('aim'); aim = el; aim?.classList.add('aim'); const d = el?.dataset.drop; card.classList.toggle('over', !!el); say.textContent = !el ? names(w) : d === '+' ? t('Put in a new space') : t('Move to {space}', { space: space(d)?.name || t(w.web ? 'Synced chats' : 'Unfiled') }); };
+  const step = ts => {
+    const f = Math.min(3, (ts - tick) / 16.7); tick = ts;
     let el = document.elementFromPoint(x, y)?.closest('[data-drop]'); if (el && el.dataset.drop === here) el = null; point(el || null);
     const calm = still(), lean = calm ? 0 : Math.max(-7, Math.min(7, (x - px) * .35 / Math.max(f, .5))); px = x;
     tilt += (lean - tilt) * (1 - .84 ** f); size += ((aim ? .8 : 1.03) - size) * (calm ? 1 : 1 - .78 ** f);
@@ -43,7 +44,7 @@ function takeUp(row, from, now) {
   function done(to) {
     cancelAnimationFrame(frame); removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', cancel); removeEventListener('blur', cancel); removeEventListener('keydown', key, true);
     aim?.classList.remove('aim'); lift = null; document.body.classList.remove('carrying'); setTimeout(() => { window.dragged = false; }, 0);
-    let sp = to?.dataset.drop; const isNew = sp === '+'; if (isNew) sp = addSpace('New space', SP[S.settings.spaces.length % SP.length], HUE[S.settings.spaces.length % HUE.length]);
+    let sp = to?.dataset.drop; const isNew = sp === '+'; if (isNew) sp = addSpace(t('New space'), SP[S.settings.spaces.length % SP.length], HUE[S.settings.spaces.length % HUE.length]);
     const back = to ? null : [...document.querySelectorAll('#main .row')].find(x => x.dataset.v === id);
     if (!to) held.delete(id); nav();
     const seat = to ? [...document.querySelectorAll('#nav [data-drop]')].find(x => x.dataset.drop === sp)?.querySelector('.i') : null, g = (seat || back)?.getBoundingClientRect();
@@ -54,7 +55,7 @@ function takeUp(row, from, now) {
   }
   const cancel = () => done();
   addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', cancel); addEventListener('blur', cancel); addEventListener('keydown', key, true);
-  say.textContent = names(w); requestAnimationFrame(t => { tick = t; card.classList.add('up'); step(t); });
+  say.textContent = names(w); requestAnimationFrame(ts => { tick = ts; card.classList.add('up'); step(ts); });
 }
 
 // Rows glide to their new place when a list changes, and new ones fade in.

@@ -108,7 +108,7 @@ function bootApp({ storage = makeStorage(), sendImpl } = {}) {
     shots: { row: () => '', mine: () => '', files: () => '', steps: () => '', is: () => false },
     filesCard: () => '', diffView: () => '', patch: () => '',
     about: () => '', finder() {}, unfind: () => false, unlook() {}, land() {}, jump: null, rowMenu() {}, rich() {}, exportMenu() {}, sources: () => '',
-    coord: { choice: () => '', on: () => false, chat: () => '', panel: () => '', mine: () => false, jobs: () => [], news() {}, act: {} }, tidy: x => x, md: x => x, autoCard: () => '', sync() {}, seatsNow: () => null, settle() {}, inFront() {}, firstAIs: () => '', sec: () => '',
+    coord: { choice: () => '', on: () => false, chat: () => '', panel: () => '', mine: () => false, jobs: () => [], news() {}, act: {} }, nowPage: { needs: () => 0, show() {}, look() {}, page() {}, act: {} }, usagePage: { page() {}, soon() {}, act: {} }, tidy: x => x, md: x => x, autoCard: () => '', sync() {}, seatsNow: () => null, settle() {}, inFront() {}, firstAIs: () => '', sec: () => '',
     marked: { lexer: () => [] }, DOMPurify: { sanitize: x => x },
     lift: null, held: new Set(), strands: () => '',
     plait: {
@@ -145,6 +145,7 @@ function bootApp({ storage = makeStorage(), sendImpl } = {}) {
     },
   };
   sandbox.window = sandbox;
+  for (const [k, v] of Object.entries(require('../ui/i18n'))) if (!(k in sandbox)) sandbox[k] = v;
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../ui/app.js'), 'utf8') + '\nthis.__test = { plan, act, send, draft, drafts, getR: () => R, getS: () => S, emit: (t, d) => onEv(t, d) };', sandbox, { filename: 'ui/app.js' });
   sandbox.__test.getLastPop = () => lastPop;
@@ -278,6 +279,7 @@ test('gauge.js keyboard move saves for the captured AI after switching chats', a
     plait: { context: async (id, ai) => structuredClone(ctxData[`${id}|${ai}`]) },
     document: { activeElement: null, addEventListener(n, fn) { if (n === 'DOMContentLoaded') onReady = fn; } },
   };
+  for (const [k, v] of Object.entries(require('../ui/i18n'))) if (!(k in sandbox)) sandbox[k] = v;
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../ui/gauge.js'), 'utf8') + '\nthis.__g = gauge;', sandbox, { filename: 'ui/gauge.js' });
   onReady();
@@ -343,6 +345,7 @@ test('threads.js stops Alt+End at thread bottom and does not overwrite newer tex
       querySelector: () => null, querySelectorAll: () => [],
     },
   };
+  for (const [k, v] of Object.entries(require('../ui/i18n'))) if (!(k in sandbox)) sandbox[k] = v;
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../ui/threads.js'), 'utf8') + '\nthis.__th = threads;', sandbox, { filename: 'ui/threads.js' });
   const handle = sandbox.__th.page({ th: 't1' }, box);
@@ -417,6 +420,7 @@ test('knots.js skips Alt+Up/Down and Alt+End inside .thv but keeps them working 
       querySelector: () => null,
     },
   };
+  for (const [k, v] of Object.entries(require('../ui/i18n'))) if (!(k in sandbox)) sandbox[k] = v;
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../ui/knots.js'), 'utf8'), sandbox, { filename: 'ui/knots.js' });
   mainScroll.forEach(fn => fn());
@@ -476,6 +480,7 @@ test('composer.js failed long paste inserts at original spot if unchanged, or at
     esc: s => String(s ?? ''), ic: () => '',
     document: { activeElement: null, addEventListener() {}, getElementById: () => null, createElement: makeNode, createTextNode },
   };
+  for (const [k, v] of Object.entries(require('../ui/i18n'))) if (!(k in sandbox)) sandbox[k] = v;
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../ui/composer.js'), 'utf8') + '\nthis.__c = composer;', sandbox, { filename: 'ui/composer.js' });
 

@@ -76,4 +76,6 @@ function createHub(callTool, offer) {
     close: () => { server.closeAllConnections(); server.close(); },
   };
 }
-module.exports = { createHub, tools, PAGE, SEND_TO_MAIN };
+// A thread may look things up in the memory of the space. Saving to it stays with the main chat.
+const RECALL = vault.tools.find(t => t.name === 'recall');
+module.exports = { createHub, tools, PAGE, SEND_TO_MAIN, RECALL };

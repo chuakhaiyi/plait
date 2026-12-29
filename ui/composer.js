@@ -264,13 +264,14 @@ const composer = (() => {
     }
     line(x, i, n) {
       const P = pieces(x.t, x.k, { first: !i, alone: n === 1, known: O.known, mark: x.m && x.m.split(',').map(Number) }), el = x.el, c = 'ask-l' + (x.k ? ' k-' + x.k : ''); if (el.className !== c && el.className !== c + ' here') { el.className = c; el.spellcheck = !x.k; }
+      if (x.k === 'open') el.dataset.hint = t('Press ↓ at the end to leave'); else if (el.dataset.hint) delete el.dataset.hint;
       // Compared with what is on the page, and only the difference is touched, so that spelling marks and the caret's letters stay.
       const C = [...el.childNodes], old = C.map(n => n.nodeType === 3 ? ['', n.data] : [n.dataset.k || 'other', n.textContent]), eq = (p, q) => p[0] === q[0] && p[1] === q[1]; let a = 0, b = 0;
       while (a < P.length && a < old.length && eq(P[a], old[a])) a++; while (b < P.length - a && b < old.length - a && eq(P.at(-1 - b), old.at(-1 - b))) b++;
       if (P.length && a === P.length && a === old.length) return;
       if (P.length === old.length && P.length - a - b === 1 && P[a][0] === old[a][0]) { const d = differ(old[a][1], P[a][1]), n = C[a]; return void (n.nodeType === 3 ? n : n.firstChild).replaceData(d.at, d.del.length, d.ins); }
       if (!P.length) { if (old.length !== 1 || C[0].nodeName !== 'BR') el.replaceChildren(document.createElement('br')); return; }
-      const make = ([k, t]) => { if (!k) return document.createTextNode(t); const n = document.createElement('span'); n.className = 't-' + k.replace(' ', ' t-'); n.dataset.k = k; n.textContent = t; n.spellcheck = false; if (k === 'url') n.title = 'Ctrl + click opens this link'; return n; };
+      const make = ([k, txt]) => { if (!k) return document.createTextNode(txt); const n = document.createElement('span'); n.className = 't-' + k.replace(' ', ' t-'); n.dataset.k = k; n.textContent = txt; n.spellcheck = false; if (k === 'url') n.title = t('Ctrl + click opens this link'); return n; };
       this.moved = true; if (a < P.length - b && a < old.length - b && !P[a][0] && !old[a][0]) { const d = differ(old[a][1], P[a][1]); C[a].replaceData(d.at, d.del.length, d.ins); a++; }
       const end = C[old.length - b] || null; for (let q = a; q < old.length - b; q++) C[q].remove(); for (const p of P.slice(a, P.length - b)) el.insertBefore(make(p), end);
     }
@@ -350,7 +351,7 @@ const composer = (() => {
       this.raw = c && e.shiftKey && k === 'v' ? Date.now() : 0;
       if (c && (k === 'z' || k === 'y')) { own(); return this.undo(k === 'y' || e.shiftKey); }
       if (c || e.altKey || e.metaKey || MENU()) return;
-      if (e.key === 'Enter' && !e.shiftKey && holds(this.v, this.s)) { own(); this.commit(enter(this.v, this.s, this.e), 'line'); if (O.enterSends?.() !== false) once('enter', 'Enter carries on your list or code. Ctrl + Enter sends.'); }
+      if (e.key === 'Enter' && !e.shiftKey && holds(this.v, this.s)) { own(); this.commit(enter(this.v, this.s, this.e), 'line'); if (O.enterSends?.() !== false) once('enter', t('Enter carries on your list or code. Ctrl + Enter sends.')); }
       else if (e.key === 'Tab' && (x = tab(this.v, this.s, this.e, e.shiftKey))) { own(); this.commit(x, 'line'); }
       else if (e.key === 'ArrowDown' && !e.shiftKey && this.s === this.e && this.lastRow()) { own(); this.commit(leave(this.v, this.s), 'line'); }
     }
@@ -369,19 +370,19 @@ const composer = (() => {
 
     /* what comes from outside */
     paste(e) {
-      e.preventDefault(); this.look(); const d = e.clipboardData, t = d.getData('text/plain').replace(/\r\n?/g, '\n'), raw = Date.now() - this.raw < 1000; this.raw = 0;
-      if (t) return this.take(t, raw); const f = [...d.files].find(f => /^image\//.test(f.type)); if (!f || !O.onLongPaste) return;
-      f.arrayBuffer().then(b => O.onLongPaste({ type: f.type, bytes: new Uint8Array(b) })).catch(() => O.note?.('That picture could not be attached.'));
+      e.preventDefault(); this.look(); const d = e.clipboardData, txt = d.getData('text/plain').replace(/\r\n?/g, '\n'), raw = Date.now() - this.raw < 1000; this.raw = 0;
+      if (txt) return this.take(txt, raw); const f = [...d.files].find(f => /^image\//.test(f.type)); if (!f || !O.onLongPaste) return;
+      f.arrayBuffer().then(b => O.onLongPaste({ type: f.type, bytes: new Uint8Array(b) })).catch(() => O.note?.(t('That picture could not be attached.')));
     }
     // Long text is kept as a file. In a code block it goes where you made room for it.
-    take(t, raw) {
-      if (raw || !isLong(t) || !O.onLongPaste || where(this.v, this.s).kind === 'code') return this.put(t, 'paste');
+    take(txt, raw) {
+      if (raw || !isLong(txt) || !O.onLongPaste || where(this.v, this.s).kind === 'code') return this.put(txt, 'paste');
       const was = this.v, s = this.s, e = this.e;
-      Promise.resolve().then(() => O.onLongPaste(t)).then(() => once('paste', 'Long text is attached as a file. Ctrl + Shift + V pastes it as text.'), () => {
+      Promise.resolve().then(() => O.onLongPaste(txt)).then(() => once('paste', t('Long text is attached as a file. Ctrl + Shift + V pastes it as text.')), () => {
         if (!this.isConnected) return; this.look();
-        if (this.v === was) return this.put(t, 'paste', s, e);
+        if (this.v === was) return this.put(txt, 'paste', s, e);
         // Editor changed meanwhile: append at the end so newer typing is never split.
-        const n = this.v.length, add = this.v && !this.v.endsWith('\n') ? '\n' + t : t;
+        const n = this.v.length, add = this.v && !this.v.endsWith('\n') ? '\n' + txt : txt;
         this.commit(done(change(this.v, n, n, add), this.v ? this.s : add.length, this.v ? this.e : add.length), 'paste');
       });
     }
@@ -393,31 +394,31 @@ const composer = (() => {
     }
   }
   customElements.define('plait-ask', Ask);
-  const html = ph => `<plait-ask id="ask" class="ask" contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="Message" aria-controls="slash" spellcheck="true" tabindex="0" placeholder="${esc(ph)}" aria-placeholder="${esc(ph)}"></plait-ask>`;
+  const html = ph => `<plait-ask id="ask" class="ask" contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="${esc(t('Message'))}" aria-controls="slash" spellcheck="true" tabindex="0" placeholder="${esc(tMsg(ph))}" aria-placeholder="${esc(tMsg(ph))}"></plait-ask>`;
 
   /* ---------- pasted text and pictures, as sheets of paper ---------- */
   const facts = new Map(), shown = new Set(), base = p => p.split(/[\\/]/).pop();
-  const size = f => f.image ? 'Picture' : `${f.lines.toLocaleString()} line${f.lines === 1 ? '' : 's'}`;
+  const size = f => f.image ? t('Picture') : (f.lines === 1 ? t('1 line') : t('{n} lines', { n: f.lines.toLocaleString(locale()) }));
   function sheet(p, i, f) {
-    const name = esc(base(p)), pic = f.image, on = shown.has(p) ? '' : ' fresh'; shown.add(p);
-    return `<div class="leaf${pic ? ' pic' : ''}${on}"><button type="button" class="face" data-leaf="look" data-v="${i}" aria-label="Look at ${name}, ${size(f)}">${pic ? `<img src="${esc(pic)}" alt="">` : `<span class="lines" aria-hidden="true">${esc(f.head)}</span>`}<span class="what"><b>${name}</b><small>${size(f)}</small></span></button><span class="acts1">${pic ? '' : `<button type="button" data-leaf="into" data-v="${i}" title="Put it in the message instead">${ic('into')}</button>`}<button type="button" data-a="unclip" data-v="${i}" title="Remove">${ic('shut')}</button></span></div>`;
+    const rawName = base(p), name = esc(rawName), sz = size(f), pic = f.image, on = shown.has(p) ? '' : ' fresh'; shown.add(p);
+    return `<div class="leaf${pic ? ' pic' : ''}${on}"><button type="button" class="face" data-leaf="look" data-v="${i}" aria-label="${esc(t('Look at {name}, {size}', { name: rawName, size: sz }))}">${pic ? `<img src="${esc(pic)}" alt="">` : `<span class="lines" aria-hidden="true">${esc(f.head)}</span>`}<span class="what"><b>${name}</b><small>${esc(sz)}</small></span></button><span class="acts1">${pic ? '' : `<button type="button" data-leaf="into" data-v="${i}" title="${esc(t('Put it in the message instead'))}">${ic('into')}</button>`}<button type="button" data-a="unclip" data-v="${i}" title="${esc(t('Remove'))}">${ic('shut')}</button></span></div>`;
   }
   // Draws the attached files into el. Files Plait did not make itself stay small. Called on every key, so it does nothing when nothing changed.
   function cards(el, files) {
     for (const p of files) if (!facts.has(p)) { facts.set(p, null); Promise.resolve(O.peek?.(p)).then(f => { if (!f) return; facts.set(p, f); if (el.isConnected && el.leaves) { const L = el.leaves; el.key = ''; cards(el, L); } }).catch(() => {}); }
-    const key = files.map(p => p + (facts.get(p) ? '+' : '')).join('\n'); if (el.key === key) return; el.key = key; el.leaves = [...files];
-    el.innerHTML = files.map((p, i) => facts.get(p) ? sheet(p, i, facts.get(p)) : `<button type="button" class="b chip" data-a="unclip" data-v="${i}" title="Remove">${ic('file')}${esc(base(p))}${ic('shut')}</button>`).join('');
+    const key = currentLang() + '\n' + files.map(p => p + (facts.get(p) ? '+' : '')).join('\n'); if (el.key === key) return; el.key = key; el.leaves = [...files];
+    el.innerHTML = files.map((p, i) => facts.get(p) ? sheet(p, i, facts.get(p)) : `<button type="button" class="b chip" data-a="unclip" data-v="${i}" title="${esc(t('Remove'))}">${ic('file')}${esc(base(p))}${ic('shut')}</button>`).join('');
   }
   async function look(p) {
     const f = facts.get(p); if (O.look?.(p, f)) return; let d = document.getElementById('leafView'); if (!d) { d = document.createElement('dialog'); d.id = 'leafView'; document.body.append(d); d.addEventListener('click', e => { if (e.target === d) d.close(); }); d.addEventListener('close', () => { d.replaceChildren(); document.getElementById('ask')?.focus({ preventScroll: true }); }); }
     const text = f.image ? '' : await O.read(p); d.setAttribute('aria-label', base(p));
-    d.innerHTML = `<header><h2>${esc(base(p))}</h2><span class="soft">${size(f)}</span><button class="b ico" data-shut aria-label="Close" title="Close">${ic('shut')}</button></header><div class="full" tabindex="0">${f.image ? `<img src="${esc(f.image)}" alt="${esc(base(p))}">` : `<pre>${esc(text)}</pre>`}</div>${f.image ? '' : `<div class="acts"><button class="b up" data-into>${ic('into')}Put it in the message instead</button></div>`}`;
+    d.innerHTML = `<header><h2>${esc(base(p))}</h2><span class="soft">${esc(size(f))}</span><button class="b ico" data-shut aria-label="${esc(t('Close'))}" title="${esc(t('Close'))}">${ic('shut')}</button></header><div class="full" tabindex="0">${f.image ? `<img src="${esc(f.image)}" alt="${esc(base(p))}">` : `<pre>${esc(text)}</pre>`}</div>${f.image ? '' : `<div class="acts"><button class="b up" data-into>${ic('into')}${esc(t('Put it in the message instead'))}</button></div>`}`;
     d.querySelector('[data-shut]').onclick = () => d.close(); const b = d.querySelector('[data-into]'); if (b) b.onclick = () => { d.close(); into(p); }; d.showModal();
   }
-  async function into(p) { const box = document.getElementById('ask'), t = await O.read(p); if (!box) return; box.insert(t); O.drop?.(p); box.focus({ preventScroll: true }); }
+  async function into(p) { const box = document.getElementById('ask'), txt = await O.read(p); if (!box) return; box.insert(txt); O.drop?.(p); box.focus({ preventScroll: true }); }
   document.addEventListener('click', e => {
     const b = e.target.closest?.('[data-leaf]'); if (!b) return; const p = b.closest('.leaf').parentNode.leaves[+b.dataset.v];
-    (b.dataset.leaf === 'look' ? look(p) : into(p)).catch(() => O.note?.('That text is not there any more. Remove it and paste it again.'));
+    (b.dataset.leaf === 'look' ? look(p) : into(p)).catch(() => O.note?.(t('That text is not there any more. Remove it and paste it again.')));
   });
 
   return { ...logic, html, cards, setup(o) { O = o; document.getElementById('ask')?.refresh?.(); } };

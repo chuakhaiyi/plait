@@ -57,9 +57,10 @@ window.updateOverlay = d => {
   if (d.tint != null) r.style.setProperty('--th', d.tint);
   if (d.tintc != null) r.style.setProperty('--tc', d.tintc);
   if (d.aiColor) r.style.setProperty('--ai', d.aiColor);
-  const w = document.getElementById('who'), s = document.getElementById('what');
+  const w = document.getElementById('who'), s = document.getElementById('what'), b = document.getElementById('stop');
   if (w && d.aiName) w.textContent = d.aiName;
   if (s && d.detail) s.textContent = d.detail;
+  if (b && d.stopText) { b.innerHTML = '<i></i>' + d.stopText; if (d.stopTitle) b.title = d.stopTitle; }
 };
 </script>
 </body>
