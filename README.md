@@ -155,7 +155,7 @@ Choosing the AI and model for each thread follows ideas from [Advanced Delegatio
 
 Compacting learned from [context-mode](https://github.com/mksglu/context-mode) by Mert Koseoglu: keep what is open rather than what is recent, and leave a pointer to everything that is left out. Plait uses none of its code.
 
-The memory of a space takes the idea of a linked map for AIs from graphify, and its look from the graph view of Obsidian. Its code is Plait's own.
+The memory of a space takes the idea of a linked map for AIs from [graphify](https://github.com/Graphify-Labs/graphify) by Safi Shamsi and contributors (Apache-2.0 licence). Its code is Plait's own.
 
 The outlines of most app marks come from [Simple Icons](https://simpleicons.org) (CC0). The marks belong to their companies, and naming an app does not mean that its company supports Plait.
 

@@ -2,23 +2,23 @@
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const { AIS, NAME, register, slug, flat, line, compose, brief, command, title, clip, cut: shorten, estimate, LEVELS, levelOf, pickModel } = require('./lib');
 const { tools: hubTools, PAGE, SEND_TO_MAIN } = require('./hub'), skillsMod = require('./skills'), { builtIn, part: skillPart } = skillsMod, servers = require('./mcp'), { diff } = require('./diff'), changes = require('./changes'), check = require('./check'), { SERVICES, service, useOwn } = require('./connect'), { HANDS, entry, renew, bumpArgs, checkToolUpdates: checkTools } = require('./hands'), bgHands = require('./hands-bg'), { createApps } = require('./apps'), { createLive } = require('./live');
-const { SHAPE, NEXT, PICTURES, THREADS } = require('./style'), pages = require('./pages'), { teamwork } = require('./lib'), os = require('node:os'), plan = require('./autos'), { catchUp } = require('./handoff'), fold = require('./fold'), route = require('./route'), { spark } = require('./spark'), shotsMod = require('./shots'), crew = require('./crew');
+const { SHAPE, NEXT, PICTURES, THREADS } = require('./style'), pages = require('./pages'), { teamwork } = require('./lib'), os = require('node:os'), plan = require('./autos'), { catchUp } = require('./handoff'), fold = require('./fold'), { createMeasure } = require('./measure'), route = require('./route'), { spark } = require('./spark'), shotsMod = require('./shots'), crew = require('./crew');
 
 const today = () => new Date().toLocaleDateString('sv'); // local date, YYYY-MM-DD
 const EMPTY = { state: 'checking', windows: [], commands: [], models: [], mcp: [], plugins: [] };
 const HISTORY = { short: 8000, normal: 16000, long: 48000 }, WARM = 4 * 60000;
 const OLD = ['Research this question. Have at least two different AIs researc', 'Teach me this. Start from what a beginner knows, build up in ', 'Quiz me on this. Ask one question at a time and wait for my a'].map(s => s.slice(0, 60));
-const DEFAULTS = { theme: 'system', slim: false, group: 'label', labels: ['Assignment', 'Research', 'Coding', 'Study'], spaces: [], order: ['claude', 'chatgpt', 'gemini'], models: {}, effort: {}, load: { claude: 'light', chatgpt: 'light', gemini: 'light' }, off: {}, custom: [], skills: [], tiers: {}, mcp: [], web: 'allow', screen: false, keep: [], tint: 240, tintc: '1', accent: 195, depth: '1', hues: {}, marks: {}, about: '', relay: 'ask', history: 'normal', compact: 'auto', threads: 'auto', programs: true, edits: 'ask', enter: 'enter', suggest: true, notify: true, notifyDone: true, notifyWin: true, notifySound: true, zoom: '1', still: false, startup: false, tray: true, trayed: false, update: true, lean: true, sync: { claude: true, chatgpt: true, gemini: true }, root: '' };
+const DEFAULTS = { theme: 'system', slim: false, group: 'label', labels: ['Assignment', 'Research', 'Coding', 'Study'], spaces: [], order: ['claude', 'chatgpt', 'gemini'], models: {}, effort: {}, load: { claude: 'light', chatgpt: 'light', gemini: 'light' }, off: {}, custom: [], skills: [], tiers: {}, mcp: [], web: 'allow', screen: false, keep: [], tint: 240, tintc: '1', accent: 195, depth: '1', hues: {}, marks: {}, about: '', relay: 'ask', history: 'normal', compact: 'auto', compactOf: {}, threads: 'auto', programs: true, edits: 'ask', enter: 'enter', suggest: true, notify: true, notifyDone: true, notifyWin: true, notifySound: true, zoom: '1', still: false, startup: false, tray: true, trayed: false, update: true, lean: true, sync: { claude: true, chatgpt: true, gemini: true }, root: '' };
 
 // keys: { get(id), set(id, key) }, kept by main.js so that no key is ever in the settings or a backup.
 // web: { page(url, { look, local }), see(), isLocal(url) }, from browser.js, and open(url) for the user's own browser.
 // programs: programs.js, for signing in to and installing the vendors' programs.
 function createEngine({ store, ais, custom, createHub, createSync, createVault, keys, emit, root, data, web, programs, sign }) {
-  let settings = { ...DEFAULTS, ...store.get('settings', {}) }; settings.mcp = renew(settings.mcp, settings.handVers); useOwn(settings.apps);
+  let settings = { ...DEFAULTS, ...store.get('settings', {}) }; if (!settings.compactOf || typeof settings.compactOf !== 'object' || Array.isArray(settings.compactOf)) settings.compactOf = {}; settings.mcp = renew(settings.mcp, settings.handVers); useOwn(settings.apps);
   // Until 1.0.2 Plait's own skills were saved among yours. Those you never changed make room for the new ones.
   settings.skills = settings.skills.filter(s => !OLD.includes(s.prompt?.slice(0, 60)));
   register(settings.custom);
-  const shots = shotsMod.createShots(path.join(data, 'shots'));
+  const shots = shotsMod.createShots(path.join(data, 'shots')), measure = createMeasure(store);
   const heads = new Map(store.all('head:').map(w => [w.id, w])), bin = new Map(store.all('binhead:').map(w => [w.id, w])), full = new Map(); // full: works being answered now
   // An AI the user added: one at an address, or (with a kind) a program of its own, like OpenCode.
   const provider = id => settings.custom.find(c => c.id === id && !c.gone), online = id => { const p = provider(id); return p && !p.kind ? p : undefined; };
@@ -52,13 +52,29 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
   let closed = false; const gone = new Set(), dead = new WeakSet(); // programs we end while quitting or deleting still report back
   const binList = () => [...bin.values()].sort((a, b) => (b.deleted || 0) - (a.deleted || 0));
   const sayBin = () => { if (!closed) emit('bin', binList()); };
-  // A turn only changes messages from its first one on, so only those are sent.
-  const tail = w => { const h = running.get(w.id); const at = h?.low || h?.at; return at ? { from: at, segs: w.segs.map((s, i) => ({ ai: s.ai, m: i < at[0] ? [] : i === at[0] ? s.m.slice(at[1]) : s.m })) } : {}; };
-  // A thread of an earlier answer goes on while this one runs, so the window is sent everything from there.
-  const reach = (w, h, m) => { const i = w.segs.findIndex(s => s.m.includes(m)), j = w.segs[i]?.m.indexOf(m), at = h?.low || h?.at; if (at && i >= 0 && (i < at[0] || (i === at[0] && j < at[1]))) h.low = [i, j]; };
-  const save = w => { if (closed || gone.has(w.id) || dead.has(w)) return; const h = store.save(w, running.has(w.id) || undefined); heads.set(w.id, h); emit('work', { ...h, ...tail(w) }); };
-  // Threads take many small steps, so those are saved and shown a few times a second at most.
-  const late = new Map(), soon = w => { if (!late.has(w.id)) late.set(w.id, setTimeout(() => { late.delete(w.id); if (heads.has(w.id) && running.has(w.id)) save(w); }, 150)); };
+  const loc = (w, m) => { const i = w.segs.findIndex(s => s.m.includes(m)), j = i >= 0 ? w.segs[i].m.indexOf(m) : -1; return j >= 0 ? [i, j] : null; };
+  const patchOf = (w, m) => { const p = loc(w, m); return p ? { patch: [{ s: p[0], m: p[1], item: w.segs[p[0]].m[p[1]] }] } : {}; };
+  // A turn only changes messages from its first one on, plus any earlier thread it touched.
+  const tail = (w, h = running.get(w.id)) => {
+    const at = h?.at; if (!at) return {};
+    const patch = h.touched?.size ? [...h.touched.values()].filter(([i, j]) => w.segs[i]?.m[j]).map(([i, j]) => ({ s: i, m: j, item: w.segs[i].m[j] })) : undefined;
+    return { from: at, segs: w.segs.map((s, i) => ({ ai: s.ai, m: i < at[0] ? [] : i === at[0] ? s.m.slice(at[1]) : s.m })), ...(patch?.length && { patch }) };
+  };
+  // An earlier thread goes on while this turn runs: send only that thread, not every message after it.
+  const reach = (w, h, m) => {
+    const p = h?.at && loc(w, m); if (!p) return;
+    if (p[0] < h.at[0] || (p[0] === h.at[0] && p[1] < h.at[1])) (h.touched ||= new Map()).set(`${p[0]}:${p[1]}`, p);
+  };
+  const savedAt = new Map();
+  const save = (w, snap, liveOnly = false) => {
+    if (closed || gone.has(w.id) || dead.has(w)) return;
+    const run = running.has(w.id) || undefined, now = Date.now();
+    let h = heads.get(w.id);
+    if (!liveOnly || !h || now - (savedAt.get(w.id) || 0) >= 2000) { h = store.save(w, run); heads.set(w.id, h); if (savedAt.size > 500) savedAt.clear(); savedAt.set(w.id, now); }
+    emit('work', { ...h, ...(snap || tail(w)) });
+  };
+  // Threads take many small steps: update the window a few times a second, and write to disk at most every two seconds while running.
+  const late = new Map(), soon = w => { if (!late.has(w.id)) late.set(w.id, setTimeout(() => { late.delete(w.id); if (heads.has(w.id) && running.has(w.id)) save(w, null, true); }, 150)); };
   const sayAsks = () => emit('asks', [...asks.values()].map(a => a.show));
   const get = id => { const w = full.get(id) || store.get('work:' + id); if (!w) throw new Error('That work no longer exists.'); return w; };
 
@@ -72,18 +88,20 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     if (x.size > 0 && c.size !== x.size) { c.size = x.size; store.set('sizes', { ...store.get('sizes', {}), [at]: x.size }); } if (x.parts) { c.parts = x.parts; c.fixed = x.parts.reduce((n, p) => p.id === 'messages' ? n : n + p.tokens, 0); } if (x.auto !== undefined) c.auto = x.auto;
     if (x.used > 0) {
       if (!c.base) c.base = x.used; if (!x.parts && c.parts && Math.abs(x.used - c.used) > c.used * .02) delete c.parts; c.used = x.used; c.at = Date.now();
-      if (c.shrunk && x.used < c.shrunk.from * .9) { c.folds.push({ at: c.shrunk.at, from: c.shrunk.from, to: x.used, why: 'own' }); c.remind = true; delete c.shrunk; }
+      if (c.shrunk && x.used < c.shrunk.from * .9) { const ai = at.replace(/:light$/, ''); c.folds.push({ at: c.shrunk.at, from: c.shrunk.from, to: x.used, why: 'own' }); c.remind = true; measure.fold({ workId: w.id, at, ai, model: c.model || modelFor(ai) || '', window: c.size || 0, why: 'own', from: c.shrunk.from, to: x.used }); delete c.shrunk; }
     }
     store.set('ctx:' + w.id, all); lateMind(w.id);
   }
   // Its instructions and tools: what the first answer took, without what was sent.
-  const fixedOf = c => c.fixed ?? Math.max(0, (c.base || 0) - (c.sent || 0)), weigh = c => ({ ...c, base: c.fixed || c.sent ? fixedOf(c) : 0 });
+  const fixedOf = c => c.fixed ?? Math.max(0, (c.base || 0) - (c.sent || 0)), weigh = (c, ai = '') => ({ ...c, ai, base: c.fixed || c.sent ? fixedOf(c) : 0 });
   const minded = new Map(), lateMind = id => { if (!minded.has(id)) minded.set(id, setTimeout(() => { minded.delete(id); if (!closed) emit('context', { id }); }, 400)); };
   const notesFor = c => fold.room(HISTORY[settings.history], c?.size);
   // Its session is let go. The next message starts a new one, with notes made from the chat as it is here.
   function tighten(w, at, why) {
-    const c = holding(w, at), all = mindsOf(w.id), notes = catchUp({ ...w, sessions: {} }, at, Infinity, notesFor(c), { look: true }).text, fixed = fixedOf(c), to = Math.min(c.used, fixed + estimate(notes)), f = { at: Date.now(), from: c.used, to, why };
-    c.folds.push(f); c.folds.splice(0, c.folds.length - 12); delete w.sessions[at]; all[at] = { sid: '', folds: c.folds, size: c.size, used: to, base: c.base, sent: c.sent, fixed: c.fixed, auto: c.auto, at: Date.now(), folded: true }; store.set('ctx:' + w.id, all); emit('context', { id: w.id }); return f;
+    const c = holding(w, at), all = mindsOf(w.id), notes = catchUp({ ...w, sessions: {} }, at, Infinity, notesFor(c), { look: true }).text, fixed = fixedOf(c), to = Math.min(c.used, fixed + estimate(notes)), f = { at: Date.now(), from: c.used, to, why }, ai = at.replace(/:light$/, '');
+    c.folds.push(f); c.folds.splice(0, c.folds.length - 12); delete w.sessions[at]; all[at] = { sid: '', folds: c.folds, size: c.size, used: to, base: c.base, sent: c.sent, fixed: c.fixed, auto: c.auto, model: c.model, at: Date.now(), folded: true }; store.set('ctx:' + w.id, all);
+    if (!closed) measure.fold({ workId: w.id, at, ai, model: c.model || modelFor(ai) || '', window: c.size || 0, why, from: f.from, to: f.to });
+    emit('context', { id: w.id }); return f;
   }
 
   function setInfo(ai, x) { if (closed || !info[ai]) return; Object.assign(info[ai], x, { at: Date.now() }); store.set('info:' + ai, info[ai]); emit('info', { ai, info: info[ai] }); }
@@ -146,7 +164,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     if (!closed && looked.get(sp) !== x) { looked.set(sp, x); emit('memory', { sp }); }
   }
   // Notes cannot be made again from the files, so they are also kept where backups are made from.
-  const notesOf = async sp => { const L = await vault.notes(sp); if (!closed) store.set('notes:' + sp, L.map(({ text, by, about, work }) => ({ text, by, about, work })).reverse()); emit('memory', { sp }); };
+  const notesOf = async sp => { const L = await vault.notes(sp); if (!closed) store.set('notes:' + sp, L.map(({ text, by, about, work, kind }) => ({ text, by, about, work, ...(kind && { kind }) })).reverse()); emit('memory', { sp }); };
   const forgetAll = async sp => { store.del('notes:' + sp); looked.delete(sp); seen.delete(sp); await vault.forget(sp); };
   // What the memory knows about a message, for an AI that has not seen this space yet. An answer never waits long for it.
   async function recallFor(w, text) {
@@ -357,6 +375,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     if (r.ok && w.sessions[at]) delete w.sessions[at].failed;
     clearInterval(watch); if (quiet) emit('quiet', { id: w.id, at: 0 });
     if (cur) { delete cur.live; if (r.tokens) cur.tokens = r.tokens; if (r.model) cur.model = r.model; if (note && r.ok) cur.note = note; if (!r.ok || r.cut) cur.cut = true; }
+    if (!consult && !closed && r.model) { const mc = holding(w, at); if (mc && mc.model !== r.model) { mc.model = r.model; store.set('ctx:' + w.id, mindsOf(w.id)); } }
     if (r.limit) setInfo(ai, { limit: { ...r.limit, at: Date.now() } }); else if (r.ok && info[ai]?.limit) setInfo(ai, { limit: null });
     if (r.missing) setInfo(ai, { state: 'missing', was: 'missing' });
     return r;
@@ -424,7 +443,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     text = String(text || '').trim(); if (!text) throw new Error('Write a message first.'); const w = heads.has(id) ? get(id) : null, m = threadOf(w, ref), h = running.get(id);
     if (!m.live && !m.wait) {
       if (h?.sides && !h.shut) { const x = { r: 'you', t: text, at: Date.now() }; (m.say ||= []).push(x); aloneWith(w, h, m, [x]); return id; }
-      return send({ id, ai: w.segs.at(-1).ai, text, thread: ref });
+      return send({ id, ai: w.segs.at(-1).ai, text, thread: ref, _w: w });
     }
     const x = { r: 'you', t: text, at: Date.now() }, c = lines.get(ref); (m.say ||= []).push(x); reach(w, h, m); save(w);
     let ok = false; if (c?.steer) try { ok = await c.steer(text, () => { x.heard = true; for (const y of m.say) delete y.live; m.say.push({ r: 'ai', t: '', at: Date.now(), live: true }); save(w); }); } catch { /* it had just ended */ }
@@ -433,8 +452,8 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
   function aloneWith(w, h, m, L) { const p = reply(w, w.segs.find(s => s.m.includes(m)), m, L, h); h.sides.add(p); p.catch(() => {}).finally(() => h.sides.delete(p)); }
   const tell2 = async (w, m, x) => { const h = running.get(w.id); if (h?.sides && !h.shut) aloneWith(w, h, m, [x]); else { m.say.splice(m.say.indexOf(x), 1); await send({ id: w.id, ai: w.segs.at(-1).ai, text: x.t, thread: m.ref }); } };
   async function endThread(id, ref) {
-    const w = get(id), m = threadOf(w, ref), c = lines.get(ref); if (!m.live && !m.wait) return; m.stopped = true; save(w);
-    if (c?.close) c.close(); else if (m.own && c && !await c.halt()) { delete m.stopped; save(w); throw new Error('This helper cannot be stopped alone. Stop the whole answer instead.'); }
+    const w = get(id), m = threadOf(w, ref), c = lines.get(ref); if (!m.live && !m.wait) return; m.stopped = true; reach(w, running.get(id), m); save(w, running.has(id) ? null : patchOf(w, m));
+    if (c?.close) c.close(); else if (m.own && c && !await c.halt()) { delete m.stopped; save(w, running.has(id) ? null : patchOf(w, m)); throw new Error('This helper cannot be stopped alone. Stop the whole answer instead.'); }
   }
   // Sends a conclusion or plan from a thread straight to the main chat, either from the thread AI (send_to_main) or from the user pressing a button in the thread.
   async function toMain(id, ref, text, at) {
@@ -443,9 +462,10 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     if (at === 'root') m.sent = true;
     else if (at != null && m.say?.[+at]) m.say[+at].sent = true;
     m.told = m.say?.length || 0;
+    reach(w, running.get(id), m);
     if (running.has(id)) { (w.queue ||= []).push({ ai, text, files: [], from }); save(w); return id; }
-    save(w);
-    return send({ id, ai, text, from });
+    save(w, patchOf(w, m));
+    return send({ id, ai, text, from, _w: w });
   }
 
   // A quick question beside the work. The AI at work is not disturbed and never sees it, so it goes to a second copy with the record so far.
@@ -589,9 +609,9 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     if (name === 'page') return page(w, ai, a);
     if (name === 'recall' || name === 'remember') {
       const s = mindOf(w); if (!s) throw new Error('This conversation is not in a space with a memory.');
-      if (name === 'remember') { const n = await vault.note(s.id, { text: String(a.text || ''), about: String(a.file || ''), by: ai, work: w.id }); await notesOf(s.id); emit('remembered', { sp: s.id, id: n.id, ai, t: n.text }); return 'Remembered. The user sees it and can remove it.'; }
+      if (name === 'remember') { const n = await vault.note(s.id, { text: String(a.text || ''), about: String(a.file || ''), kind: a.kind, supersedes: a.supersedes, by: ai, work: w.id }); await notesOf(s.id); emit('remembered', { sp: s.id, id: n.id, ai, t: n.text }); return n.replacedId ? `Remembered (superseded note ${n.replacedId}). The user sees it and can remove it.` : 'Remembered. The user sees it and can remove it.'; }
       const h = running.get(w.id), cwd = folderFor(w); await live?.flush(s.id); if (h?.wrote?.size) await vault.touch(s.id, [...h.wrote.values()].map(x => path.join(cwd, x.f)));
-      const r = await vault.ask(s.id, String(a.query || ''), { files: a.files, work: w.id, hits: true });
+      const r = await vault.ask(s.id, String(a.query || ''), { files: a.files, work: w.id, hits: true, mode: a.mode, to: a.to });
       if (r.hits?.length) emit('recalled', { sp: s.id, ai, ids: r.hits.map(x => `${x.kind[0] === 'p' ? 'k' : x.kind[0]}:${x.path}`) });
       return r.text + elsewhere(w, s);
     }
@@ -631,9 +651,9 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       const m = await runCheck(w, w.segs.at(-1), s.check, scope(running.get(w.id), signal)); return `${m.ok ? 'Passed.' : 'Failed.'}\n\n${m.out || '(It printed nothing.)'}`;
     }
     const part = t => { const near = a.find ? t.toLowerCase().indexOf(String(a.find).toLowerCase()) : -1, at = Math.max(0, Math.floor(Number(a.start)) || (near > 1000 ? near - 1000 : 0)); return `${at ? `(From character ${at})\n` : ''}${t.slice(at, at + REPORT)}${t.length > at + REPORT ? `\n\n(More follows. Call again with start ${at + REPORT}.)` : ''}`; };
-    if (name === 'read_work' && /^#?\d{1,6}$/.test(String(a.id).trim())) { const L = flat(w), n = Number(String(a.id).replace('#', '')), m = L[n - 1]; if (!m) throw new Error(`This chat has ${L.length} messages.`); return part(line(m, 0, L) || `${m.name || m.r}: ${m.t || ''}${m.out ? `\n${m.out}` : ''}`); }
-    if (name === 'read_work') { const own = flat(w).find(m => m.ref && m.ref === a.id); if (own) return part(own.t); }
-    if (name === 'read_work' && a.id === w.id) return part(flat(w).map(line).filter(Boolean).join('\n\n')); // its own chat is no secret
+    if (name === 'read_work' && /^#?\d{1,6}$/.test(String(a.id).trim())) { const L = flat(w), n = Number(String(a.id).replace('#', '')), m = L[n - 1]; if (!m) throw new Error(`This chat has ${L.length} messages.`); if (!thread && !closed) measure.lookup(w.id, kind(w, ai)); return part(line(m, 0, L) || `${m.name || m.r}: ${m.t || ''}${m.out ? `\n${m.out}` : ''}`); }
+    if (name === 'read_work') { const own = flat(w).find(m => m.ref && m.ref === a.id); if (own) { if (!thread && !closed) measure.lookup(w.id, kind(w, ai)); return part(own.t); } }
+    if (name === 'read_work' && a.id === w.id) { if (!thread && !closed) measure.lookup(w.id, kind(w, ai)); return part(flat(w).map(line).filter(Boolean).join('\n\n')); } // its own chat is no secret
     if (name === 'search_work' || name === 'read_work') {
       if (settings.edits !== 'full' && !(await approve(w, ai, { kind: 'tool', name: 'Look through your saved work', detail: String(a.query || ''), full: 'This AI will be able to read your other conversations in Plait, including ones you had with other AIs.' }, `${ai}|work`)).ok) throw new Error('The user said no.');
       if (name === 'read_work') { const x = get(String(a.id)); return `${x.t}\n\n${part(flat(x).map(line).filter(Boolean).join('\n\n'))}`; }
@@ -735,7 +755,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     return off;
   }
   // redo: when the message being edited was sent. It must still be the last one.
-  async function send({ id, sp = '', ai, text, files: extra = [], self = false, auto, steps, redo, thread, from }) {
+  async function send({ id, sp = '', ai, text, files: extra = [], self = false, auto, steps, redo, thread, from, _w }) {
     if (!AIS.includes(ai)) throw new Error('Unknown AI');
     text = String(text).trim();
     if (!text && extra.length) text = extra.length > 1 ? 'Look at the attached files.' : 'Look at the attached file.';
@@ -747,7 +767,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       same(); const h = running.get(id); if (h) { h.stopped = true; dropAsks(id); h.forEach(c => c.close()); await h.done; }
       off = structuredClone(same()); // a copy, so that nothing is lost when the message cannot be sent
     }
-    let plain = text, w = off || (id && get(id)), cmd = thread ? { cmd: 'thread', ref: thread, ai: threadOf(get(id), thread).ai, text } : from ? null : command(plain = lift(text, ai)) || mentions(text, ai) || teamwork(text, ai, AIS.filter(a => a !== ai && ready(a)));
+    let plain = text, w = off || _w || (id && get(id)), threadM = thread ? threadOf(w, thread) : null, cmd = thread ? { cmd: 'thread', ref: thread, ai: threadM.ai, text } : from ? null : command(plain = lift(text, ai)) || mentions(text, ai) || teamwork(text, ai, AIS.filter(a => a !== ai && ready(a)));
     if (cmd?.cmd === 'btw') { if (cmd.ai) ai = cmd.ai; if (!w) { text = cmd.text || text; cmd = null; } } // nothing to be beside yet
     if (off) off = rewind(w);
     const h = w && running.get(w.id);
@@ -790,7 +810,8 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     if (!thread) seg.m.push({ r: 'you', t: text, at: Date.now(), files: added.map(f => path.basename(f)), ...(cmd?.cmd === 'btw' && { btw: true }), ...(from && { from }) });
     w.at = Date.now(); w.limit = null; if (!self) delete w.resume;
     running.set(w.id, helper); emit('busy', [...running.keys()]); save(w); watchNow(); if (off) emit('open', { ...w, again: true });
-    const cwd = folderFor(w); helper.before = wide(cwd) ? null : changes.look(cwd); helper.cwd = cwd; helper.wrote = new Map(); helper.writes = 0; helper.near = new Set();
+    const cwd = folderFor(w), canWrite = !['ask', 'btw'].includes(cmd?.cmd) && (!threadM || !!(threadM.wrote && threadM.may?.length));
+    helper.before = !canWrite || wide(cwd) ? null : changes.look(cwd); helper.cwd = cwd; helper.wrote = new Map(); helper.writes = 0; helper.near = new Set();
     const over = (a, b) => { const x = path.relative(a, b); return !x.startsWith('..') && !path.isAbsolute(x); };
     for (const [k, h] of running) if (k !== w.id && h.near && (over(h.cwd, cwd) || over(cwd, h.cwd))) { h.near.add(helper); helper.near.add(h); }
     go(w, seg, ai, plain, cmd, added, before, helper, from).catch(e => { w.error = e.message; }).then(async () => { helper.shut = true; while (helper.sides.size) await Promise.all(helper.sides); }).finally(() => {
@@ -800,7 +821,8 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       }
       if (heads.has(w.id)) { try { const L = w.segs.flatMap((s, i) => i < helper.at[0] ? [] : i === helper.at[0] ? s.m.slice(helper.at[1]) : s.m); keepShown(w, [...L, ...w.segs.flatMap(s => s.m).filter(m => m.th && !L.includes(m) && m.say?.some(x => x.at >= helper.since))]); } catch { /* only pictures */ } const list = mine(helper, changes.compare(helper.before, helper.before && changes.look(cwd))), told = flat(w).length, ses = w.sessions[kind(w, ai)], a = list.length && 'undo:' + w.id + ':' + crypto.randomUUID(); if (a) store.set(a, list); store.del('wip:' + w.id);
         if (a) { const card = withPictures(w, filesCard(a, list)); if (spaceOf(w)?.check && helper.writes) card.check = helper.checked !== helper.writes ? 'none' : helper.passed ? 'passed' : 'failed'; seg.m.push(card); if (ses?.seen === told) ses.seen++; } }
-      dropAsks(w.id); if (helper.hands) emit('hands', { on: false }); if (heads.has(w.id)) save(w); running.delete(w.id); if (heads.has(w.id)) save(w); full.delete(w.id); emit('busy', [...running.keys()]); for (const sp of new Set([helper.sp, w.sp])) learn(sp, seen.has(sp) ? 400 : 3000); finish();
+      const finalSnap = heads.has(w.id) ? tail(w) : null;
+      dropAsks(w.id); if (helper.hands) emit('hands', { on: false }); running.delete(w.id); if (finalSnap && heads.has(w.id)) save(w, finalSnap); full.delete(w.id); emit('busy', [...running.keys()]); for (const sp of new Set([helper.sp, w.sp])) learn(sp, seen.has(sp) ? 400 : 3000); finish();
       // Nobody may be there to choose, so an automation passes the work on when an AI reaches its limit.
       const other = auto && w.limit && !helper.stopped && !closed && heads.has(w.id) && standIn(ai); if (other) { send({ id: w.id, ai: other, text: 'Continue this work.\n\n' + brief(w), auto }).catch(() => {}); return; }
       const next = !helper.stopped && !w.error && !w.limit && !closed && heads.has(w.id) && w.queue?.shift();
@@ -859,44 +881,49 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     }
     const at = kind(w, ai), held = holding(w, at), own = text.startsWith('/') && !cmd && !sk; let folded = false;
     // A chat that has grown long goes on from notes. Between two messages is the best moment: nothing is half done.
-    if (held && !own && fold.due(settings.compact, weigh(held))) { const f = tighten(w, at, 'auto'); folded = true; seg.m.push({ r: 'fold', t: '', at: f.at, ai, from: f.from, to: f.to }); save(w); }
+    if (held && !own && fold.due(fold.modeOf(settings, ai), weigh(held, ai))) { const f = tighten(w, at, 'auto'); folded = true; seg.m.push({ r: 'fold', t: '', at: f.at, ai, from: f.from, to: f.to }); save(w); }
     // Its own program has just shortened the chat with a summary of its own. What you asked for goes along once more, word for word.
     const again = !folded && held?.remind && !own; if (again) { delete held.remind; store.set('ctx:' + w.id, mindsOf(w.id)); }
     const hint = !own && !sk && !cmd && !helper.auto && heads.has(w.id) && canLead(ai) ? spark(text, settings.threads) : null, team0 = !own && !sk && !cmd && !from && !helper.auto && heads.has(w.id) && canLead(ai) ? crew.match(text, crew.able(w), flat(w).slice(0, before).filter(m => m.r === 'you' && !m.btw).map(m => m.t)) : []; if (team0.length) ask += `\n\n${crew.note(team0)}`; if (hint && (!team0.length || hint.id === 'big')) { ask += `\n\n${hint.text}`; helper.hint = hint.id; }
     if (from) ask = `(Plait: sent from the thread "${from.part}" (${NAME[from.ai] || from.ai}, id ${from.ref}) at the user's request. Carry this out in the main chat — do not pass it back to that thread.)\n\n${ask}`;
     const wants = cmd?.text || text, notes = session => session?.id && !again ? catchUp(w, at, before, HISTORY[settings.history], { ask: wants, look: true }).text : catchUp({ ...w, sessions: {} }, at, before, again ? 7000 : folded || mindsOf(w.id)[at]?.folded ? notesFor(mindsOf(w.id)[at]) : HISTORY[settings.history], { ask: wants, look: true }).text;
-    let r = await turn(w, seg, ai, async session => { const t = (await mindful(w, seg, at, wants, !session?.id)) + compose(ask, notes(session)); if (!session?.id) helper.first = estimate(t); return t; }, { helper });
-    if (helper.first && holding(w, at) && !holding(w, at).sent) { holding(w, at).sent = helper.first; store.set('ctx:' + w.id, mindsOf(w.id)); }
-    // The AI has stopped, but its agents may still be out, or something came too late for that answer. It goes on when there is something to read, and costs nothing until then.
-    while (r.ok && !r.cut && !helper.stopped) {
-      if (helper.posts.size) { helper.held.forEach(go => go()); await Promise.all(helper.posts); continue; }
-      helper.mail.push(...helper.sent); helper.sent.clear();
-      if (helper.mail.length) {
-        const L = helper.mail.splice(0), t = L.map(x => x.text).join('\n\n'), upTo = flat(w).length; if (w.sessions[at]?.id) w.sessions[at].seen = upTo; L.forEach(x => heard(w, x));
-        r = await turn(w, seg, ai, session => session?.id ? t : compose(t, catchUp({ ...w, sessions: {} }, at, upTo, HISTORY[settings.history], { look: true }).text), { helper });
-      } else if (helper.teams) await new Promise(go => { helper.wake = go; }); else break;
+    const msgTok = { in: 0, cached: 0, out: 0 }, addTok = t => { if (!t) return; msgTok.in += t.in || 0; msgTok.cached += t.cached || 0; msgTok.out += t.out || 0; };
+    try {
+      let r = await turn(w, seg, ai, async session => { const t = (await mindful(w, seg, at, wants, !session?.id)) + compose(ask, notes(session)); if (!session?.id) helper.first = estimate(t); return t; }, { helper }); addTok(r.tokens);
+      if (helper.first && holding(w, at) && !holding(w, at).sent) { holding(w, at).sent = helper.first; store.set('ctx:' + w.id, mindsOf(w.id)); }
+      // The AI has stopped, but its agents may still be out, or something came too late for that answer. It goes on when there is something to read, and costs nothing until then.
+      while (r.ok && !r.cut && !helper.stopped) {
+        if (helper.posts.size) { helper.held.forEach(go => go()); await Promise.all(helper.posts); continue; }
+        helper.mail.push(...helper.sent); helper.sent.clear();
+        if (helper.mail.length) {
+          const L = helper.mail.splice(0), t = L.map(x => x.text).join('\n\n'), upTo = flat(w).length; if (w.sessions[at]?.id) w.sessions[at].seen = upTo; L.forEach(x => heard(w, x));
+          r = await turn(w, seg, ai, session => session?.id ? t : compose(t, catchUp({ ...w, sessions: {} }, at, upTo, HISTORY[settings.history], { look: true }).text), { helper }); addTok(r.tokens);
+        } else if (helper.teams) await new Promise(go => { helper.wake = go; }); else break;
+      }
+      helper.shut = true;
+      if (r.ok && after) { const m = seg.m.findLast(m => m.r === 'ai'); if (m) m.t += after; }
+      if (r.ok && !helper.stopped && !seg.m.slice(helper.at[1] + 1).some(m => m.r !== 'you' && (m.t || ['tool', 'again'].includes(m.r)))) { w.error = `${NAME[ai]} sent an empty answer. Try again, or switch to another AI.`; return; }
+      if (r.cut) w.error = `${r.cut} You can let it continue.`;
+      if (r.ok && !r.cut && !w.limit) delete w.resume;
+      if (r.ok && w.sessions[at]?.id) w.sessions[at].seen = flat(w).length;
+      const s = spaceOf(w);
+      // A real failure is the most useful thing an AI can be shown, so it gets one try to repair it.
+      if (r.ok && !helper.stopped && s?.check && s.auto && helper.writes && helper.checked !== helper.writes) {
+        const m = await runCheck(w, seg, s.check, helper);
+        if (!m.ok && !helper.stopped) {
+          const fix = await turn(w, seg, ai, session => { const ask = `The check "${s.check}" failed after your changes:\n\n${m.out}\n\nFind the cause and fix it. If the check itself is wrong, or the fault was there before, say so and do not change the check to make it pass.`; return session?.id ? ask : compose(ask, catchUp({ ...w, sessions: {} }, at, Infinity, HISTORY[settings.history], { look: true }).text); }, { helper }); addTok(fix.tokens);
+          if (fix.ok && w.sessions[at]?.id) w.sessions[at].seen = flat(w).length;
+          if (fix.limit) w.limit = { ai, ...fix.limit }; else if (!fix.ok && !helper.stopped) w.error = fix.error;
+          if (fix.ok && !helper.stopped && helper.checked !== helper.writes) await runCheck(w, seg, s.check, helper);
+        } else if (w.sessions[at]?.id) w.sessions[at].seen = flat(w).length;
+      }
+      if (r.ok) return;
+      if (helper.stopped) return;
+      if (r.limit) w.limit = { ai, ...r.limit };
+      else w.error = r.error;
+    } finally {
+      if (!closed && !gone.has(w.id) && !dead.has(w) && (msgTok.in > 0 || msgTok.out > 0)) measure.turn(w.id, at, msgTok);
     }
-    helper.shut = true;
-    if (r.ok && after) { const m = seg.m.findLast(m => m.r === 'ai'); if (m) m.t += after; }
-    if (r.ok && !helper.stopped && !seg.m.slice(helper.at[1] + 1).some(m => m.r !== 'you' && (m.t || ['tool', 'again'].includes(m.r)))) { w.error = `${NAME[ai]} sent an empty answer. Try again, or switch to another AI.`; return; }
-    if (r.cut) w.error = `${r.cut} You can let it continue.`;
-    if (r.ok && !r.cut && !w.limit) delete w.resume;
-    if (r.ok && w.sessions[at]?.id) w.sessions[at].seen = flat(w).length;
-    const s = spaceOf(w);
-    // A real failure is the most useful thing an AI can be shown, so it gets one try to repair it.
-    if (r.ok && !helper.stopped && s?.check && s.auto && helper.writes && helper.checked !== helper.writes) {
-      const m = await runCheck(w, seg, s.check, helper);
-      if (!m.ok && !helper.stopped) {
-        const fix = await turn(w, seg, ai, session => { const ask = `The check "${s.check}" failed after your changes:\n\n${m.out}\n\nFind the cause and fix it. If the check itself is wrong, or the fault was there before, say so and do not change the check to make it pass.`; return session?.id ? ask : compose(ask, catchUp({ ...w, sessions: {} }, at, Infinity, HISTORY[settings.history], { look: true }).text); }, { helper });
-        if (fix.ok && w.sessions[at]?.id) w.sessions[at].seen = flat(w).length;
-        if (fix.limit) w.limit = { ai, ...fix.limit }; else if (!fix.ok && !helper.stopped) w.error = fix.error;
-        if (fix.ok && !helper.stopped && helper.checked !== helper.writes) await runCheck(w, seg, s.check, helper);
-      } else if (w.sessions[at]?.id) w.sessions[at].seen = flat(w).length;
-    }
-    if (r.ok) return;
-    if (helper.stopped) return;
-    if (r.limit) w.limit = { ai, ...r.limit };
-    else w.error = r.error;
   }
 
   /* ---------- automations ---------- */
@@ -1107,11 +1134,13 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     state: () => ({ settings, builtIn, services: SERVICES.map(({ url, gh, ...s }) => ({ ...s, can: !!url })), signing: apps?.now() || {}, servers: serverStates(), toolUpdates, works: [...heads.values()], bin: binList(), info, spent: spent(), busy: [...running.keys()], asks: [...asks.values()].map(a => a.show), autos, chats: { claude: chats('claude'), chatgpt: chats('chatgpt'), gemini: chats('gemini') } }),
     refresh, send: ({ thread, from, ...x }) => send(x), takeBack, tell, toMain, endThread, saveAuto, dropAuto, runAuto: id => runAuto(id), tick, forget(id) { const a = autos.find(x => x.id === id); if (a) { delete a.always; sayAutos(); } }, addProvider, saveServer, dropServer, checkServer, checkToolUpdates, updateTool, dropApp, addApp, setHands, async connectApp(id, install) { try { await connectApp(id, install === true); return { ok: true }; } catch (e) { if (e.need || e.no) return { need: e.need, no: e.no }; throw e; } }, cancelApp(id) { apps?.cancel(id); },
     serverText(id) { const s = settings.mcp.find(x => x.id === id); return s ? servers.line(s) : ''; },
-    dropProvider(id) { const p = provider(id); if (!p) return; keys.set(p, ''); const list = settings.custom.map(c => c.id === id ? { id, name: c.name, hue: c.hue, gone: true } : c); register(list); setSettings({ ...settings, custom: list, order: settings.order.filter(a => a !== id), spaces: settings.spaces.map(s => s.ai === id ? { ...s, ai: '' } : s) }); },
+    dropProvider(id) { const p = provider(id); if (!p) return; keys.set(p, ''); const list = settings.custom.map(c => c.id === id ? { id, name: c.name, hue: c.hue, gone: true } : c), { [id]: _c, ...compactOf } = settings.compactOf || {}; register(list); setSettings({ ...settings, custom: list, order: settings.order.filter(a => a !== id), spaces: settings.spaces.map(s => s.ai === id ? { ...s, ai: '' } : s), compactOf }); },
     async open(id) { viewing = id; if (isChat(id)) return showChat(id); emit('open', get(id)); },
     find: q => q.split(/\s+/).filter(x => /[\p{L}\p{N}]/u.test(x)).map(store.find),
     settings(s) {
       const { custom: _, mcp: on, apps: _own, handVers: _hv, ...rest } = s, was = settings; // other AIs and tool versions are changed only through their own safe handlers
+      if (rest.compact !== undefined && !fold.okMode(rest.compact)) rest.compact = settings.compact;
+      if (rest.compactOf !== undefined) rest.compactOf = rest.compactOf && typeof rest.compactOf === 'object' && !Array.isArray(rest.compactOf) ? Object.fromEntries(Object.entries(rest.compactOf).filter(([, v]) => fold.okMode(v))) : {};
       settings = { ...settings, ...rest }; if (on) settings.mcp = settings.mcp.map(m => ({ ...m, on: on.find(x => x.id === m.id)?.on ?? m.on })); store.set('settings', settings); // a server's command is changed only through saveServer
       let binMoved = false;
       for (const s of was.spaces) if (s.folder && !settings.spaces.some(x => x.id === s.id)) {
@@ -1157,21 +1186,22 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       return h;
     },
     purge(id) {
-      if (id != null) { if (!bin.has(id)) return false; store.together(() => { stayGone([bin.get(id)]); store.purge(id); store.del('ctx:' + id); }); shots.drop(id); bin.delete(id); sayBin(); return true; }
+      if (id != null) { if (!bin.has(id)) return false; store.together(() => { stayGone([bin.get(id)]); store.purge(id); store.del('ctx:' + id); }); shots.drop(id); measure.drop(id); bin.delete(id); sayBin(); return true; }
       const ids = [...new Set([...bin.keys(), ...store.keys('bin:').map(k => k.slice(4))])];
       if (!ids.length) return false;
-      store.together(() => { stayGone([...bin.values()]); for (const k of ids) { store.purge(k); store.del('ctx:' + k); } }); for (const k of ids) shots.drop(k);
+      store.together(() => { stayGone([...bin.values()]); for (const k of ids) { store.purge(k); store.del('ctx:' + k); } }); for (const k of ids) { shots.drop(k); measure.drop(k); }
       bin.clear(); sayBin(); return true;
     },
     preview(id, ai) { if (isChat(id)) return { brief: '', count: 0, tokens: 0 }; const w = get(id), at = kind(w, ai), c = catchUp(w.sessions[at]?.id ? w : { ...w, sessions: {} }, at, Infinity, HISTORY[settings.history], { look: true }); return { brief: brief(w), count: c.count, older: c.dropped || 0, tokens: estimate(c.text) }; },
     // What an AI holds of this chat, for the mark in the message box.
     context(id, ai) {
       if (!Object.hasOwn(info, ai)) return null; const size0 = a => store.get('sizes', {})[a] || store.get('sizes', {})[a + ':light'] || info[a].models.find(m => m.id === modelFor(a))?.room || 0;
+      const cMode = fold.modeOf(settings, ai), off = cMode === 'off', topOf = c => { const t = fold.ceiling(c); return Number.isFinite(t) ? t : 0; };
       // Nothing measured yet. new: this AI holds nothing of the chat. old: it does, but its program has not said how much since Plait can ask.
-      const blank = (guess, used) => { const size = size0(ai), c = { size }; return { ai, guess, used, size, parts: [], mode: settings.compact, fold: settings.compact === 'off' ? 0 : fold.point(settings.compact, c), auto: fold.point('auto', c), own: 0, next: 0, folds: [], others: [], busy: running.has(id) }; };
-      if (!id) return blank('new', 0); if (isChat(id) || !heads.has(id)) return blank('old', 0); const w = get(id), all = mindsOf(id), of = a => { const at = kind(w, a), c = all[at]; return c && (c.folded || holding(w, at)) ? { at, c } : null; }, x = of(ai); if (!x) return w.sessions[kind(w, ai)]?.id ? blank('old', estimate(flat(w).map(m => m.t || '').join(' '))) : blank('new', 0); const { at, c } = x, off = settings.compact === 'off';
+      const blank = (guess, used) => { const size = size0(ai), c = { size, ai }; return { ai, guess, used, size, parts: [], mode: cMode, fold: off ? 0 : fold.point(cMode, c), auto: fold.point('auto', c), top: topOf(c), own: 0, next: 0, folds: [], others: [], busy: running.has(id) }; };
+      if (!id) return blank('new', 0); if (isChat(id) || !heads.has(id)) return blank('old', 0); const w = get(id), all = mindsOf(id), of = a => { const at = kind(w, a), c = all[at]; return c && (c.folded || holding(w, at)) ? { at, c } : null; }, x = of(ai); if (!x) return w.sessions[kind(w, ai)]?.id ? blank('old', estimate(flat(w).map(m => m.t || '').join(' '))) : blank('new', 0); const { at, c } = x, wC = weigh(c, ai);
       const unseen = (a, at) => catchUp(w, at, Infinity, 4000).count, fixed = fixedOf(c), parts = c.parts || (c.base && c.sent && fixed < c.used ? [{ id: 'messages', tokens: c.used - fixed }, { id: 'instructions', tokens: fixed }] : []);
-      return { ai, used: c.used, size: c.size || 0, at: c.at, parts, mode: settings.compact, fold: off ? 0 : fold.point(settings.compact, weigh(c)), auto: fold.point('auto', weigh(c)), own: c.auto || 0, next: c.folded ? c.used : Math.min(c.used, fixed + estimate(catchUp({ ...w, sessions: {} }, at, Infinity, notesFor(c), { look: true }).text)), folds: c.folds || [], busy: running.has(id),
+      return { ai, used: c.used, size: c.size || 0, at: c.at, parts, mode: cMode, fold: off ? 0 : fold.point(cMode, wC), auto: fold.point('auto', wC), top: topOf(wC), own: c.auto || 0, next: c.folded ? c.used : Math.min(c.used, fixed + estimate(catchUp({ ...w, sessions: {} }, at, Infinity, notesFor(c), { look: true }).text)), folds: c.folds || [], busy: running.has(id),
         others: AIS.filter(a => a !== ai).flatMap(a => { const y = of(a); return y ? [{ ai: a, used: y.c.used, size: y.c.size || 0, unseen: unseen(a, y.at) }] : []; }) };
     },
     // For keeping the programs up to date: nothing may work with this one (including added providers backed by that program's kind). peek: only look, and let nothing go.
@@ -1198,7 +1228,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       emit('works', [...heads.values()]); if (purged) sayBin(); return { added, updated };
     },
     wipe() {
-      for (const id of heads.keys()) gone.add(id);
+      for (const id of heads.keys()) { gone.add(id); measure.drop(id); }
       for (const w of full.values()) dead.add(w);
       const had = running.size > 0;
       for (const id of [...running.keys()]) this.stop(id);
@@ -1253,7 +1283,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     // What a space remembers, as points and links. look: also check for what changed, which is told afterwards.
     async memory(sp, look) { if (!mindOf({ sp })) return null; if (look) learn(sp, 0); const m = await vault.map(sp); for (const n of m.nodes) if (n.kind === 'chat') n.ref.ais = [...new Set(heads.get(n.ref.work)?.segs.map(s => s.ai))]; return m; },
     async dropNote(sp, id) { const n = (await vault.notes(sp)).find(x => x.id === id); if (!n) return null; await vault.dropNote(sp, id); await notesOf(sp); return n; },
-    async addNote(sp, n) { if (!mindOf({ sp })) return; await vault.note(sp, { text: String(n.text || ''), by: String(n.by || ''), about: String(n.about || ''), work: String(n.work || '') }); await notesOf(sp); },
+    async addNote(sp, n) { if (!mindOf({ sp })) return; await vault.note(sp, { text: String(n.text || ''), by: String(n.by || ''), about: String(n.about || ''), work: String(n.work || ''), ...(n.kind && { kind: n.kind }), ...(n.supersedes && { supersedes: String(n.supersedes) }) }); await notesOf(sp); },
     close() { if (closed) return; clearInterval(clock); running.forEach(h => { h.stopped = true; }); for (const w of full.values()) if (heads.has(w.id)) store.set('work:' + w.id, w); closed = true; bg.close(); live?.close(); apps?.close(); mcp.close(); learning.forEach(clearTimeout); vault?.close(); warm.forEach(c => { clearTimeout(c.timer); c.close(); }); sync?.close(); ais.killAll?.(); hub.close(); store.close(); },
   };
 }

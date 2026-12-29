@@ -15,8 +15,9 @@ const gauge = (() => {
   const at = (id, ai) => { const n = `${id}|${ai}`; if (!seen.has(n)) { if (seen.size > 200) seen.clear(); seen.set(n, { key: null, run: 0, d: null }); } return seen.get(n); };
 
   /* ---------- asking the engine, once for each state ---------- */
+  const eff = a => S.settings.compact === 'off' ? 'off' : S.settings.compactOf?.[a] ?? S.settings.compact;
   function load(w, ai) {
-    const e = at(w.id, ai), state = `${w.segs.length}.${w.segs.reduce((n, s) => n + s.m.length, 0)}.${S.settings.compact}`; if ((!w.full && !w.none) || e.key === state) return e;
+    const e = at(w.id, ai), state = `${w.segs.length}.${w.segs.reduce((n, s) => n + s.m.length, 0)}.${eff(ai)}`; if ((!w.full && !w.none) || e.key === state) return e;
     e.key = state; const run = ++e.run;
     plait.context(w.id, ai).then(d => {
       if (run !== e.run) return; e.d = d?.used > 0 || d?.guess ? d : null; if (e.d && d.mode === 'auto' && d.fold > 0) usual.set(`${ai}|${d.size}`, d.fold);
@@ -57,12 +58,20 @@ const gauge = (() => {
   }
   // Steps are round numbers, about a hundred for any window. Below the notes themselves a knot would never come loose.
   function range(d) {
-    const raw = d.size / 100, ten = 10 ** Math.floor(Math.log10(raw)), step = Math.max(1, ([1, 2, 5].find(x => x * ten >= raw) || 10) * ten), max = Math.max(step, Math.floor(d.size * .95 / step) * step);
-    return { step, max, min: Math.max(step, Math.min(max - step, Math.ceil(Math.max(d.size * .1, (d.next || 0) * 1.25) / step) * step)) };
+    const raw = d.size / 100, ten = 10 ** Math.floor(Math.log10(raw)), step = Math.max(1, ([1, 2, 5].find(x => x * ten >= raw) || 10) * ten);
+    const lim = d.top > 0 ? Math.min(d.size, d.top) : Math.min(d.size * .85, d.own > 0 ? d.own * .95 : Infinity), max = Math.max(1, Math.round(lim));
+    return { step, max, min: Math.max(1, Math.min(max, Math.ceil(Math.max(d.size * .1, (d.next || 0) * 1.25) / step) * step)) };
   }
   async function set(v) {
     clearTimeout(due); due = 0; held = false; const e = at(cid(), now); if (e.d && v === mode(e.d)) return fill();
-    S.settings.compact = v; if (e.d) e.d = { ...e.d, mode: v, fold: v === 'off' ? 0 : v === 'auto' ? usually(e.d) : v }; fill();
+    S.settings.compactOf ||= {};
+    if (S.settings.compact === 'off' && v !== 'off') {
+      S.settings.compact = 'auto';
+      for (const a of S.settings.order) if (a !== now) S.settings.compactOf[a] = 'off';
+    }
+    S.settings.compactOf[now] = v;
+    if (e.d) { const lim = e.d.top > 0 ? e.d.top : Infinity; e.d = { ...e.d, mode: v, fold: v === 'off' ? 0 : v === 'auto' ? usually(e.d) : Math.min(lim, v) }; }
+    fill();
     try { await saveSettings(); } catch (x) { oops(x); } if (now) paint(now);
   }
   function wire(p, d) {
@@ -98,7 +107,7 @@ const gauge = (() => {
     const size = d.size > 0 ? d.size : 0, P = kinds(d), v = chosen(d), me = esc(who()), of = size || d.used, busy = S.busy.includes(R.id), little = d.next > 0 && d.next >= d.used * .85, last = d.folds?.at(-1), others = (d.others || []).filter(o => AI[o.ai] && o.ai !== now);
     const tied = tying.has(key()), no = tied ? 'Compacting now.' : busy ? `${me} is working. You can compact when this answer is done.` : little ? `${me} already holds little, so there is nothing to gain.` : '', why = no ? ` title="${no}"` : '', auto = usually(d), { min, max } = size ? range(d) : {};
     const knot = size ? `${auto ? `<span class="ctxa" style="left:${share(auto, size)}%" aria-hidden="true"></span>` : ''}${d.own > 0 && d.own < size ? `<span class="ctxo" style="left:${share(d.own, size)}%" title="${me}’s own program compacts here"></span>` : ''}<span class="ctxv" aria-hidden="true"></span><div class="ctxk" role="slider" tabindex="0" aria-label="Where Plait compacts" aria-valuemin="${min}" aria-valuemax="${max}" data-v="${v}"><svg viewBox="0 0 24 34" aria-hidden="true"><path d="${TURNS}"/><path d="${TURNS}"/></svg></div>` : '';
-    const itself = `<section><div class="ctxr"><span><b>Compact by itself</b> <span class="soft">for every AI and chat</span></span><button class="switch" role="switch" aria-checked="${v !== 'off'}" aria-label="Compact by itself, for every AI and chat" data-a="ctxBy"><i></i></button></div><p class="soft ctxy">${esc(tell(d, v))}</p>${typeof v === 'number' ? '<button class="lk" data-a="ctxAuto">Back to Auto</button>' : ''}</section>`;
+    const itself = `<section><div class="ctxr"><span><b>Compact by itself</b> <span class="soft">for ${me}, in every chat</span></span><button class="switch" role="switch" aria-checked="${v !== 'off'}" aria-label="Compact by itself, for ${me}, in every chat" data-a="ctxBy"><i></i></button></div><p class="soft ctxy">${esc(tell(d, v))}</p>${typeof v === 'number' ? '<button class="lk" data-a="ctxAuto">Back to Auto</button>' : ''}</section>`;
     if (d.guess) return `<h2>What ${me} holds now</h2><p class="ctxn"><b>${d.guess === 'new' ? 'Nothing yet' : 'Not measured yet'}</b>${size ? `, of ${tk(size)} tokens` : ''}</p>
       <div class="ctxt${size ? '' : ' blind'}">${strand([], 0)}${knot}</div><p class="soft">${d.guess === 'new' ? `The cord fills up as this chat grows. ${me} goes on from short notes before it gets too full.` : `This chat is older than the cord. After ${me}’s next answer you see what fills it.`}</p>${size ? itself : ''}`;
     return `<h2>What ${me} holds now</h2><p class="ctxn" title="A token is a piece of a word. 1,000 tokens are about 750 English words."><b>${tk(d.used)}</b> ${size ? `of ${tk(size)} tokens<em>${per(d.used, size)}</em>` : 'tokens'}</p>

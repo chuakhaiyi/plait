@@ -32,6 +32,15 @@ const draft = () => drafts[page()] ||= { t: '', f: [] };
 function keepDraft() { const d = draft(), t = $('ask').value; if (d.t !== t) { d.t = t; d.at = Date.now(); } clearTimeout(keepDraft.t); keepDraft.t = setTimeout(storeDrafts, 400); }
 function storeDrafts() { const L = Object.entries(drafts).filter(([, d]) => d.t || d.f.length || d.redo).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 40); try { localStorage.drafts = JSON.stringify(Object.fromEntries(L)); } catch { /* full: kept until Plait closes */ } }
 addEventListener('beforeunload', () => { if ($('ask')) keepDraft(); storeDrafts(); });
+// The AI chosen for a chat, kept apart from drafts so sending or clearing a draft never forgets it.
+const chatAis = (() => { try { const x = JSON.parse(localStorage.chatAi || '{}'); return x && typeof x === 'object' && !Array.isArray(x) ? x : {}; } catch { return {}; } })();
+function storeAis() { const L = Object.entries(chatAis).filter(([, x]) => x?.ai).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 200), keep = new Set(L.map(([id]) => id)); for (const id of Object.keys(chatAis)) if (!keep.has(id)) delete chatAis[id]; try { localStorage.chatAi = JSON.stringify(Object.fromEntries(L)); } catch { /* full: kept until Plait closes */ } }
+const keptAi = id => chatAis[id]?.ai || '';
+function keepAi(id, ai) { if (!id || !ai) return; chatAis[id] = { ai, at: Date.now() }; storeAis(); }
+function dropAi(id) { if (!(id in chatAis)) return; delete chatAis[id]; storeAis(); }
+function clearAis() { const ids = Object.keys(chatAis); if (!ids.length) return; for (const id of ids) delete chatAis[id]; try { delete localStorage.chatAi; } catch { /* only a preference */ } }
+// Forget choices for chats that are no longer here or in the list of synced chats.
+const pruneAis = () => { const ids = new Set([...works.keys(), ...chats().map(c => c.id)]), out = Object.keys(chatAis).filter(id => !ids.has(id)); if (!out.length) return; for (const id of out) delete chatAis[id]; storeAis(); };
 const clip = (s, n) => (s = String(s).replace(/\s+/g, ' ').trim()).length > n ? s.slice(0, n - 1) + '…' : s;
 const oops = e => toast(String(e.message || e).replace(/^Error invoking remote method '\w+': (Error: )?/, ''));
 
@@ -50,7 +59,8 @@ function guess(t) {
 function plan() {
   const t = $('ask')?.value || '', sp = pick.sp !== undefined ? space(pick.sp) : R.v === 'space' ? space(R.id) : guess(t);
   const first = R.v === 'work' && S.info[last(work())] ? last(work()) : sp?.ai && !S.settings.off[sp.ai] ? sp.ai : order()[0] || S.settings.order[0];
-  return { t, sp, first, ai: pick.ai || ((R.v === 'work' && S.info[last(work())]) || usable(first) ? first : S.settings.order.find(usable) || first) };
+  const kept = R.v === 'work' && keptAi(R.id);
+  return { t, sp, first, ai: pick.ai || (kept && liveAI(kept) && usable(kept) ? kept : (R.v === 'work' && S.info[last(work())]) || usable(first) ? first : S.settings.order.find(usable) || first) };
 }
 function why(p) {
   const w = R.v === 'work' && work(), st = info(p.ai).state, l = outUntil(p.ai);
@@ -338,13 +348,14 @@ async function send() {
   if (/^\/compact$/i.test(draft().t.trim())) { drafts[page()] = { t: '', f: draft().f }; storeDrafts(); $('ask').value = ''; $('slash').classList.remove('open'); paint(); return R.v === 'work' ? act.ctxNow() : toast('There is no chat to compact here yet.'); }
   const p = plan(), re = redoing(); if (!re && R.v === 'work' && S.busy.includes(R.id)) {
     if (!p.t.trim() && !draft().f.length) return plait.stop(R.id); const key = page();
-    try { await plait.send({ id: R.id, ai: p.ai, text: p.t, files: draft().f }); drafts[key] = { t: '', f: [] }; storeDrafts(); if ($('ask') && page() === key) $('ask').value = ''; draw(); $('main').scrollTop = 1e7; } catch (e) { oops(e); } return;
+    try { await plait.send({ id: R.id, ai: p.ai, text: p.t, files: draft().f }); dropAi(R.id); drafts[key] = { t: '', f: [] }; storeDrafts(); if ($('ask') && page() === key) $('ask').value = ''; draw(); $('main').scrollTop = 1e7; } catch (e) { oops(e); } return;
   }
   if (!p.t.trim() && !draft().f.length) return;
   document.querySelector('.send').classList.add('fly'); $('slash').classList.remove('open');
   const from = R.v === 'work' ? last(work()) : null, key = page(), sent = draft().f;
   try {
     const id = await plait.send({ id: R.v === 'work' ? R.id : undefined, sp: p.sp?.id || '', ai: p.ai, text: p.t, files: sent, redo: re?.at });
+    dropAi(id); if (R.v === 'work' && R.id !== id) dropAi(R.id);
     drafts[key] = re ? { t: re.t, f: re.f, at: Date.now() } : { t: '', f: [] }; storeDrafts(); pick = {}; if ($('ask') && page() === key) $('ask').value = drafts[key].t; if (!works.get(id)?.full) return act.work(id); fresh = from && from !== last(works.get(id)); R = { v: 'work', id }; draw(!from); $('main').scrollTop = 1e7; $('ask')?.focus();
   } catch (e) { oops(e); document.querySelector('.send')?.classList.remove('fly'); }
 }
@@ -381,7 +392,7 @@ const act = {
   thread(v) { view.thread(R.id, v); },
   ai(v, el) {
     const c = plan().ai, note = a => { const l = outUntil(a), w = tight(a); return info(a).state === 'signin' ? 'Sign in first' : info(a).state === 'missing' ? 'Not installed' : info(a).state === 'error' ? 'Did not answer the last check' : l ? `Out ${until(l)}` : w ? `${w.left}% left, ${k(todayTokens(a))} tokens today` : `${k(todayTokens(a))} tokens today`; };
-    pop(el, order().map(a => op(a, `<span class="ai ${a}">${ic(a)}</span>`, AI[a], note(a), a === c)).join('') + (info(c).models.length ? `<label class="lbl" for="mdl">${AI[c]} model</label><select class="fld" id="mdl"><button><selectedcontent></selectedcontent></button><div class="ops">${modelOps(c)}</div></select>` : ''), x => { pick.ai = x; shut(); paint(); $('ask').focus(); });
+    pop(el, order().map(a => op(a, `<span class="ai ${a}">${ic(a)}</span>`, AI[a], note(a), a === c)).join('') + (info(c).models.length ? `<label class="lbl" for="mdl">${AI[c]} model</label><select class="fld" id="mdl"><button><selectedcontent></selectedcontent></button><div class="ops">${modelOps(c)}</div></select>` : ''), x => { pick.ai = x; if (R.v === 'work') x === last(work()) ? dropAi(R.id) : keepAi(R.id, x); shut(); paint(); $('ask').focus(); });
     if ($('mdl')) $('mdl').onchange = e => { S.settings.models[c] = e.target.value; saveSettings(); };
   },
   sp(v, el) { const c = plan().sp?.id; pop(el, S.settings.spaces.map(s => op(s.id, spIcon(s), esc(s.name), '', s.id === c)).join('') + op('', spIcon(), 'Unfiled', '', !c), x => { pick.sp = x; shut(); paint(); $('ask').focus(); }); },
@@ -406,10 +417,10 @@ const act = {
     });
     if (!$('wt')) return; $('wt').onchange = e => change(w.id, { t: e.target.value.trim() || w.t });
   },
-  async drop(id) { try { const kept = await plait.remove(id), moved = R.v === 'work' && R.id === id; if (moved) R = { v: 'space', id: space(kept.sp) ? kept.sp : '' }; draw(moved); toast('Moved to Deleted chats.', () => act.restore(kept.id)); } catch (e) { oops(e); } }, known: id => chats().find(c => c.id === id),
+  async drop(id) { try { const kept = await plait.remove(id), moved = R.v === 'work' && R.id === id; dropAi(id); if (moved) R = { v: 'space', id: space(kept.sp) ? kept.sp : '' }; draw(moved); toast('Moved to Deleted chats.', () => act.restore(kept.id)); } catch (e) { oops(e); } }, known: id => chats().find(c => c.id === id),
   async restore(v) { try { if (await plait.restore(v)) toast('Restored.'); } catch (e) { oops(e); } },
-  async purge(v) { if (!await sure('Delete this chat permanently?', 'This cannot be undone. Files the AIs made stay in the folder.', 'Delete permanently', true)) return; try { if (await plait.purge(v)) toast('Deleted permanently.'); } catch (e) { oops(e); } },
-  async purgeAll() { const n = (S.bin || []).length; if (!n) return; if (!await sure(n === 1 ? 'Delete 1 chat permanently?' : `Delete all ${n} chats permanently?`, 'This cannot be undone. Files the AIs made stay in the folder.', 'Delete permanently', true)) return; try { if (await plait.purge()) toast('Deleted chats emptied.'); } catch (e) { oops(e); } },
+  async purge(v) { if (!await sure('Delete this chat permanently?', 'This cannot be undone. Files the AIs made stay in the folder.', 'Delete permanently', true)) return; try { if (await plait.purge(v)) { dropAi(v); toast('Deleted permanently.'); } } catch (e) { oops(e); } },
+  async purgeAll() { const ids = (S.bin || []).map(w => w.id), n = ids.length; if (!n) return; if (!await sure(n === 1 ? 'Delete 1 chat permanently?' : `Delete all ${n} chats permanently?`, 'This cannot be undone. Files the AIs made stay in the folder.', 'Delete permanently', true)) return; try { if (await plait.purge()) { ids.forEach(dropAi); toast('Deleted chats emptied.'); } } catch (e) { oops(e); } },
   newsp() { const L = S.settings.spaces.length; S.settings.slim = false; const id = addSpace('New space', SP[L % SP.length], HUE[L % HUE.length]); R = { v: 'space', id }; draw(1); openEditor(id); },
   first(v) { const [n, i, h] = v.split('|'); R = { v: 'space', id: addSpace(n, i, +h) }; draw(1); $('ask').focus(); },
   editsp(v) { if (S.settings.slim && !(R.v === 'space' && R.id === v)) { R = { v: 'space', id: v }; draw(1); } openEditor(v); },
@@ -434,15 +445,15 @@ const act = {
     try {
       await plait.edit(w.id, { queue: w.queue.map((_, i) => i).filter(i => i !== +v) });
       const t = putBack(q.text, q.files);
-      if (q.ai) pick.ai = q.ai;
+      if (q.ai) { pick.ai = q.ai; keepAi(w.id, q.ai); }
       const box = $('ask'); if (box) { box.value = t; box.focus(); box.setSelectionRange(t.length, t.length); }
       paint();
     } catch (e) { oops(e); }
   },
   // Sent, but not read yet. It comes back whole, or not at all.
-  async backNow(v) { try { const q = await plait.takeBack(R.id, v); if (!q) return toast('It was just read. Use “Recall & edit” in the chat to change it.'); const t = putBack(q.text, q.files), box = $('ask'); if (q.ai) pick.ai = q.ai; if (box) { box.value = t; box.focus(); box.setSelectionRange(t.length, t.length); } paint(); } catch (e) { oops(e); } },
+  async backNow(v) { const id = R.id; try { const q = await plait.takeBack(id, v); if (!q) return toast('It was just read. Use “Recall & edit” in the chat to change it.'); const t = putBack(q.text, q.files), box = $('ask'); if (q.ai) { pick.ai = q.ai; keepAi(id, q.ai); } if (box) { box.value = t; box.focus(); box.setSelectionRange(t.length, t.length); } paint(); } catch (e) { oops(e); } },
   async dropNow(v) { try { const q = await plait.takeBack(R.id, v); q ? toast('Taken back.', () => act.sendAgain(q)) : toast('It was just read, so it is in the chat now.'); } catch (e) { oops(e); } },
-  async sendAgain(q) { try { await plait.send({ id: R.id, ai: q.ai, text: q.text, files: q.files }); } catch (e) { oops(e); } },
+  async sendAgain(q) { try { await plait.send({ id: R.id, ai: q.ai, text: q.text, files: q.files }); dropAi(R.id); } catch (e) { oops(e); } },
   // The AI stops, so it does not go on with something you are changing. Cancel leaves the chat as it is.
   recall() {
     const w = work(), m = w && !w.chat && lastYou(w); if (!m) return; if (redoing()) return $('ask').focus();
@@ -450,10 +461,10 @@ const act = {
     putDraft({ t: m.t, f: (m.files || []).map(n => w.files.findLast(x => x.name === n)?.path).filter(Boolean), redo: { at: m.at, t, f } });
   },
   unrecall() { const r = redoing(); if (r) putDraft({ t: r.t, f: r.f }); },
-  async unwait(v) { const w = work(), q = w.queue[+v]; try { await plait.edit(w.id, { queue: w.queue.map((_, i) => i).filter(i => i !== +v), error: null }); await plait.send({ id: w.id, ai: q.ai, text: q.text, files: q.files }); } catch (e) { oops(e); } },
+  async unwait(v) { const w = work(), q = w.queue[+v]; try { await plait.edit(w.id, { queue: w.queue.map((_, i) => i).filter(i => i !== +v), error: null }); await plait.send({ id: w.id, ai: q.ai, text: q.text, files: q.files }); dropAi(w.id); } catch (e) { oops(e); } },
   nextai(v) { pick.next = v; draw(); }, wait() { plait.edit(R.id, { limit: null }); }, clearErr() { plait.edit(R.id, { error: null }); },
-  async cont(v) { const id = R.id, text = $('brief').value; pick = {}; fresh = true; try { await plait.send({ id, ai: v, text: 'Continue this work.\n\n' + text }); } catch (e) { oops(e); } },
-  async retry() { const w = work(), m = w.segs.at(-1).m.findLast(m => m.r === 'you' && !m.btw); try { await plait.send({ id: w.id, ai: plan().ai, text: cutOff(w) ? 'Your answer broke off. Continue exactly where you stopped. Check the files first if you were changing any.' : m.t }); } catch (e) { oops(e); } },
+  async cont(v) { const id = R.id, text = $('brief').value, was = keptAi(id); pick = {}; dropAi(id); fresh = true; try { await plait.send({ id, ai: v, text: 'Continue this work.\n\n' + text }); } catch (e) { if (was) keepAi(id, was); oops(e); } },
+  async retry() { const w = work(), m = w.segs.at(-1).m.findLast(m => m.r === 'you' && !m.btw); try { await plait.send({ id: w.id, ai: plan().ai, text: cutOff(w) ? 'Your answer broke off. Continue exactly where you stopped. Check the files first if you were changing any.' : m.t }); dropAi(w.id); } catch (e) { oops(e); } },
   undo() { $('toast').classList.remove('on'); toast.undo?.(); toast.undo = null; },
   openAlert(v) { dropAlert(v); act.work(v); },
   dropAlert(v) { dropAlert(v); },
@@ -507,9 +518,19 @@ dark.addEventListener('change', () => nav());
 const made = new Map(), blocks = (text, i, L) => { const end = i === L.length - 1, raw = end ? reading.mend(text) : text, at = (end ? `${raw}\0` : raw) + (raw.includes('![') ? R.id : ''); let h = made.get(at); if (!h) { h = md(raw, { live: true, end }); if (made.size > 300) made.clear(); made.set(at, h); } return h; };
 let want = null; // the work asked for; only one work keeps its messages in this window
 const opened = w => { for (const [id, x] of works) if (x.chat && id !== w?.id) works.delete(id); for (const x of works.values()) if (x.full && x.id !== w?.id && !S.busy.includes(x.id)) { x.segs = x.segs.map(s => ({ ai: s.ai, m: [] })); x.full = false; } };
+const sameMsg = (a, b) => a && b && !a.live && !b.live && a.r === b.r && (a.r === 'ai' || (a.r === 'aside' && !a.th && !b.th && a.error === b.error && (a.wrote?.length || 0) === (b.wrote?.length || 0))) && a.at === b.at && a.t === b.t && a.cut === b.cut && a.note === b.note && (a.shown?.length || 0) === (b.shown?.length || 0) && (a.tokens?.out || 0) === (b.tokens?.out || 0);
 function merge(d) {
   stale(); const w = works.get(d.id); if (!w?.full && !(d.from && !d.from[0] && !d.from[1])) return works.set(d.id, { ...d, full: false, segs: d.segs.map(s => ({ ai: s.ai, m: [] })) });
-  const segs = w?.full ? w.segs : []; if (d.from) { segs.length = Math.min(segs.length, d.segs.length); d.segs.forEach((s, i) => { if (i < d.from[0]) return; if (i > d.from[0] || !segs[i]) segs[i] = s; else segs[i].m = [...segs[i].m.slice(0, d.from[1]), ...s.m]; }); }
+  const segs = w?.full ? w.segs : [];
+  if (d.from) {
+    segs.length = Math.min(segs.length, d.segs.length);
+    d.segs.forEach((s, i) => {
+      if (i < d.from[0]) return;
+      if (i > d.from[0] || !segs[i]) { const old = segs[i]?.m || []; segs[i] = { ...s, m: s.m.map((m, k) => sameMsg(old[k], m) ? old[k] : m) }; }
+      else { const prev = segs[i].m, at = d.from[1]; segs[i].m = [...prev.slice(0, at), ...s.m.map((m, k) => sameMsg(prev[at + k], m) ? prev[at + k] : m)]; }
+    });
+  }
+  if (d.patch) for (const p of d.patch) if (segs[p.s]?.m) segs[p.s].m[p.m] = p.item;
   works.set(d.id, { ...d, segs, full: true });
 }
 const moving = new Set(); let queued = false;
@@ -565,10 +586,21 @@ plait.on((type, d) => {
   if (type === 'delta') { const m = works.get(d.id)?.segs[d.s]?.m[d.m]; if (!m) return; delete thought[d.id]; if (d.say !== undefined) { const x = m.say?.[d.say]; if (x) x.t += d.t; } else m.t += d.t; if (m.th) { if (R.v === 'work' && R.id === d.id) { threads.soon(); side.soon(); view.tick(m.ref); } return; } if (R.v === 'work' && R.id === d.id) { moving.add(`m-${d.s}-${d.m}`); if (!queued) { queued = true; setTimeout(requestAnimationFrame, 40, flush); } } return; }
   if (type === 'open') { if (d.again) { if (R.v !== 'work' || R.id !== d.id) return; works.set(d.id, { ...d, full: true }); return draw(); } opened(d); works.set(d.id, { ...d, full: true }); stale(); if (want === d.id) { want = null; R = { v: 'work', id: d.id }; dropAlert(d.id); draw(1); } return; }
   if (type === 'think') { thought[d.id] = ((thought[d.id] || '') + d.t).slice(-20000); if (R.v === 'work' && R.id === d.id) { thought.due ||= setTimeout(() => { thought.due = 0; paintNow(); }, 90); } return; }
-  if (type === 'work') { const own = () => works.get(d.id)?.segs.at(-1)?.m.filter(m => !m.th && m.r !== 'plan').length, n = own(); merge(d); if (own() !== n) delete thought[d.id]; if (here(d.id) && !fixed()) draw(); else if (R.v === 'bin') nav(); return; }
+  if (type === 'work') {
+    const prev = works.get(d.id), own = () => works.get(d.id)?.segs.at(-1)?.m.filter(m => !m.th && m.r !== 'plan').length, n = own();
+    const total = w => w?.segs?.reduce((k, s) => k + (s.m?.length || 0), 0) || 0, before = total(prev);
+    merge(d);
+    const cur = works.get(d.id), patchOnly = prev?.full && d.patch?.length && total(cur) === before && !!prev.run === !!cur.run && prev.error === cur.error && !prev.limit === !cur.limit && (prev.queue?.length || 0) === (cur.queue?.length || 0) && (!d.from || d.segs.every((s, i) => i < d.from[0] || !s.m.length));
+    if (own() !== n) delete thought[d.id];
+    if (here(d.id) && !fixed()) {
+      if (patchOnly && R.v === 'work' && R.id === d.id) { threads.paint(); side.soon(); view.draw(); paintNow(); }
+      else draw();
+    } else if (R.v === 'bin') nav();
+    return;
+  }
   if (type === 'bin') { S.bin = d; if (R.v === 'bin') draw(); else { nav(); if (R.v === 'settings') part('data'); } return; }
   if (type === 'chats') { S.chats[d.ai] = d.list; if (R.v === 'chats' || (R.v === 'home' && !$('ask')?.value)) draw(); else nav(); return; }
-  if (type === 'works') { works = new Map(d.map(w => [w.id, w])); stale(); if (fixed()) nav(); else draw(); return; }
+  if (type === 'works') { works = new Map(d.map(w => [w.id, w])); if (!d.length) clearAis(); else pruneAis(); stale(); if (fixed()) nav(); else draw(); return; }
   if (type === 'settings') { S.settings = d; applyLook(); stale(); if (R.v === 'settings') { nav(); part('ais'); } else draw(); return; }
   if (type === 'update') { S.update = d; if (R.v === 'settings') part('about'); if (d.state === 'ready') toast(`Plait ${d.version} is ready.`, () => plait.installUpdate(), 'Restart now'); return; }
   if (type === 'joining') return joinNews(d);
@@ -577,7 +609,7 @@ plait.on((type, d) => {
   if (type === 'programs') { S.programs = d; if (R.v === 'settings') part('about'); return; }
   if (type === 'toolUpdates') { S.toolUpdates = d; nav(); redraw(); return; }
   if (type === 'go') return act.work(d);
-  if (type === 'gone') { works.delete(d); dropAlert(d); stale(); return; }
+  if (type === 'gone') { works.delete(d); dropAlert(d); dropAi(d); stale(); return; }
   if (type === 'info') { S.info[d.ai] = d.info; nav(); if (R.v === 'settings') part('ais'); else if (R.v === 'tools') redraw(); else if (R.v === 'home' && !$('ask')?.value) draw(); else paint(); return; }
   if (type === 'view') return view.on(d);
   if (['memory', 'recalled', 'remembered'].includes(type)) return memory.on(type, d);
@@ -591,5 +623,5 @@ plait.on((type, d) => {
   if (type === 'autos') { S.autos = d; if (fixed()) nav(); else draw(); return; }
   S[type] = d; stale(); nav();
 });
-plait.state().then(s => { S = s; works = new Map(s.works.map(w => [w.id, w])); Object.assign(act, setAct, toolAct, appAct, handsAct, side.act, knots.act, tail.act, memory.act, moreAct, autoAct, reading.act); $('main').addEventListener('scroll', () => { if (R.v === 'settings') spy(); }, { passive: true }); applyLook(); composer.setup(askBox); plait.cleanPastes(Object.values(drafts).flatMap(d => [...d.f, ...(d.redo?.f || [])])); draw(1); $('ask').focus(); if (S.settings.restored) { delete S.settings.restored; S.settings.restored = false; saveSettings(); sure('Backup restored', 'To be safe, automations and the AIs and servers you added are turned off, and permissions are back to asking. Turn on what you trust in Settings and in Plugins and tools.', 'OK'); } });
+plait.state().then(s => { S = s; works = new Map(s.works.map(w => [w.id, w])); pruneAis(); Object.assign(act, setAct, toolAct, appAct, handsAct, side.act, knots.act, tail.act, memory.act, moreAct, autoAct, reading.act); $('main').addEventListener('scroll', () => { if (R.v === 'settings') spy(); }, { passive: true }); applyLook(); composer.setup(askBox); plait.cleanPastes(Object.values(drafts).flatMap(d => [...d.f, ...(d.redo?.f || [])])); draw(1); $('ask').focus(); if (S.settings.restored) { delete S.settings.restored; S.settings.restored = false; saveSettings(); sure('Backup restored', 'To be safe, automations and the AIs and servers you added are turned off, and permissions are back to asking. Turn on what you trust in Settings and in Plugins and tools.', 'OK'); } });
 setInterval(() => { if (!$('pop').classList.contains('open')) nav(); if (R.v === 'work' && work()?.limit) draw(); else paint(); }, 60000); // reset times pass while the window is open

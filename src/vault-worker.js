@@ -3,7 +3,8 @@
 // No text of files is kept (PDF text is, because taking it out again is slow): answers are read from the files themselves, so they are never stale.
 // It can be deleted at any time and is made again. What an AI or the user asked to remember cannot, so that is in <id>.notes.json.
 const { parentPort, workerData, Worker } = require('node:worker_threads'), fs = require('node:fs'), path = require('node:path'), os = require('node:os'), zlib = require('node:zlib'), crypto = require('node:crypto'), { promisify } = require('node:util');
-const { walk, counts, mask, terms, words, bag, read, split, points, LANG } = require('./vault-read'), { pack, build, question, rough, rank, lines, base } = require('./vault-rank');
+const { walk, counts, mask, terms, words, bag, read, split, points, rationale, LANG } = require('./vault-read'), { pack, build, question, rough, rank, lines, base } = require('./vault-rank');
+const { outline, impact, findPath } = require('./vault-graph'), { addNote, dropNote, activeNotes, formatNoteWhere, formatNoteBrisk, formatNoteMapSub } = require('./vault-notes');
 const dir = workerData.dir, squeeze = promisify(zlib.brotliCompress), VERSION = 1, FILES = 20000, BLOCK = 6000, OPEN = 3;
 
 /* ---------- small things ---------- */
@@ -51,8 +52,8 @@ function decode(S, b) {
 function open(id) {
   let S = spaces.get(id); if (S) { spaces.delete(id); spaces.set(id, S); return S; }
   S = empty(id); try { decode(S, fs.readFileSync(fileOf(id, '.vault'))); } catch { S = empty(id); } // not there, damaged or from another version: made again at the next update
-  try { const n = JSON.parse(fs.readFileSync(fileOf(id, '.notes.json'), 'utf8')); if (Array.isArray(n)) S.notes = n.filter(x => x && typeof x.text === 'string'); } catch (e) { if (e.code !== 'ENOENT') try { fs.copyFileSync(fileOf(id, '.notes.json'), fileOf(id, `.notes-damaged-${Date.now()}.json`)); } catch { /* the drive is away */ } }
-  for (const n of S.notes) noteDoc(S, n); S.dirty = false; spaces.set(id, S);
+  try { const n = JSON.parse(fs.readFileSync(fileOf(id, '.notes.json'), 'utf8')); if (Array.isArray(n)) S.notes = n.filter(x => x && typeof x.id === 'string' && x.id.trim() && typeof x.text === 'string'); } catch (e) { if (e.code !== 'ENOENT') try { fs.copyFileSync(fileOf(id, '.notes.json'), fileOf(id, `.notes-damaged-${Date.now()}.json`)); } catch { /* the drive is away */ } }
+  for (const n of S.notes) if (!n.supersededBy) noteDoc(S, n); S.dirty = false; spaces.set(id, S);
   for (const [k, x] of spaces) if (spaces.size > OPEN && x !== S && !x.busy && !x.dirty && !x.timer) spaces.delete(k);
   return S;
 }
@@ -63,7 +64,7 @@ async function save(S) {
 const soon = S => { S.timer ||= setTimeout(() => save(S), 1500); };
 
 /* ---------- taking things in ---------- */
-const PATH = 2, NAME = 2;
+const PATH = 2, NAME = 2, WHY = 2;
 // The words of one block, packed. Names count more than running text.
 function forward(S, text, extra) { const got = bag(text); for (const [t, n] of extra) for (const w of words(t)) for (const x of terms(w)) got.set(x, (got.get(x) || 0) + n); return Uint32Array.from([...got], ([t, n]) => pack(idOf(S, t), n)).sort(); }
 function fileDoc(S, p, st, r) {
@@ -72,7 +73,7 @@ function fileDoc(S, p, st, r) {
   if (r.text === null) { d.bl = [[0, 0]]; d.fw = [self(forward(S, '', name))]; return d; }
   const { parts, L } = split(r.text, p); d.to = points(r.text, p); if (r.keep) d.x = zlib.brotliCompressSync(r.text, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 } });
   for (const x of parts) if (x.label && x.first) d.parts.push([clip(x.label, 90), x.kind === 'section' ? 1 : 2, x.a, x.b]); else if (x.label && d.parts.at(-1)?.[0] === clip(x.label, 90)) d.parts.at(-1)[3] = x.b;
-  for (let i = 0; i < parts.length;) { const from = i, labels = []; let n = 0; do { n += L.slice(parts[i].a - 1, parts[i].b).join('\n').length; if (parts[i].label) labels.push([parts[i].label, NAME]); i++; } while (i < parts.length && n < BLOCK); const a = parts[from].a, b = parts[i - 1].b; d.bl.push([a, b]); d.fw.push(self(forward(S, L.slice(a - 1, b).join('\n'), [...name, ...labels]))); }
+  for (let i = 0; i < parts.length;) { const from = i, labels = []; let n = 0; do { n += L.slice(parts[i].a - 1, parts[i].b).join('\n').length; if (parts[i].label) labels.push([parts[i].label, NAME]); i++; } while (i < parts.length && n < BLOCK); const a = parts[from].a, b = parts[i - 1].b, chunk = L.slice(a - 1, b).join('\n'), whys = rationale(chunk).map(x => [x.text, WHY]); d.bl.push([a, b]); d.fw.push(self(forward(S, chunk, [...name, ...labels, ...whys]))); }
   if (!d.bl.length) { d.bl = [[1, 1]]; d.fw = [self(forward(S, '', name))]; }
   return d;
 }
@@ -127,7 +128,7 @@ function passages(S, keep) {
   const now = new Set(); for (const k of keep) { if (!k?.id || !k.t) continue; const key = 'k:' + k.id, text = mask(String(k.t)).slice(0, 4000); now.add(key); if (S.docs.get(key)?.text === text) continue; put(S, key, { t: 'k', p: String(k.id), text, title: clip(mask(k.from || ''), 90), by: clip(k.by, 40), work: k.work, at: k.at || 0, fw: [forward(S, text, [[k.from || '', 1]])] }); }
   for (const k of [...S.docs.keys()]) if (k[0] === 'k' && !now.has(k)) drop(S, k);
 }
-function noteDoc(S, n) { S.docs.set('n:' + n.id, { t: 'n', p: n.id, text: n.text, title: '', by: n.by, work: n.work, about: n.about, was: n.was, at: n.at, fw: [forward(S, n.text, [[n.about || '', 1]])] }); S.ix = null; }
+function noteDoc(S, n) { S.docs.set('n:' + n.id, { t: 'n', p: n.id, text: n.text, title: '', by: n.by, work: n.work, about: n.about, was: n.was, at: n.at, ...(n.kind && { kind: n.kind }), fw: [forward(S, n.text, [[n.about || '', 1]])] }); S.ix = null; }
 
 /* ---------- answering ---------- */
 const index = S => S.ix ||= build(S);
@@ -171,7 +172,7 @@ async function search(S, text, { only, work, skip, chats, strict, keep, sure } =
 
 const NICE = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini' };
 function where(p) {
-  const { d } = p; if (d.t === 'c') return `conversation "${d.title}", ${ago(p.turn.at)}, message ${p.turn.i + 1} (read_work id ${d.p})`; if (d.t === 'n') return `remembered ${ago(d.at)}${d.by ? ` by ${NICE[d.by] || d.by}` : ''}${d.about ? ` about ${d.about}` : ''}`; if (d.t === 'k') return `passage the user saved${d.title ? ` from "${d.title}"` : ''}`;
+  const { d } = p; if (d.t === 'c') return `conversation "${d.title}", ${ago(p.turn.at)}, message ${p.turn.i + 1} (read_work id ${d.p})`; if (d.t === 'n') return formatNoteWhere(d, ago, NICE); if (d.t === 'k') return `passage the user saved${d.title ? ` from "${d.title}"` : ''}`;
   const page = d.u === 'page' && /^Page (\d+)/.exec(p.label || ''), slide = d.u === 'slide' && /^Slide (\d+)/.exec(p.label || ''); return !p.a ? d.p : page ? `${d.p} page ${page[1]}` : slide ? `${d.p} slide ${slide[1]}` : d.u === 'paragraph' ? `${d.p} paragraphs ${p.a}-${p.b}` : `${d.p}:${p.a}${p.b > p.a ? '-' + p.b : ''}`;
 }
 const title = d => d.t === 'c' ? `"${d.title}"` : d.t === 'n' ? `note "${clip(d.text, 50)}"` : d.t === 'k' ? `passage "${clip(d.text, 50)}"` : d.p;
@@ -211,8 +212,11 @@ function within(S, list) {
   const L = (Array.isArray(list) ? list : [list]).filter(x => typeof x === 'string' && x.trim()).map(x => { let p = tidy(x.trim()); if (S.root && path.isAbsolute(x)) p = tidy(path.relative(S.root, x)); return p.replace(/^\.\//, '').replace(/\/$/, '').toLowerCase(); }).filter(Boolean); if (!L.length) return null;
   const tests = L.map(p => { if (/[*?]/.test(p)) { const re = new RegExp(`(^|/)${p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.')}$`); return f => re.test(f); } return f => f === p || f.startsWith(p + '/') || f.endsWith('/' + p) || f.includes('/' + p + '/'); }); return d => d.t === 'f' && tests.some(t => t(d.p.toLowerCase()));
 }
-async function ask({ space, query, budget = 160, files: list, work, chats, can }) {
+async function ask({ space, query, budget = 160, files: list, work, chats, can, mode, to }) {
   const S = open(space); await settled(S, 2500); query = String(query || '').slice(0, 4000); budget = Math.min(8000, Math.max(100, +budget || 160)); if (!S.docs.size) return { text: S.busy ? 'The memory of this space is still being made. Look in the folder for now.' : 'This space has no memory yet. Look in the folder.' };
+  if (mode === 'outline') return outline(S, index(S), query, { budget });
+  if (mode === 'impact') return impact(S, index(S), query, { budget });
+  if (mode === 'path') return findPath(S, index(S), query, String(to || '').slice(0, 4000), { budget });
   const only = within(S, list || []), mostHits = budget > 500 ? 6 : 4; let r = await search(S, query, { only, work, chats, keep: budget > 2500 ? 12 : mostHits + 1 }); const want = wants(S, r, chats, can); if (want) return { want };
   const none = `Nothing in the memory of this space matches "${clip(safe(query), 80)}"${only ? ' in those files' : ''}. Try other words, or look in the folder.`; if (!r.L.length) return { text: none, hits: [] };
   const mine = S.docs.get('c:' + work), used = new Set(mine?.t === 'c' ? mine.turns.flatMap(t => t.f) : []), out = [], hits = [], ix = index(S), top = r.L[0].v; let left = budget - 20;
@@ -242,7 +246,7 @@ async function brief({ space, message, budget = 160, work, chats, can, had, earl
 }
 const OPENING = 60; // about what an AI writes and reads to open one file, besides the file
 function brisk(S, q, p, long) {
-  const { d } = p, at = d.t === 'c' ? `chat "${clip(d.title, 50)}" message ${p.turn.i + 1} (read_work ${d.p})` : d.t === 'n' ? `remembered${d.about ? ` about ${d.about}` : ''}` : d.t === 'k' ? 'saved passage' : where(p), old = d.t === 'n' && d.about && d.was && S.docs.get('f:' + d.about)?.h !== d.was ? ' (that file changed since)' : ''; let say = '';
+  const { d } = p, at = d.t === 'c' ? `chat "${clip(d.title, 50)}" message ${p.turn.i + 1} (read_work ${d.p})` : d.t === 'n' ? formatNoteBrisk(d) : d.t === 'k' ? 'saved passage' : where(p), old = d.t === 'n' && d.about && d.was && S.docs.get('f:' + d.about)?.h !== d.was ? ' (that file changed since)' : ''; let say = '';
   if (d.t === 'n' || d.t === 'k') say = clip(d.text, long ? 300 : 120); else if (p.kind === 'symbol' || LANG[path.extname(d.p).slice(1).toLowerCase()]) say = clip(p.label || '', 60); // code is opened anyway, so its place is enough
   else if (p.text && long) { const { L, from, to } = lines(q, p, 2); say = L.slice(from, to + 1).map(l => l.trim()).filter(Boolean).map(l => narrow(q, l, 150)).join(' / '); } else if (d.t === 'f' && p.label) say = clip(p.label, 60);
   return safe(`${at}${old}${say ? `: ${say}` : ''}`);
@@ -257,7 +261,7 @@ function map(S) {
   const ix = index(S), nodes = [], links = [], at = new Map(), group = p => p.includes('/') ? p.slice(0, p.indexOf('/')) : 'top folder', weight = d => Math.log2(1 + ix.near[d.n].size) * .8 + (d.t === 'f' ? Math.log10(10 + d.s) * .4 + ((S.shelf || []).includes(d.p) ? 2 : 0) : 1) + 2 * Math.exp(-(Date.now() - (d.m || d.at)) / 6e8);
   const add = (key, n) => { if (nodes.length >= MAX || at.has(key)) return; at.set(key, nodes.length); nodes.push({ id: key, ...n }); }, of = t => ix.docs.filter(d => d.t === t).map(d => [d, weight(d)]).sort((a, b) => b[1] - a[1]), wire = (a, b, kind) => { const i = at.get(a), j = at.get(b); if (i !== undefined && j !== undefined && i !== j && links.length < WIRES) links.push([i, j, kind]); }, key = d => `${d.t}:${d.p}`;
   const F = of('f'), C = of('c'), src = new Map(); let all = ix.docs.length;
-  for (const [d, w] of of('n').slice(0, 150)) add(key(d), { kind: 'note', label: clip(d.text, 80), sub: `${NICE[d.by] || d.by || 'You'}, ${ago(d.at)}`, group: 'notes', weight: w + 1, ref: { note: d.p, path: d.about || '' }, at: d.at });
+  for (const [d, w] of of('n').slice(0, 150)) add(key(d), { kind: 'note', label: clip(d.text, 80), sub: formatNoteMapSub(d, ago, NICE), group: 'notes', weight: w + 1, ref: { note: d.p, path: d.about || '' }, at: d.at });
   for (const [d, w] of of('k').slice(0, 100)) add(key(d), { kind: 'passage', label: clip(d.text, 80), sub: d.title, group: 'passages', weight: w, ref: { passage: d.p, work: d.work }, at: d.at });
   for (const [d, w] of C.slice(0, 200)) add(key(d), { kind: 'chat', label: d.title, sub: `${count(d.turns.length, 'question')}, ${ago(d.at)}`, group: 'conversations', weight: w + 1, ref: { work: d.p }, at: d.at });
   for (const [d, w] of F.slice(0, 800)) add(key(d), { kind: 'file', label: base(d.p), sub: d.p, group: group(d.p), weight: w, ref: { path: d.p }, at: d.m });
@@ -275,7 +279,7 @@ function map(S) {
 }
 function stats(S) {
   const ix = index(S), F = ix.docs.filter(d => d.t === 'f'); let bytes = S.bytes; try { bytes += fs.statSync(fileOf(S.id, '.notes.json')).size; } catch { /* no notes */ }
-  return { files: F.length, chats: ix.docs.filter(d => d.t === 'c').length, notes: S.notes.length, nodes: ix.docs.reduce((n, d) => n + 1 + (d.parts?.length || d.turns?.length || 0), 0), links: ix.edges.length, bytes, sourceBytes: F.reduce((n, d) => n + d.s, 0), at: S.at, busy: !!S.busy, away: !!S.away, wide: !!S.wide, more: !!S.more, skipped: S.skipped };
+  return { files: F.length, chats: ix.docs.filter(d => d.t === 'c').length, notes: S.notes.filter(x => !x.supersededBy).length, nodes: ix.docs.reduce((n, d) => n + 1 + (d.parts?.length || d.turns?.length || 0), 0), links: ix.edges.length, bytes, sourceBytes: F.reduce((n, d) => n + d.s, 0), at: S.at, busy: !!S.busy, away: !!S.away, wide: !!S.wide, more: !!S.more, skipped: S.skipped };
 }
 
 /* ---------- what vault.js asks for ---------- */
@@ -296,12 +300,18 @@ const ops = {
   ask, brief,
   map: ({ space }) => map(open(space)), stats: ({ space }) => stats(open(space)),
   async note({ space, note }) {
-    const S = open(space), text = mask(clip(note.text, 1200)); if (!text) throw new Error('Write what to remember.'); let about = tidy(String(note.about || '')); if (about && S.root && path.isAbsolute(about)) about = tidy(path.relative(S.root, about)); about = about.replace(/^\.\//, ''); if (about.startsWith('..') || path.isAbsolute(about)) about = '';
-    const same = S.notes.find(n => n.text === text && n.about === about); if (same) return same; const n = { id: crypto.randomUUID().slice(0, 12), text, by: clip(note.by, 40), work: note.work || '', about, was: S.docs.get('f:' + about)?.h || '', at: Date.now() };
-    S.notes.push(n); if (S.notes.length > 1000) drop(S, 'n:' + S.notes.shift().id); await keepNotes(S); noteDoc(S, n); return n;
+    const S = open(space), res = addNote(S, note, { mask, clip, tidy, path });
+    if (res.duplicate) return res.note;
+    for (const id of [...res.superseded, ...res.evicted]) S.docs.delete('n:' + id);
+    await keepNotes(S); noteDoc(S, res.note);
+    return res.replaced ? { ...res.note, replacedId: res.replaced.id } : res.note;
   },
-  notes: ({ space }) => [...open(space).notes].reverse(),
-  async dropNote({ space, id }) { const S = open(space), n = S.notes.length; S.notes = S.notes.filter(x => x.id !== id); if (S.notes.length === n) return false; S.docs.delete('n:' + id); S.ix = null; await keepNotes(S); return true; },
+  notes: ({ space }) => activeNotes(open(space)),
+  async dropNote({ space, id }) {
+    const S = open(space), res = dropNote(S, id); if (!res.dropped) return false;
+    S.docs.delete('n:' + id); for (const old of res.restored) noteDoc(S, old);
+    S.ix = null; await keepNotes(S); return true;
+  },
   async forget({ space }) { const S = open(space); S.gone = true; clearTimeout(S.timer); await S.chain; spaces.delete(space); for (const e of ['.vault', '.vault.new', '.notes.json', '.notes.json.new']) fs.rmSync(fileOf(space, e), { force: true }); return true; },
   async close() { for (const S of spaces.values()) if (S.dirty) await save(S); pdfs?.end(); return true; },
 };

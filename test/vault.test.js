@@ -95,3 +95,38 @@ test('Word, PDF, web pages, tables, Chinese, and files that are broken or locked
 });
 
 test('the two tools are described for the AIs', () => { assert.deepEqual(tools.map(x => x.name), ['recall', 'remember']); for (const x of tools) { assert.equal(x.inputSchema.type, 'object'); assert.ok(x.description.length < 650); } });
+
+test('structural lookups (outline, impact, path), WHY comments, and superseding/dead-end notes work end to end', async t => {
+  const { v, space } = make(t, {
+    'src/core.js': '// WHY: lock timeout prevents deadlock on Windows antivirus scans\nexport function verifyToken(tok) {\n  return Boolean(tok);\n}\nexport function formatUser(u) {\n  return u.name;\n}\n',
+    'src/mid.js': 'import { verifyToken } from "./core.js";\nexport function checkAuth(tok) { return verifyToken(tok); }\n',
+    'src/app.js': 'import { checkAuth } from "./mid.js";\nexport function handle(req) { return checkAuth(req.token); }\n',
+  });
+  await v.update(space);
+  const out = await v.ask('s1', 'core.js', { mode: 'outline' });
+  assert.match(out, /src\/core\.js \(2 parts\)/); assert.match(out, /verifyToken/); assert.match(out, /imported by: src\/mid\.js/);
+  const imp = await v.ask('s1', 'core.js', { mode: 'impact' });
+  assert.match(imp, /1-hop .*src\/mid\.js/); assert.match(imp, /2-hop .*src\/app\.js/);
+  const symImp = await v.ask('s1', 'verifyToken', { mode: 'impact' });
+  assert.match(symImp, /Impact of verifyToken/); assert.match(symImp, /src\/mid\.js/);
+  const pth = await v.ask('s1', 'app.js', { mode: 'path', to: 'core.js' });
+  assert.match(pth, /src\/app\.js --imports--> src\/mid\.js --imports--> src\/core\.js/);
+  const why = await v.ask('s1', 'why lock timeout deadlock');
+  assert.match(why, /src\/core\.js/); assert.match(why, /WHY: lock timeout prevents deadlock/);
+  const sym = await v.ask('s1', 'verifyToken');
+  assert.match(sym, /src\/core\.js.*verifyToken/);
+
+  const n1 = await v.note('s1', { text: 'Use polling every 500ms for file changes.', by: 'claude', about: 'src/core.js', kind: 'decision' });
+  const n2 = await v.note('s1', { text: 'Polling caused CPU spikes on large folders; avoid polling loops.', by: 'gemini', about: 'src/core.js', kind: 'dead_end', supersedes: n1.id });
+  assert.equal(n2.replacedId, n1.id);
+  const active = await v.notes('s1');
+  assert.deepEqual(active.map(x => x.id), [n2.id]);
+  const asked = await v.ask('s1', 'polling file changes CPU spikes');
+  assert.match(asked, /dead end, remembered/); assert.match(asked, new RegExp(`\\(note ${n2.id}\\)`)); assert.doesNotMatch(asked, /every 500ms/);
+  const briefed = await v.brief('s1', 'Should we add polling loops for file changes?');
+  assert.match(briefed, /dead end remembered/);
+  assert.equal(await v.dropNote('s1', n2.id), true);
+  assert.deepEqual((await v.notes('s1')).map(x => x.id), [n1.id], 'dropping superseder restores old note');
+  const n2Undo = await v.note('s1', { text: n2.text, by: n2.by, about: n2.about, kind: n2.kind, supersedes: n2.supersedes });
+  assert.deepEqual((await v.notes('s1')).map(x => x.id), [n2Undo.id], 're-adding dropped superseder re-supersedes old note');
+});

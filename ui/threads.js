@@ -52,6 +52,13 @@ const threads = (() => {
   /* ---------- one thread, open beside the chat ---------- */
   const step = x => x.say ? `<p class="ths-say">${esc(x.say)}</p>` : stepRow(x);
   const plan = (L, open) => `<ul class="plan">${L.map(p => `<li class="p-${p.state}">${p.state === 'done' ? ic('ok') : '<i></i>'}<span>${esc(p.t)}</span></li>`).join('')}</ul>`;
+  const mdCache = new Map(), renderDone = x => {
+    const k = `${x.t.length}|${x.shown ? x.shown.length : 0}|${x.t}`;
+    if (mdCache.has(k)) return mdCache.get(k);
+    const h = md(x.t, { live: false, shown: x.shown });
+    if (mdCache.size > 60) mdCache.delete(mdCache.keys().next().value);
+    mdCache.set(k, h); return h;
+  };
   const msgBar = (key, sent) => `<p class="tok thtok">${sent ? `<span class="thsent">${ic('ok')}Sent to main chat</span>` : ''}<button class="b ico" data-view="thcopy" data-v="${key}" aria-label="Copy" title="Copy">${ic('copy')}</button>${sent ? '' : `<button class="b thsend" data-view="thmain" data-v="${key}" title="Send this to the main chat so the main AI acts on it">${ic('back')}<span>Send to main chat</span></button>`}</p>`;
   const parts = m => {
     const s = state(m), log = m.log || [], L = [`<details class="thq"><summary>The task it got${ic('chev', 'chev')}</summary><div>${esc(m.q || 'Its program did not say.')}</div></details>`];
@@ -59,9 +66,9 @@ const threads = (() => {
     if (m.plan?.length) L.push(plan(m.plan));
     if (log.length) { const n = log.filter(x => x.name).length; if (s === 'live' && !m.t) L.push('<div class="thl">', ...log.map(step), '</div>'); else L.push(`<details class="thl"><summary>${n ? `What it did, ${steps(m.n || n)}` : 'What it said on the way'}${ic('chev', 'chev')}</summary>${log.map(step).join('')}</details>`); }
     if (m.pics?.length) L.push(shots.strip(m.pics.map(p => ({ ...p, n: m.part || 'Picture' })), m.ai));
-    if (m.t) L.push(`<div class="msg md ${m.live && !m.say?.length ? 'wait' : ''}" data-thmsg="root">${md(m.t, { live: m.live, shown: m.shown })}</div>${m.live && !m.say?.length ? '' : msgBar('root', m.sent)}`);
+    if (m.t) { const rootLive = m.live && !m.say?.length; L.push(`<div class="msg md ${rootLive ? 'wait' : ''}" data-thmsg="root">${rootLive ? md(m.t, { live: true, shown: m.shown }) : renderDone(m)}</div>${rootLive ? '' : msgBar('root', m.sent)}`); }
     if (m.wrote?.length) L.push(`<p class="soft thw">${ic('file')}Changed ${m.wrote.map(p => `<button class="b" data-view="file" data-v="${esc(p)}">${esc(p.split(/[\\/]/).pop())}</button>`).join('')}</p>`);
-    (m.say || []).forEach((x, i) => L.push(x.r === 'you' ? `${x.by ? `<p class="soft thx mid">${esc(AI[x.by])} gave it the next task</p>` : ''}<div class="msg you">${esc(x.t)}</div>${!x.heard && m.live && m.later?.some(y => y.at === x.at) ? '<p class="soft thx mid">Answered when this part is done</p>' : ''}` : `<div class="msg md ${x.live ? 'wait' : ''}" data-thmsg="${i}">${md(x.t, { live: x.live, shown: x.shown })}</div>${x.error ? `<p class="soft thx">${esc(x.error)}</p>` : ''}${!x.live && x.t ? msgBar(String(i), x.sent) : ''}`));
+    (m.say || []).forEach((x, i) => L.push(x.r === 'you' ? `${x.by ? `<p class="soft thx mid">${esc(AI[x.by])} gave it the next task</p>` : ''}<div class="msg you">${esc(x.t)}</div>${!x.heard && m.live && m.later?.some(y => y.at === x.at) ? '<p class="soft thx mid">Answered when this part is done</p>' : ''}` : `<div class="msg md ${x.live ? 'wait' : ''}" data-thmsg="${i}">${x.live ? md(x.t, { live: true, shown: x.shown }) : renderDone(x)}</div>${x.error ? `<p class="soft thx">${esc(x.error)}</p>` : ''}${!x.live && x.t ? msgBar(String(i), x.sent) : ''}`));
     if (m.error && s === 'bad') L.push(`<p class="thx bad">${ic('warn')}${esc(m.error)}</p>`); if (s === 'off') L.push('<p class="soft thx">You stopped this thread.</p>');
     if (s === 'live' && !(m.say?.at(-1)?.live)) { L.push(`<p class="thnow ${m.ai}"><span class="wait"></span>${esc(now(m))}</p>`); } if (s === 'wait') L.push('<p class="soft thx">It starts when one of the others is done.</p>');
     if (usageLine(m)) L.push(`<p class="tok">${usageLine(m)}</p>`); return L;

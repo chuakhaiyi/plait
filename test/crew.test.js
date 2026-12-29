@@ -105,3 +105,31 @@ test('a thread talking directly with the user can send its conclusion straight t
   assert.equal(s.one().segs.flatMap(x => x.m).filter(m => m.from).length, 2);
   s.end();
 });
+
+test('talking to an older thread sends only a surgical patch instead of re-sending every message after it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-patch-')), store = createStore(path.join(dir, 't.db')), events = [];
+  const ais = { info: async a => ({ state: 'ready', windows: [], commands: [], models: MODELS[a] || [], mcp: [], plugins: [] }), connect(ai, o) { return { dead: true, turn: async (text, on) => { await null; if (!o.hub || o.thread) { on.text('Thread reply\nDONE'); return ok; } on.session('s'); if (text.includes('open thread')) await call({ hub: o.hub }, 'run_agents', { tasks: [{ title: 'Old thread', brief: 'Inspect gauge', kind: 'find' }] }); on.text('Main answer'); return ok; }, close() {} }; } };
+  const engine = createEngine({ store, ais, custom, createHub, keys: { get: () => '', set() {} }, data: dir, root: path.join(dir, 'files'), emit(t, d) { if (t === 'work') events.push(d); if (t === 'asks') d.forEach(a => engine.answer(a.id, { ok: true })); } });
+  await engine.refresh();
+  const id = await engine.send({ ai: 'claude', text: 'open thread' });
+  await (async () => { while (engine.state().busy.length) await new Promise(r => setTimeout(r, 10)); })();
+  // Add many subsequent main-chat messages after the thread.
+  for (let i = 0; i < 12; i++) {
+    await engine.send({ id, ai: 'claude', text: 'later message ' + i });
+    while (engine.state().busy.length) await new Promise(r => setTimeout(r, 10));
+  }
+  const ref = threads(store.get('work:' + id))[0].ref;
+  events.length = 0;
+  await engine.tell(id, ref, 'Why 200K?');
+  while (engine.state().busy.length) await new Promise(r => setTimeout(r, 10));
+  const patched = events.filter(e => e.patch?.length);
+  assert.ok(patched.length >= 1, 'emitted surgical thread patch');
+  for (const e of patched) {
+    assert.equal(e.patch.length, 1);
+    assert.equal(e.patch[0].item.ref, ref);
+    assert.ok(e.from[1] >= 20, `from should stay at end of chat, got ${e.from}`);
+    assert.equal(e.segs.reduce((n, s) => n + s.m.length, 0), 0, 'must not re-send intervening messages');
+  }
+  engine.close();
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+});

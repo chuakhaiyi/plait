@@ -1,5 +1,5 @@
 // Finds the right place in a space's memory: words first, then what is linked, recent and in use. See vault-worker.js for how it is kept.
-const path = require('node:path'), { terms, words, stem, fold, STOP, ASK, CJK, LANG } = require('./vault-read');
+const path = require('node:path'), { terms, words, stem, fold, STOP, ASK, CJK, LANG, rationale, WHY_RE } = require('./vault-read');
 
 const TF = [1, 2, 3, 4, 6, 9, 14, 22], pack = (id, n) => id * 8 + (n <= 4 ? n - 1 : n <= 7 ? 4 : n <= 11 ? 5 : n <= 17 ? 6 : 7);
 const base = p => p.slice(p.lastIndexOf('/') + 1), bare = p => base(p).replace(/\.[^.]+$/, '');
@@ -54,6 +54,7 @@ const NUM = new Map(), numOf = t => { let n = NUM.get(t); if (n === undefined) N
 function numbers(text) { const out = []; for (const w of words(text)) { let first = 1; for (const t of terms(w)) { out.push(numOf(t) << 1 | first); first = 0; } } return Uint32Array.from(out); }
 const NAMES = new Map(); // names come back in every question
 function spell(label) { let s = NAMES.get(label); if (!s) { if (NAMES.size > 20000) NAMES.clear(); let all = 0; const seen = new Set(); for (const w of words(label)) { const T = terms(w); if (!T.length) continue; all++; for (const t of T) seen.add(t); } NAMES.set(label, s = { all, T: [...seen] }); } return s; }
+const tailOf = label => { label ||= ''; const i = Math.max(label.lastIndexOf('.'), label.lastIndexOf('::')); return i < 0 ? label : label.slice(i + (label.startsWith('::', i) ? 2 : 1)); };
 // Said to an AI in any conversation, so no sign that the message is about this space.
 const TALK = new Set('again hello hi now ok say word words please thanks english french german spanish chinese malay answer ask better bit bye check chat correct detail details easier first hope idea joke last less little long longer lot message nicer poem point questions question quick quickly quiz reason recommend reply rewrite second short shorten shorter simple simpler simply sorry start stop story sure talk tell third today tomorrow translate try wrong yesterday'.split(' '));
 function question(S, ix, text, strict) {
@@ -75,10 +76,24 @@ function question(S, ix, text, strict) {
     const g = { t, w, idf: top, alts: new Map([...alts].map(([x, k]) => [x, k * Math.min(1, (idf(df(x)) + .5) / (top + .5))])), i: G.length, free: !!o.free, say: o.say || t, prev: null, none: !alts.size };
     had.set(t, g); G.push(g); return g;
   };
-  const only = W.every(w => { const l = fold(w); return STOP.has(l) || ASK.has(l); }), names = [];
+  const only = W.every(w => { const l = fold(w); return STOP.has(l) || ASK.has(l) || (CJK.test(w) && terms(w).every(t => ASK.has(t))); }), names = [];
   for (let k = 0; k < W.length && G.length < 400; k++) {
-    const T0 = terms(W[k]), low = fold(W[k]); if (!T0.length || (strict && (ASK.has(low) || TALK.has(low) || /^\d+$/.test(low)))) continue; const weak = ASK.has(low) && !only;
-    if (CJK.test(W[k])) { let p = null; for (const t of T0) { const g = group(t, .7); if (p) g.prev ??= p; p = g; } last = p; continue; }
+    const T0 = terms(W[k]), low = fold(W[k]); if (!T0.length) continue;
+    if (CJK.test(W[k])) {
+      const isWholeAsk = ASK.has(W[k]);
+      if (strict && isWholeAsk) continue;
+      let p = null;
+      for (const t of T0) {
+        const isAskT = isWholeAsk || ASK.has(t);
+        if (strict && isAskT) continue;
+        const weakT = isAskT && !only;
+        const g = group(t, weakT ? .2 : .7, { free: weakT });
+        if (p) g.prev ??= p; p = g;
+      }
+      last = p; continue;
+    }
+    if (strict && (ASK.has(low) || TALK.has(low) || /^\d+$/.test(low))) continue;
+    const weak = ASK.has(low) && !only;
     const g = group(T0[0], weak ? .2 : 1, { free: weak, say: W[k] }); if (last && last !== g) g.prev ??= last; last = g;
     if (T0.length > 1) { names.push(T0[0]); if (g.none) g.free = true; for (const t of T0.slice(1)) group(t, g.none ? .8 : .3, { free: !g.none }); }
     // "catch up" is also catchUp.
@@ -93,7 +108,7 @@ function question(S, ix, text, strict) {
 
 /* ---------- the best places ---------- */
 // Weights, found on questions with known answers. The result changes little when one of them moves by half.
-const K = 1.2, X = { lead: .8, body: .3, label: 1.5, up: .3, file: 1.2, head: 1.1, focus: 1.2, pair: .35, cov: .65, s1: .5, name: 2, span: 40, test: .6, hub: .02, b: .75, cap: 4 };
+const K = 1.2, X = { lead: .8, body: .3, label: 1.5, up: .3, file: 1.2, head: 1.1, focus: 1.2, pair: .35, cov: .65, s1: .5, name: 2, why: .9, span: 40, test: .6, hub: .02, b: .75, cap: 4 };
 let RS = new Float32Array(0), RP = new Float32Array(0), RO = new Uint8Array(0), RY = new Float32Array(0);
 function rough(S, ix, q, { only, work, skip, strict } = {}) {
   if (RS.length < ix.B) { RS = new Float32Array(ix.B); RP = new Float32Array(ix.B); RO = new Uint8Array(ix.B); RY = new Float32Array(ix.B); }
@@ -160,7 +175,7 @@ function like(q, t) {
   }
   q.like.set(t, L); return L;
 }
-function name1(q, label) {
+function nameScore(q, label) {
   const s = spell(label), T = s.T, n = q.G.length; if (!T.length) return NOTHING;
   let count = 0;
   for (let j = 0; j < T.length; j++) {
@@ -172,27 +187,30 @@ function name1(q, label) {
   for (let i = 0; i < n; i++) { const k = N_HIT[i]; if (!k) continue; N_HIT[i] = 0; hit.push(i); v += q.G[i].wi * k; }
   return { v: v * (.5 + .5 * Math.min(1, count / (s.all || 1))), hit };
 }
+function name1(q, label) { const full = nameScore(q, label), tail = tailOf(label); if (tail === label) return full; const short = nameScore(q, tail); return short.v * .98 > full.v ? { ...short, v: short.v * .98 } : full; }
 // The first words of the comment on a function say what it is for.
 const lead = text => { for (const l of text.split('\n', 12)) { const m = /^\s*(?:\/\/+|\/\*+|\*|#|--|[rub]?"""|''')\s*(.*)/i.exec(l), t = m ? m[1] : /^\s*[A-Z][^(){}=;]*\.$/.test(l) ? l.trim() : ''; if (/\w+\W+\w+/.test(t)) return t.slice(0, 160); } return ''; };
 // parts: [{ d, a, b, label, up, kind, first, text, s1 }]
 function rank(S, q, parts, keep = 12) {
   const whole = new Map(q.G.filter(g => q.names.includes(g.t)).map(g => [g.t, g])), n = q.G.length, L = [];
   for (const p of parts) {
-    const body = weigh(q, p, p.text || p.known || ''), label = named(q, p.also?.length ? `${p.label} ${p.also.join(' ')}` : p.label), up = named(q, p.up), file = named(q, p.d.t === 'f' ? p.d.path1 ??= p.d.p.replace(/\.\w+$/, '') : p.d.title || ''), head = named(q, p.head), said = named(q, p.kind === 'symbol' && p.first !== false ? (p.src || p).lead ??= lead(p.text) : '');
-    if (!body.hit.length && !label.hit.length && !up.hit.length && !file.hit.length) continue;
+    const body = weigh(q, p, p.text || p.known || ''), label = named(q, p.also?.length ? `${p.label} ${p.also.join(' ')}` : p.label), up = named(q, p.up), file = named(q, p.d.t === 'f' ? p.d.path1 ??= p.d.p.replace(/\.\w+$/, '') : p.d.title || ''), head = named(q, p.head), said = named(q, p.kind === 'symbol' && p.first !== false ? (p.src || p).lead ??= lead(p.text) : ''), src = p.src || p;
+    src.why ??= rationale(p.text || '').map(r => r.text).join(' '); const why = named(q, src.why);
+    if (!body.hit.length && !label.hit.length && !up.hit.length && !file.hit.length && !why.hit.length) continue;
     R_MASK.fill(0, 0, n);
     for (let j = 0; j < body.hit.length; j++) R_MASK[body.hit[j]] |= 1;
     for (let j = 0; j < label.hit.length; j++) R_MASK[label.hit[j]] |= 3;
     for (let j = 0; j < up.hit.length; j++) R_MASK[up.hit[j]] |= 3;
     for (let j = 0; j < file.hit.length; j++) R_MASK[file.hit[j]] |= 3;
+    for (let j = 0; j < why.hit.length; j++) R_MASK[why.hit[j]] |= 1;
     let cov = 0, mask = 0;
     for (let i = 0; i < n; i++) if (R_MASK[i]) { mask |= 1 << i; if (!q.G[i].free) cov += q.G[i].wi; }
     cov = Math.min(1, cov / q.sum);
-    let v = body.v + X.label * label.v * (p.first === false ? .6 : 1) + X.up * up.v + X.file * file.v + X.head * head.v + X.lead * said.v; if (p.kind === 'symbol' && p.first !== false && whole.has(stem(fold(p.label.slice(p.label.lastIndexOf('.') + 1)).replace(/_/g, '')))) v += X.name * q.sum;
+    let v = body.v + X.label * label.v * (p.first === false ? .6 : 1) + X.up * up.v + X.file * file.v + X.head * head.v + X.lead * said.v + X.why * why.v; const tail = tailOf(p.label), tailTerms = terms(tail); if (p.kind === 'symbol' && p.first !== false && tailTerms.some(t => whole.has(t))) v += X.name * q.sum;
     if (!body.hit.length && !label.hit.length && p.text) v *= .25; // only its file has the name
     for (const x of q.quotes) if (p.text.toLowerCase().includes(x)) v += q.sum;
     let nmask = 0; for (let i = 0; i < n; i++) if (R_MASK[i] & 2) nmask |= 1 << i;
-    p._m = mask; p._nm = nmask; p.cov = cov; p.v = v * (1 - X.cov + X.cov * cov) * (p.d.lift?.q === q ? p.d.lift.v : 1) + X.s1 * p.s1;
+    p._m = mask; p._nm = nmask; p.cov = cov; p.v = v * (1 - X.cov + X.cov * cov) * (p.d.lift?.q === q ? p.d.lift.v : 1) + X.s1 * (p.s1 || 0);
     L.push(p);
   }
   L.sort((a, b) => b.v - a.v); const out = [], times = new Map();
@@ -210,7 +228,7 @@ function rank(S, q, parts, keep = 12) {
 // The few lines of a part that answer: [first, last] of its own lines.
 function lines(q, p, most) {
   const L = p.text.split('\n'), from1 = p.src || p, cap = Math.min(700, most * 170), hits = (from1.rows ||= L.map(numbers)).map(N => { const s = new Set(); for (const x of N) if (q.has[x >>> 1]) for (const [i] of q.mark.get(x >>> 1)) s.add(i); return s; }); let best = -1, from = 0, to = 0;
-  for (let a = 0; a < L.length; a++) { if (!L[a].trim()) continue; const seen = new Set(); let v = 0, n = 0, chars = 0; for (let b = a; b < L.length && n < most && (n === 0 || chars < cap); b++) { if (!L[b].trim()) continue; n++; chars += Math.min(L[b].length, 220); for (const i of hits[b]) if (!seen.has(i)) { seen.add(i); v += q.G[i].wi; } const s = v / (1 + .06 * n); if (s > best) { best = s; from = a; to = b; } } }
+  for (let a = 0; a < L.length; a++) { if (!L[a].trim()) continue; const seen = new Set(); let v = 0, n = 0, chars = 0; for (let b = a; b < L.length && n < most && (n === 0 || chars < cap); b++) { if (!L[b].trim()) continue; n++; chars += Math.min(L[b].length, 220); let add = 0; for (const i of hits[b]) if (!seen.has(i)) { seen.add(i); add += q.G[i].wi; } v += add * (WHY_RE.test(L[b]) && add ? 1.35 : 1); const s = v / (1 + .06 * n); if (s > best) { best = s; from = a; to = b; } } }
   if (from === to && most < 2 && p.label && L[from]?.length < p.label.length + 9) { while (to < L.length - 1 && !L[++to].trim()); from = to; } // a heading is in the title already
   // Room left goes to the lines that follow, then to those before.
   const full = i => L[i]?.trim(); let n = 0, chars = 0; for (let i = from; i <= to; i++) if (full(i)) { n++; chars += Math.min(L[i].length, 220); }

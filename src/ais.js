@@ -81,7 +81,7 @@ const claudeWindows = r => r && [['five_hour', '5 hours'], ['seven_day', 'Week']
 const CLAUDE_PARTS = { system_prompt: 'instructions', messages: 'messages', memory_files: 'memory', skills: 'skills', custom_agents: 'agents', agents: 'agents' };
 function claudeContext(r) {
   if (!(r?.totalTokens > 0)) return null; const parts = (r.categories || []).filter(c => c.tokens > 0 && (c.kind ? c.kind === 'used' : !/free|buffer/i.test(c.id || c.name || ''))).map(c => ({ id: CLAUDE_PARTS[c.id] || (/tool/i.test(c.id || c.name || '') ? 'tools' : 'other'), name: String(c.name || ''), tokens: c.tokens }));
-  return { used: r.totalTokens, ...(r.maxTokens > 0 && { size: r.maxTokens }), ...(parts.length && { parts }), ...(r.isAutoCompactEnabled !== false && { auto: r.autoWindowAhead || r.autoCompactThreshold || 0 }) };
+  return { used: r.totalTokens, ...(r.maxTokens > 0 && { size: r.maxTokens }), ...(parts.length && { parts }), auto: r.isAutoCompactEnabled === false ? 0 : (r.autoCompactThreshold || r.autoWindowAhead || 0) };
 }
 function claudeControl(child) {
   let n = 0; const wait = new Map();
@@ -193,7 +193,7 @@ function claude(o) {
       // A message that came too late for this answer gets one of its own right after it, so the turn is not over.
       if (!j.is_error && cur.told.length) { cur.wrote = false; cur.held = ''; cur.late = after(cur, 20000); return; }
       end({ ok: !j.is_error, limit: j.is_error ? cur.limit : null, model: cur.model, error, refused: refusal(error), tokens: n });
-      if (!o.consult) { const c = claudeContext(await within(ctl.ask('get_context_usage'), 15000)), size = Math.max(0, ...Object.values(j.modelUsage || {}).map(m => m.contextWindow || 0)); if (c || size) on.context?.({ ...(size && { size }), ...c }); }
+      if (!o.consult) { const c = claudeContext(await within(ctl.ask('get_context_usage'), 15000)), win = Math.max(0, ...Object.values(j.modelUsage || {}).map(m => m.contextWindow || 0)), size = Math.max(win, c?.size || 0); if (c || size) on.context?.({ ...c, ...(size && { size }) }); }
       const use = await within(ctl.ask('get_usage'), 20000); if (use?.rate_limits) on.usage?.(claudeWindows(use.rate_limits));
     }
   });

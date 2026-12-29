@@ -1,7 +1,7 @@
 // Who does what, when a chat is compacted, and that the AIs' programs are found, installed and kept up to date.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-const route = require('../src/route'), { spark } = require('../src/spark'), fold = require('../src/fold'), { catchUp, gist, point } = require('../src/handoff'), find = require('../src/find'), { createUpkeep } = require('../src/upkeep'), programs = require('../src/programs');
-const custom = require('../src/custom'), { createEngine } = require('../src/engine'), { createHub } = require('../src/hub'), { createStore } = require('../src/store');
+const route = require('../src/route'), { spark } = require('../src/spark'), fold = require('../src/fold'), { catchUp, gist, point } = require('../src/handoff'), find = require('../src/find'), { createUpkeep } = require('../src/upkeep'), programs = require('../src/programs'), restore = require('../src/restore');
+const custom = require('../src/custom'), { createEngine, DEFAULTS } = require('../src/engine'), { createHub } = require('../src/hub'), { createStore } = require('../src/store');
 
 const ok = { ok: true, tokens: { in: 1, cached: 0, out: 1 }, model: 'm' }, temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'plait-l-'));
 function setup(script, emit = () => {}) {
@@ -48,18 +48,89 @@ test('threads may be left to Plait: it chooses who, and remembers how it went', 
   assert.equal(s.store.get('routes').length, 2); assert.ok(s.store.get('routes').every(r => r.ok)); assert.equal(s.asked[0].canAlways, true); s.end();
 });
 
-test('Plait compacts early enough, later while warm than after a rest, and never for nothing', () => {
-  const big = { size: 1e6, base: 20000 }; assert.equal(fold.point('auto', big), 200000); assert.equal(fold.point('auto', big, true), 100000); assert.equal(fold.point('auto', { size: 200000, base: 20000 }), 100000); assert.equal(fold.point('off', big), 0); assert.equal(fold.point(150000, big), 150000);
-  assert.ok(fold.point(150000, { size: 32000, base: 5000 }) <= 27200, 'never above what fits'); assert.ok(fold.point('auto', { size: 16000, base: 9000 }) >= 13000, 'its instructions alone are not a long chat');
-  assert.equal(fold.due('auto', { ...big, used: 150000, at: 1 }, 1e9), true); assert.equal(fold.due('auto', { ...big, used: 150000, at: 1e9 }, 1e9), false);
+test('Plait compacts early enough, per AI, later while warm than after a rest, and below each AI’s own point', () => {
+  const big = { size: 1e6, base: 20000 }, claude1M = { ...big, ai: 'claude' };
+  // Claude 1M compacts around 330k (or 90% of its own trigger when lower); other AIs and smaller Claude windows keep 50% / max 200k.
+  assert.equal(fold.point('auto', claude1M), 330000);
+  assert.equal(fold.point('auto', { ...claude1M, auto: 367000 }), 330000);
+  assert.equal(fold.point('auto', { ...claude1M, auto: 300000 }), 270000);
+  assert.equal(fold.point('auto', { size: 200000, base: 20000, ai: 'claude', auto: 167000 }), 100000);
+  assert.equal(fold.point('auto', { ...big, ai: 'chatgpt' }), 200000);
+  assert.equal(fold.point('auto', { ...big, ai: 'gemini' }), 200000);
+  assert.equal(fold.point('auto', big), 200000);
+  // After an hour's rest, every AI (including Claude 1M) compacts at 35%, max 100k.
+  assert.equal(fold.point('auto', claude1M, true), 100000);
+  assert.equal(fold.point('auto', big, true), 100000);
+  assert.equal(fold.point('auto', { size: 200000, base: 20000, ai: 'claude' }, true), 70000);
+  // Upper limit: 85% of window, or 95% of the AI's own trigger when known. Older saved numbers clamp to the limit.
+  assert.equal(fold.ceiling({ size: 1e6, auto: 367000 }), 348650);
+  assert.equal(fold.point(400000, { ...claude1M, auto: 367000 }), 348650);
+  assert.equal(fold.ceiling({ size: 1e6, auto: 967000 }), 850000);
+  assert.equal(fold.ceiling({ size: 1e6 }), 850000);
+  assert.equal(fold.point(900000, { ...big, ai: 'gemini' }), 850000);
+  assert.equal(fold.point('off', claude1M), 0);
+  assert.equal(fold.point(150000, big), 150000);
+  assert.ok(fold.point(150000, { size: 32000, base: 5000 }) <= 27200, 'never above what fits');
+  assert.ok(fold.point('auto', { size: 16000, base: 9000 }) >= 13000, 'its instructions alone are not a long chat');
+  assert.equal(fold.due('auto', { ...big, used: 150000, at: 1 }, 1e9), true);
+  assert.equal(fold.due('auto', { ...big, used: 150000, at: 1e9 }, 1e9), false);
+  assert.equal(fold.due('auto', { ...claude1M, auto: 367000, used: 250000, at: 1e9 }, 1e9), false);
+  assert.equal(fold.due('auto', { ...claude1M, auto: 367000, used: 330000, at: 1e9 }, 1e9), true);
 });
-test('a long chat goes on from notes in a new session, and older messages can be read by number', async () => {
-  let used = 5000; const news = [], s = setup(async (r, on, n) => { on.session(r.session || 's' + n); on.context({ used, size: 200000 }); if (/^look up/m.test(r.text)) on.text((await callHub(r, 'read_work', { id: '#1' })).content[0].text); else on.text('Answer ' + n); return ok; }, (t, d) => { if (t === 'context') news.push(d); });
+test('effective compact mode respects the main switch, per-AI knots, legacy numbers, provider removal and backups', async () => {
+  assert.equal(fold.modeOf({ compact: 'auto', compactOf: { claude: 280000, chatgpt: 'off' } }, 'claude'), 280000);
+  assert.equal(fold.modeOf({ compact: 'auto', compactOf: { claude: 280000, chatgpt: 'off' } }, 'chatgpt'), 'off');
+  assert.equal(fold.modeOf({ compact: 'auto', compactOf: { claude: 280000, chatgpt: 'off' } }, 'gemini'), 'auto');
+  assert.equal(fold.modeOf({ compact: 'off', compactOf: { claude: 280000 } }, 'claude'), 'off');
+  assert.equal(fold.modeOf({ compact: 150000, compactOf: { claude: 280000 } }, 'claude'), 280000);
+  assert.equal(fold.modeOf({ compact: 150000, compactOf: { claude: 280000 } }, 'chatgpt'), 150000);
+  // Backup restore keeps valid compact (including numeric) and compactOf entries, and drops bad ones.
+  const kept = restore.settingsFrom({ compact: 180000, compactOf: { claude: 290000, chatgpt: 'off', gemini: 'auto', bad: -5, evil: 'nope', '../x': 100000 } }, DEFAULTS);
+  assert.equal(kept.compact, 180000);
+  assert.deepEqual(kept.compactOf, { claude: 290000, chatgpt: 'off', gemini: 'auto' });
+  // Engine context() and dropProvider() use effective modes, upper limit, and clean up removed custom AIs.
+  const s = setup((r, on) => { on.session('s1'); on.context({ used: 50000, size: 1e6, ...(r.ai === 'claude' && { auto: 367000 }) }); on.text('ok'); return ok; });
+  const id = await s.engine.send({ ai: 'claude', text: 'hi' }); await s.idle();
+  assert.equal(s.engine.context(id, 'claude').auto, 330000);
+  assert.equal(s.engine.context(id, 'claude').top, 348650);
+  assert.equal(s.engine.context('', 'gemini').auto, 200000);
+  assert.equal(s.engine.context('', 'gemini').top, 0);
+  s.store.set('sizes', { gemini: 1e6, claude: 1e6 });
+  assert.equal(s.engine.context('', 'claude').auto, 330000);
+  assert.equal(s.engine.context('', 'gemini').auto, 200000);
+  assert.equal(s.engine.context('', 'gemini').top, 850000);
+  // Older saved number above Claude's real trigger clamps to 348650.
+  s.engine.settings({ compact: 'auto', compactOf: { claude: 400000, chatgpt: 'off' } });
+  assert.equal(s.engine.context(id, 'claude').fold, 348650);
+  assert.equal(s.engine.context(id, 'claude').top, 348650);
+  assert.equal(s.engine.context(id, 'chatgpt').mode, 'off');
+  assert.equal(s.engine.context(id, 'chatgpt').fold, 0);
+  // Main switch off turns Claude off without losing its knot in compactOf.
+  s.engine.settings({ compact: 'off' });
+  assert.equal(s.engine.context(id, 'claude').mode, 'off');
+  assert.equal(s.engine.context(id, 'claude').fold, 0);
+  s.engine.settings({ compact: 'auto' });
+  assert.equal(s.engine.context(id, 'claude').mode, 400000);
+  assert.equal(s.engine.context(id, 'claude').fold, 348650);
+  // Removing a custom AI drops its entry from compactOf.
+  const cid = s.engine.addProvider({ name: 'Local', url: 'http://127.0.0.1:11434/v1', hue: 120 });
+  s.engine.settings({ compactOf: { ...s.engine.state().settings.compactOf, [cid]: 120000 } });
+  assert.equal(s.engine.state().settings.compactOf[cid], 120000);
+  s.engine.dropProvider(cid);
+  assert.equal(s.engine.state().settings.compactOf[cid], undefined);
+  assert.equal(s.engine.state().settings.compactOf.claude, 400000);
+  s.end();
+});
+test('a long chat goes on from notes in a new session, older messages can be read by number, and compactions are measured', async () => {
+  let used = 5000; const news = [], s = setup(async (r, on, n) => { on.session(r.session || 's' + n); on.context({ used, size: 200000 }); if (/^look up/m.test(r.text)) on.text((await callHub(r, 'read_work', { id: '#1' })).content[0].text); else on.text('Answer ' + n); return { ok: true, tokens: { in: 100 * n, cached: 0, out: 10 * n }, model: 'claude-test' }; }, (t, d) => { if (t === 'context') news.push(d); });
   const id = await s.engine.send({ ai: 'claude', text: 'Always write in British English.' }), go = async text => { await s.engine.send({ id, ai: 'claude', text }); await s.idle(); }; await s.idle();
   assert.equal(s.engine.context(id, 'claude').used, 5000); used = 130000; await go('more'); assert.equal(s.runs[1].session, 's1'); assert.equal(s.engine.context(id, 'claude').fold, 100000);
   used = 6000; await go('look up the first'); assert.equal(s.runs[2].session, undefined); assert.match(s.runs[2].text, /British English/); const w = s.one(), f = w.segs[0].m.find(m => m.r === 'fold'); assert.equal(f.from, 130000); assert.ok(f.to < 10000); assert.match(w.segs[0].m.at(-1).t, /User: Always write in British English/);
   await go('and on'); assert.equal(s.runs[3].session, 's3'); assert.ok(!/earlier_conversation/.test(s.runs[3].text)); const c = s.engine.context(id, 'claude'); assert.equal(c.folds.length, 1); assert.equal(c.folds[0].why, 'auto');
   const h = s.engine.compact(id, 'claude'); assert.ok(h.to <= h.from); assert.equal(s.engine.context(id, 'claude').folds.at(-1).why, 'hand'); assert.throws(() => s.engine.compact(id, 'claude'), /holds nothing/); await go('after'); assert.equal(s.runs[4].session, undefined); assert.match(s.runs[4].text, /British English/);
+  const log = s.store.get('foldLog'); assert.equal(log.length, 2);
+  assert.equal(log[0].ai, 'claude'); assert.equal(log[0].model, 'claude-test'); assert.equal(log[0].window, 200000); assert.equal(log[0].why, 'auto'); assert.equal(log[0].from, 130000); assert.deepEqual(log[0].before, [110, 220]); assert.deepEqual(log[0].after, [330, 440]); assert.equal(log[0].lookups, 1);
+  assert.equal(log[1].why, 'hand'); assert.deepEqual(log[1].after, [550]); assert.doesNotMatch(JSON.stringify(log), /British English/);
   await new Promise(r => setTimeout(r, 450)); assert.ok(news.length); s.end();
 });
 test('when its own program shortened the chat, what you asked for goes along once more', async () => {

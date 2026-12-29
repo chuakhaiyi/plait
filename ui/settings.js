@@ -69,6 +69,12 @@ const progList = () => {
     `<button class="b up" data-a="checkPrograms" ${any ? 'disabled' : ''}>${any ? 'Checking…' : 'Check for updates'}</button>`,
   );
 };
+const CREDITS = [
+  ['pstack', 'Ideas in Plait’s own skills. By Lauren Tan, open source under the MIT licence.', 'https://github.com/cursor/plugins/tree/main/pstack'],
+  ['Advanced Delegation', 'Choosing the right AI and model for each thread. By Nous Research, open source under the MIT licence.', 'https://github.com/NousResearch/hermes-official-plugins/tree/main/advanced-delegation'],
+  ['context-mode', 'What makes compacting good. By Mert Koseoglu.', 'https://github.com/mksglu/context-mode'],
+  ['graphify', 'The idea of a memory for each space. By Safi Shamsi and contributors, open source under the Apache-2.0 licence.', 'https://github.com/Graphify-Labs/graphify'],
+];
 const PARTS = {
   ais: () => `<p class="lead">The first one answers new work. When it is out or turned off, the next one is offered. Drag to reorder.</p><ul id="ais" class="sort">${S.settings.order.map(aiCard).join('')}</ul><button class="b up addai" data-a="provider">${ic('plus')}Add another AI</button>
     <div class="set tall"><div><b>What every AI should know about you</b><p>Added to every AI’s instructions, so keep it short.</p></div><textarea class="fld" data-text="about" rows="3" maxlength="2000" placeholder="For example: I study biology. Keep answers short and show your sources." aria-label="What every AI should know about you">${esc(S.settings.about)}</textarea></div>`,
@@ -114,10 +120,7 @@ const PARTS = {
     + line('Open Plait when Windows starts', S.settings.tray ? 'It waits by the clock, without opening the window.' : '', flip('startup', 'Open when Windows starts'))
     + line('Use less memory', 'Draws without the graphics card. Turn this off if scrolling is not smooth. Changes the next time you open Plait.', flip('lean', 'Use less memory')))
     + group('Help and credits', line('Help', 'Independent app. Not made or endorsed by Anthropic, OpenAI or Google.', '<button class="b up" data-a="copyInfo">Copy details for support</button>')
-    + line('Thanks to pstack', 'Ideas in Plait’s own skills. By Lauren Tan, open source under the MIT licence.', '<a class="b up" href="https://github.com/cursor/plugins/tree/main/pstack">See pstack</a>')
-    + line('Thanks to Advanced Delegation', 'Choosing the right AI and model for each thread. By Nous Research, open source under the MIT licence.', '<a class="b up" href="https://github.com/NousResearch/hermes-official-plugins/tree/main/advanced-delegation">See Advanced Delegation</a>')
-    + line('Thanks to context-mode', 'What makes compacting good. By Mert Koseoglu.', '<a class="b up" href="https://github.com/mksglu/context-mode">See context-mode</a>')
-    + line('And to', 'graphify for the idea of a memory for each space, and Obsidian for its look.', '')),
+    + `<details class="creds" data-d="thanks"><summary data-f="thanks"><b>Thanks to</b>${ic('chev', 'chev')}</summary><ul class="cred">${CREDITS.map(([n, t, u]) => `<li class="set"><div><b>${n}</b><p>${t}</p></div>${u ? `<div class="ctl"><a class="b up" href="${u}">See ${n}</a></div>` : ''}</li>`).join('')}</ul></details>`),
 };
 function settingsPage(m) {
   m.innerHTML = `<div class="sets"><div class="rail" role="navigation" aria-label="Settings"><h1>Settings</h1><svg aria-hidden="true"><path/><path class="on"/></svg>${SECTIONS.map(([id, t]) => `<button data-a="jump" data-v="${id}" ${id === spot ? 'aria-current="true"' : ''}>${t}</button>`).join('')}</div><div class="setb">${SECTIONS.map(([id, t]) => `<section id="set-${id}"><h2>${t}${rule}</h2><div>${PARTS[id]()}</div></section>`).join('')}</div></div>`;
@@ -126,9 +129,12 @@ function settingsPage(m) {
 // Redraw one section, so a change never moves the page or steals the focus.
 function part(id) {
   const box = document.querySelector(`#set-${id}>div`); if (!box) return;
-  const f = document.activeElement, key = box.contains(f) && ['data-v', 'data-set', 'data-grip'].map(n => [n, f.getAttribute(n)]).find(x => x[1]);
+  const f = document.activeElement, key = box.contains(f) && ['data-v', 'data-set', 'data-grip', 'data-f', 'href', 'data-a'].map(n => [n, f.getAttribute(n)]).find(x => x[1]);
   if (box.contains(f) && f.tagName === 'TEXTAREA') return;
-  box.innerHTML = PARTS[id](); if (key) box.querySelector(`[${key[0]}="${CSS.escape(key[1])}"]`)?.focus({ preventScroll: true });
+  const open = [...box.querySelectorAll('details[open][data-d]')].map(d => d.dataset.d);
+  box.innerHTML = PARTS[id]();
+  for (const k of open) { const d = box.querySelector(`details[data-d="${CSS.escape(k)}"]`); if (d) d.open = true; }
+  if (key) box.querySelector(`[${key[0]}="${CSS.escape(key[1])}"]${key[0] === 'data-a' ? ':not([data-v])' : ''}`)?.focus({ preventScroll: true });
 }
 // The rail is one cord. The strand for the section you are reading slides along it.
 function thread2() {
@@ -160,7 +166,17 @@ const setAct = {
     const now = Object.keys(MARKS).find(k => MARKS[k] === I[a]), by = k => S.settings.order.find(x => x !== a && AI[x] && I[x] === MARKS[k]), i = BUILT.includes(a) ? a : SPARE[S.settings.custom.findIndex(c => c.id === a) % SPARE.length];
     pop(el, `<p class="lbl">Symbol for ${AI[a]}</p><div class="grid marks ${a}">${Object.entries(MARKS).map(([k, d]) => { const o = by(k), t = BUILT.includes(k) ? `${AI[k]}’s own` : k[0].toUpperCase() + k.slice(1); return `<button class="b ico" data-p="${k}" aria-pressed="${k === now}" aria-label="${t}${o ? `, used by ${AI[o]}` : ''}" title="${t}${o ? ` · used by ${AI[o]}` : ''}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></button>`; }).join('')}</div>`, k => { S.settings.marks = { ...S.settings.marks, [a]: k }; if (k === i) delete S.settings.marks[a]; shut(); applyLook(); saveSettings(); draw(); document.querySelector(`[data-a="mark"][data-v="${a}"]`)?.focus({ preventScroll: true }); });
   },
-  compactFlip() { S.settings.compact = S.settings.compact === 'off' ? 'auto' : 'off'; saveSettings(); part('together'); },
+  compactFlip() {
+    if (S.settings.compact === 'off') S.settings.compact = 'auto';
+    else {
+      if (typeof S.settings.compact === 'number') {
+        S.settings.compactOf ||= {};
+        for (const a of S.settings.order) if (S.settings.compactOf[a] === undefined) S.settings.compactOf[a] = S.settings.compact;
+      }
+      S.settings.compact = 'off';
+    }
+    saveSettings(); part('together');
+  },
   async checkPrograms() { try { S.programs = await plait.checkPrograms(); part('about'); } catch (e) { oops(e); } },
   async root() { const f = await plait.pickFolder(); if (!f) return; S.settings.root = f; await saveSettings(); facts = await plait.facts(); part('data'); toast('New spaces will use this folder. Existing files stay where they are.'); },
   dataFolder() { plait.dataFolder(); },
