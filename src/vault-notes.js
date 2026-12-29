@@ -8,9 +8,9 @@ function normalizeKind(value) {
 }
 function normalizeAbout(S, value, tidy, path) {
   let about = tidy(String(value || '')).replace(/[\u0000-\u001f\u007f]/g, '').trim();
-  if (about && S.root && path.isAbsolute(about)) about = tidy(path.relative(S.root, about));
-  about = about ? path.posix.normalize(about).replace(/^\.\//, '') : '';
-  return !about || about === '.' || about === '..' || about.startsWith('../') || path.isAbsolute(about) || about.length > 400 ? '' : about;
+  if (about && S.root && path.isAbsolute(about)) about = S.rel ? S.rel(about) : tidy(path.relative(S.root, about));
+  about = about ? path.posix.normalize(about).replace(/^\.\//, '').replace(/\/$/, '') : '';
+  return !about || /^[a-z]:/i.test(about) || about === '.' || about === '..' || about.startsWith('../') || path.isAbsolute(about) || about.length > 400 ? '' : about;
 }
 
 function addNote(S, note, { mask, clip, tidy, path }) {
@@ -26,11 +26,13 @@ function addNote(S, note, { mask, clip, tidy, path }) {
   }
   let old = target ? active.find(x => x.id === target) || null : null;
   if (target && !old && target.length >= 4) {
-    const matches = active.filter(x => x.text.toLowerCase().includes(target.toLowerCase()));
-    if (matches.length) old = (about && matches.find(x => x.about === about)) || matches[matches.length - 1];
+    let matches = active.filter(x => x.text.toLowerCase().includes(target.toLowerCase()));
+    if (about && matches.length > 1) { const same = matches.filter(x => x.about.toLowerCase() === about.toLowerCase()); if (same.length) matches = same; }
+    if (matches.length > 1) throw new Error(`Nothing was remembered: "${clip(target, 60)}" fits ${matches.length} notes. Call remember again with the id of the one to replace: ${matches.slice(-6).map(x => `${x.id} ("${clip(x.text, 70)}")`).join('; ')}`);
+    old = matches[0] || null;
   }
   const n = { id: crypto.randomUUID().slice(0, 12), text, by: clip(note.by, 40), work: note.work || '', about,
-    was: S.docs.get('f:' + about)?.h || '', at: Date.now(), ...(kind && { kind }) };
+    was: (S.fileOf ? S.fileOf(about) : S.docs.get('f:' + about))?.h || '', at: Date.now(), ...(kind && { kind }) };
   const superseded = [];
   if (old) {
     old.supersededBy = n.id; old.supersededAt = n.at; n.supersedes = old.id; superseded.push(old.id);

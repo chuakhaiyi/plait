@@ -60,7 +60,7 @@ const knots = (() => {
     nav.addEventListener('keydown', e => { const by = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (e.altKey) return; if (by) { e.preventDefault(); nav.children[+document.activeElement.dataset.v + by]?.focus(); } if (e.key === 'Escape' && open) { e.stopPropagation(); document.activeElement.blur(); fold(true); } });
   }
   main.addEventListener('scroll', soon, { passive: true }); for (const n of ['wheel', 'pointerdown', 'touchmove']) main.addEventListener(n, () => { held = -1; }, { passive: true }); new ResizeObserver(() => { if (open) fold(true); soon(); }).observe(main); new MutationObserver(soon).observe(main, { childList: true, subtree: true });
-  document.addEventListener('keydown', e => { const by = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!by || !e.altKey || e.ctrlKey || e.shiftKey || R.v !== 'work' || document.querySelector('dialog[open]')) return; if (step(by)) e.preventDefault(); });
+  document.addEventListener('keydown', e => { const by = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!by || !e.altKey || e.ctrlKey || e.shiftKey || R.v !== 'work' || document.querySelector('dialog[open]') || (e.target?.closest?.('.thv,.thtail') || document.activeElement?.closest?.('.thv,.thtail'))) return; if (step(by)) e.preventDefault(); });
   return { soon, let() { held = -1; soon(); }, act: { knot(v) { go(+v); } } };
 })();
 
@@ -80,6 +80,6 @@ const tail = (() => {
   const soon = () => { if (!queued) { queued = true; requestAnimationFrame(place); } };
   function go() { if (R.v !== 'work') return; const end = () => { main.scrollTop = 1e7; }; end(); requestAnimationFrame(() => { end(); requestAnimationFrame(end); }); const t = main.querySelector('.talk'); if (t && !reduced.matches && !S.settings.still) t.animate([{ transform: 'translateY(22px)', opacity: .35 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' }); $('ask')?.focus({ preventScroll: true }); knots.let(); soon(); }
   main.addEventListener('scroll', soon, { passive: true }); new ResizeObserver(soon).observe(main); new MutationObserver(soon).observe(main, { childList: true, subtree: true });
-  document.addEventListener('keydown', e => { if (e.key === 'End' && e.altKey && !e.ctrlKey && away && R.v === 'work' && !document.querySelector('dialog[open]')) { e.preventDefault(); go(); } });
+  document.addEventListener('keydown', e => { if (e.key === 'End' && e.altKey && !e.ctrlKey && away && R.v === 'work' && !document.querySelector('dialog[open]') && !(e.target?.closest?.('.thv,.thtail') || document.activeElement?.closest?.('.thv,.thtail'))) { e.preventDefault(); go(); } });
   return { act: { tail: go } };
 })();

@@ -19,8 +19,9 @@ function build(S) {
   for (const d of docs) if (d.t === 'f') { const p = d.p.toLowerCase(); byPath.set(p, d); into(byBase, base(p), d); into(byBare, bare(p), d); }
   const link = (a, c, kind, what) => { if (!a || !c || a === c || ix.near[a.n].get(c.n)?.out) return; ix.edges.push([a.n, c.n, kind, what]); ix.near[a.n].set(c.n, { kind, out: true }); ix.into[c.n]++; if (!ix.near[c.n].has(a.n)) ix.near[c.n].set(a.n, { kind, out: false }); };
   const find = (d, spec) => {
-    try { spec = decodeURI(spec); } catch { /* as it is */ } spec = spec.toLowerCase(); const dot = d.p.endsWith('.py') && spec[0] !== '.' ? spec.replaceAll('.', '/') : spec, near = path.posix.normalize(path.posix.join(path.posix.dirname(d.p.toLowerCase()), dot));
-    for (const t of TAILS) { const x = byPath.get(near + t); if (x) return x; }
+    try { spec = decodeURI(spec); } catch { /* as it is */ } spec = spec.toLowerCase(); const py = d.p.endsWith('.py'), up = py && /^(\.+)(.*)$/.exec(spec), dot = up ? './' + '../'.repeat(up[1].length - 1) + up[2].replaceAll('.', '/') : py ? spec.replaceAll('.', '/') : spec, near = path.posix.normalize(path.posix.join(path.posix.dirname(d.p.toLowerCase()), dot)).replace(/\/$/, ''), typed = /\.[mc]?js$/.test(near) && near.replace(/\.[mc]?js$/, ''); // TypeScript names the .js that will be made
+    for (const n of typed ? [near, typed] : [near]) for (const t of TAILS) { const x = byPath.get(n + t); if (x) return x; }
+    if (up) return null;
     if (/^\.{1,2}\//.test(spec)) return null; const segs = spec.replace(/\.(js|ts|py|md)$/, '').split(/[/\\.:]+/).filter(Boolean), L = byBare.get(segs.at(-1)) || byBase.get(spec); if (!L || L.length > 50) return null;
     const tail = x => { const p = x.p.toLowerCase().replace(/\.[^./]+$/, '').split('/'); let n = 0; while (n < segs.length && n < p.length && segs[segs.length - 1 - n] === p[p.length - 1 - n]) n++; return n; }, best = [...L].sort((x, y) => tail(y) - tail(x))[0];
     return tail(best) === segs.length || (tail(best) > 1) ? best : null;
@@ -28,7 +29,11 @@ function build(S) {
   const isCode = d => !!LANG[path.extname(d.p).slice(1).toLowerCase()], posts = function* (t) { const id = S.dict.get(t); if (id !== undefined && id < T) for (let i = at[id]; i < at[id + 1]; i++) yield docs[doc[post[i] >>> 3]]; }, count = t => { const id = S.dict.get(t); return id !== undefined && id < T ? df[id] : 0; };
   const owners = new Map();
   for (const d of docs) {
-    if (d.t === 'f') { for (const s of d.to) link(d, find(d, s), isCode(d) ? 'imports' : 'links to'); if (isCode(d)) for (const [label, kind] of d.parts) if (kind === 2) { const name = label.slice(label.lastIndexOf('.') + 1); if (name.length > 4 && /[a-z\d][A-Z]|._./.test(name)) { const t = stem(fold(name).replace(/_/g, '')); (owners.get(t) || owners.set(t, new Set()).get(t)).add(d); } } }
+    if (d.t === 'f') {
+      const code = isCode(d), k = d.kin ||= { own: code ? [...new Set(d.parts.filter(p => p[1] === 2).map(p => p[0].slice(p[0].lastIndexOf('.') + 1)).filter(n => n.length > 4 && /[a-z\d][A-Z]|._./.test(n)).map(n => stem(fold(n).replace(/_/g, ''))))] : [] };
+      if (k.of !== S.set1 || !k.of) { k.of = S.set1 ||= {}; k.to = [...new Set(d.to.map(s => find(d, s)?.p).filter(Boolean))]; } // where links lead stays the same until a file comes or goes
+      for (const p of k.to) link(d, S.docs.get('f:' + p), code ? 'imports' : 'links to'); for (const t of k.own) (owners.get(t) || owners.set(t, new Set()).get(t)).add(d);
+    }
     if (d.t === 'c') for (const t of d.turns) for (const f of t.f) link(d, byPath.get(f.toLowerCase()), 'changed');
     if (d.t === 'k') link(d, S.docs.get('c:' + d.work), 'saved from');
     if (d.t === 'n') { link(d, byPath.get((d.about || '').toLowerCase()), 'about'); link(d, S.docs.get('c:' + d.work), 'learned in'); }
@@ -51,15 +56,21 @@ function slips(a, b, max) {
 }
 // Every word gets a number once, so that a text read before is weighed as a row of numbers. The first form of each word is marked.
 const NUM = new Map(), numOf = t => { let n = NUM.get(t); if (n === undefined) NUM.set(t, n = NUM.size); return n; };
-function numbers(text) { const out = []; for (const w of words(text)) { let first = 1; for (const t of terms(w)) { out.push(numOf(t) << 1 | first); first = 0; } } return Uint32Array.from(out); }
+function numbers(text) { const out = []; for (const w of words(text)) { const far = CJK.test(w); let first = 1; for (const t of terms(w)) { out.push(numOf(t) << 1 | first); if (!far) first = 0; } } return Uint32Array.from(out); }
 const NAMES = new Map(); // names come back in every question
 function spell(label) { let s = NAMES.get(label); if (!s) { if (NAMES.size > 20000) NAMES.clear(); let all = 0; const seen = new Set(); for (const w of words(label)) { const T = terms(w); if (!T.length) continue; all++; for (const t of T) seen.add(t); } NAMES.set(label, s = { all, T: [...seen] }); } return s; }
 const tailOf = label => { label ||= ''; const i = Math.max(label.lastIndexOf('.'), label.lastIndexOf('::')); return i < 0 ? label : label.slice(i + (label.startsWith('::', i) ? 2 : 1)); };
 // Said to an AI in any conversation, so no sign that the message is about this space.
 const TALK = new Set('again hello hi now ok say word words please thanks english french german spanish chinese malay answer ask better bit bye check chat correct detail details easier first hope idea joke last less little long longer lot message nicer poem point questions question quick quickly quiz reason recommend reply rewrite second short shorten shorter simple simpler simply sorry start stop story sure talk tell third today tomorrow translate try wrong yesterday'.split(' '));
+const before = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+// All words in order. New ones are put between those sorted before.
+function inOrder(S) {
+  const old = S.sorted || [], fresh = S.names.slice(old.of || 0), more = fresh.length > 20000 && S.order ? S.order(fresh) : fresh.sort(before), out = new Array(old.length + more.length); let i = 0, j = 0; for (let k = 0; k < out.length; k++) out[k] = j >= more.length || (i < old.length && old[i] < more[j]) ? old[i++] : more[j++];
+  out.of = S.names.length; return out;
+}
 function question(S, ix, text, strict) {
   const T = ix.df.length, df = t => { const i = S.dict.get(t); return i !== undefined && i < T ? ix.df[i] : 0; }, idf = n => Math.log(1 + (Math.max(ix.B, 40) - n + .5) / (n + .5)); // in a space of three files every word looks common, so it counts as forty
-  if (S.sorted?.of !== S.names.length) { S.sorted = S.names.slice().sort(); S.sorted.of = S.names.length; } const sorted = S.sorted, from = t => { let a = 0, b = sorted.length; while (a < b) { const m = (a + b) >> 1; if (sorted[m] < t) a = m + 1; else b = m; } return a; };
+  if (S.sorted?.of !== S.names.length) S.sorted = inOrder(S); const sorted = S.sorted, from = t => { let a = 0, b = sorted.length; while (a < b) { const m = (a + b) >> 1; if (sorted[m] < t) a = m + 1; else b = m; } return a; };
   const G = [], had = new Map(), W = words(text).slice(0, 3000); let last = null;
   const group = (t, w, o = {}) => {
     const old = had.get(t); if (old) { old.w = Math.max(old.w, w); return old; }
@@ -117,23 +128,28 @@ function rough(S, ix, q, { only, work, skip, strict } = {}) {
     const hit = []; for (const [t, k] of g.alts) { const id = S.dict.get(t); for (let i = ix.at[id]; i < ix.at[id + 1]; i++) { const b = ix.post[i] >>> 3, tf = TF[ix.post[i] & 7], v = k * tf * (K + 1) / (tf + K * (.45 + .55 * ix.len[b] / ix.avg)); if (!part[b]) hit.push(b); if (v > part[b]) part[b] = v; } }
     for (const b of hit) { if (!sum[b]) touched.push(b); sum[b] += part[b] * g.wi; part[b] = 0; if (strict && !g.free) { own[b]++; says[b] += g.wi; } }
   }
-  const now = Date.now(), mine = work && S.docs.get('c:' + work), used = new Map(); if (mine?.n !== undefined) for (const [n, e] of ix.near[mine.n]) used.set(n, e.kind === 'changed' ? 1.25 : 1.12);
+  // What makes a place likelier whatever is asked is worked out once for each index.
+  const N = ix.docs.length, still = ix.still ||= Float32Array.from(ix.docs, d => (1 + .08 * Math.exp(-(Date.now() - (d.t === 'f' ? d.m : d.at)) / 12e8)) * (d.t === 'n' ? 1.35 : d.t === 'k' ? 1.1 : d.t === 'c' ? .9 : 1) * (1 + X.hub * Math.min(6, Math.log2(1 + ix.into[d.n]))));
+  const kind = ix.kind ||= Uint8Array.from(ix.docs, d => d.t !== 'f' ? 0 : +TEST.test(d.p) + 2 * LEGAL.test(d.p));
+  const mine = work && S.docs.get('c:' + work), used = new Map(); if (mine?.n !== undefined) for (const [n, e] of ix.near[mine.n]) used.set(n, e.kind === 'changed' ? 1.25 : 1.12);
   for (const n of [...used.keys()]) if (used.get(n) === 1.25) for (const m of ix.near[n].keys()) if (!used.has(m)) used.set(m, 1.05);
-  const shelf = new Set(S.shelf || []), score = d => {
-    if (d.lift?.q === q) return d.lift.v; let v = 1; if (only && !only(d)) v = 0; else if (skip && d.t === 'c' && d.p === skip) v = 0; else {
-      v *= 1 + .08 * Math.exp(-(now - (d.t === 'f' ? d.m : d.at)) / 12e8); v *= used.get(d.n) || 1; if (shelf.has(d.p)) v *= 1.12; if (d.t === 'n') v *= 1.35; else if (d.t === 'k') v *= 1.1; else if (d.t === 'c') v *= .9; else if (!q.test && TEST.test(d.p)) v *= X.test; if (!q.legal && d.t === 'f' && LEGAL.test(d.p)) v *= .5; v *= 1 + X.hub * Math.min(6, Math.log2(1 + ix.into[d.n])); }
-    d.lift = { q, v }; return v;
-  };
-  const best = new Map(); let L = [];
+  for (const p of S.shelf || []) { const d = S.docs.get('f:' + p); if (d?.n !== undefined) used.set(d.n, (used.get(d.n) || 1) * 1.12); }
+  const lift = ix.lift1 ||= new Float32Array(N), best = ix.best1 ||= new Float32Array(N), seen = [], score = n => { const d = ix.docs[n]; if ((only && !only(d)) || (skip && d.t === 'c' && d.p === skip)) return 0; let v = still[n] * (used.get(n) || 1); if (kind[n] & 1 && !q.test) v *= X.test; if (kind[n] & 2 && !q.legal) v *= .5; return v; };
+  let m = 0;
   for (const b of touched) {
     const sb = sum[b]; sum[b] = 0;
     if (strict) { const ob = own[b], yb = says[b]; own[b] = 0; says[b] = 0; if (!(ob > 1 ? yb >= .3 * q.sum : ob && yb >= .6 * q.sum)) continue; }
-    const d = ix.docs[ix.doc[b]], v = sb * score(d); if (v > 0) { L.push([b, v]); if (v > (best.get(d.n) || 0)) best.set(d.n, v); }
+    const n = ix.doc[b]; if (!best[n]) { lift[n] = score(n); best[n] = 1e-9; seen.push(n); } const v = sb * lift[n]; if (v > 0) { touched[m++] = b; part[b] = v; if (v > best[n]) best[n] = v; }
   }
   // What is linked to a good place is a little more likely too.
-  const top = [...best].sort((a, b) => b[1] - a[1]).slice(0, 25), more = new Map(); for (const [n, v] of top) { const near = ix.near[n]; if (near.size > 80) continue; for (const m of near.keys()) if (best.has(m)) more.set(m, Math.max(more.get(m) || 0, .1 * v / Math.sqrt(1 + near.size / 4))); }
-  for (const x of L) x[1] += more.get(ix.doc[x[0]]) || 0;
-  return L.sort((a, b) => b[1] - a[1]);
+  const more = new Map(); for (const n of largest(seen, n => best[n], 25)) { const near = ix.near[n], v = best[n]; if (near.size > 80 || v <= 1e-9) continue; for (const o of near.keys()) if (best[o] > 1e-9) more.set(o, Math.max(more.get(o) || 0, .1 * v / Math.sqrt(1 + near.size / 4))); }
+  touched.length = m; const value = b => part[b] + (more.get(ix.doc[b]) || 0), L = largest(touched, value, 48).map(b => [b, value(b)]);
+  for (const [b] of L) { const d = ix.docs[ix.doc[b]]; d.lift = { q, v: lift[d.n] }; } for (const b of touched) part[b] = 0; for (const n of seen) best[n] = 0;
+  return L;
+}
+// The k largest, largest first, without putting all of them in order.
+function largest(list, value, k) {
+  const L = [], V = []; for (const x of list) { const v = value(x); if (L.length === k && v <= V[k - 1]) continue; let i = L.length === k ? k - 1 : L.length; while (i > 0 && V[i - 1] < v) { V[i] = V[i - 1]; L[i] = L[i - 1]; i--; } V[i] = v; L[i] = x; } return L;
 }
 
 // Reads one part word by word. Words that stand close together say more than the same words spread over a page.

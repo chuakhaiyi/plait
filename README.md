@@ -35,6 +35,10 @@ Every helper an AI starts opens as a thread. You can read it, talk to it or stop
   <img src="docs/img/overview-light.webp" alt="Two threads check an essay side by side. The overview lists them with the plan, the files made and the sources.">
 </picture>
 
+### A coordinator for every space
+
+Tell it a goal. It splits the work into jobs, Plait picks an AI for each, and every job runs in a chat of its own. The board shows what is at work, what needs you and what is ready. Plait compares each report with the files that really changed, so "done" is more than a claim. More in [the guide](docs/GUIDE.md#the-coordinator-of-a-space).
+
 ### A memory every AI can use
 
 Each space remembers its files and conversations and how they are linked. Plait looks there for every message and gives the AI the places that fit, also late in a long chat, instead of letting it read the whole folder again. You can walk through the same memory as a map in depth, and turn it off for any space.
@@ -116,11 +120,12 @@ To talk to an AI, press Install or Sign in on the first screen. Plait uses the v
 |---|---|
 | `npm start` | Runs the app from the source |
 | `npm test` | Runs the tests. They use no AI plan |
-| `npm run build` | Makes `dist/Plait-Setup-<version>.exe` |
+| `npm run native` | Builds the fast part of the memory from `native/`. Needs [Rust](https://rustup.rs). Without it Plait runs the same work in JavaScript, slower and up to 20,000 files for each space |
+| `npm run build` | Makes `dist/Plait-Setup-<version>.exe`. Needs Rust too |
 
 ## Around the code
 
-It is plain JavaScript on Electron, with four small libraries and no build step for the interface.
+It is plain JavaScript on Electron, with four small libraries and no build step for the interface. Reading and indexing the files of a space is Rust.
 
 | Path | What is in it |
 |---|---|
@@ -130,6 +135,8 @@ It is plain JavaScript on Electron, with four small libraries and no build step 
 | [`src/hub.js`](src/hub.js) | Plait's own MCP server, which lets one AI reach the others |
 | [`src/connect.js`](src/connect.js), [`src/apps.js`](src/apps.js), [`src/programs.js`](src/programs.js) | The apps you can connect and how you sign in to them, and signing in to or installing the vendors' programs |
 | [`src/vault.js`](src/vault.js) | The memory of each space: what it keeps, how it answers, and the points and links of its map |
+| [`native/`](native), [`src/vault-native.js`](src/vault-native.js) | The same reading, splitting and indexing in Rust. `src/vault-*.js` does it too, and `test/native.test.js` checks that both give the same result, so change them together |
+| [`src/board.js`](src/board.js) | The coordinator of a space: its jobs, when they start, and what is checked |
 | [`src/pages.js`](src/pages.js), [`src/viewer.js`](src/viewer.js) | Pages that AIs write, and opening files safely beside the chat |
 | [`src/setup.js`](src/setup.js), [`src/update.js`](src/update.js) | The installer and the updates |
 | [`ui/`](ui) | The interface: its own icons, controls, calendar and scroll bars |

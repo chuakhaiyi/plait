@@ -24,13 +24,26 @@ The first screen asks which AIs you use. **Sign in** opens the maker's own page 
 - **Files:** click a file to open it beside the chat: PDF, Word, Excel, tables, web pages, pictures, Markdown and code. Word files are shown without their page layout, headers and footnotes.
 - A web page opened this way runs closed off: it cannot reach the internet, your files or Plait. Pictures it loads from the web are therefore missing.
 
+## The coordinator of a space
+
+Every space has a coordinator. Open the space, choose **Coordinator** above the message box and say what you want done. It answers small things itself. Bigger work it splits into jobs, and each job runs in a chat of its own that you can open, read and write to.
+
+- **The board** on the page of the space shows what is at work, what needs a look, what is ready and what comes next. Questions from any chat in the space can be answered there too.
+- **Plait keeps the board, not an AI.** It starts jobs in the right order, never two on the same listed files, and only as many at once as you allow. While jobs run, the coordinator uses nothing. When all of them have ended it gets the reports in one message.
+- **Reports are checked.** Plait compares what an AI says with the files that really changed and with the check of the space. A job that was to change files and changed none, or whose check failed, cannot be accepted by the coordinator. You can still accept it.
+- **Any of your AIs can do a job.** Plait picks one by the kind of work and by what is left of each plan. When one reaches its limit, another goes on.
+- **It cannot run away.** After four rounds by itself it waits for you. In its settings, beside its name, you choose how many jobs run at once, how much of each plan is kept for you, and whether it goes on by itself at all. You can also turn it off for that space.
+- **You approve the jobs first**, unless you allowed AIs to ask each other without asking you. Inside a job the usual permissions apply. A question you do not answer never counts as yes.
+
+A job's file list is a promise that Plait checks afterwards, not a lock: a change outside it is shown on the board.
+
 ## The memory of a space
 
 Each space remembers what is in its folder and its conversations, and how they are linked. An AI that joins gets the few places that fit your message, and can look up more instead of reading the whole folder again. It can also keep a lasting decision as a note. You see each note when it is made, and can take it back.
 
 - **See it:** open a space and click "This space remembers…". Files, chats, notes and web sources are points in depth. Turn it, search it, or find how two points are linked. What an AI looked up lights up in its colour.
 - **It keeps up:** while a space is open, or an AI works in it, a file you save or delete is known within a second or two. Windows tells Plait what changed, so nothing is searched in the background.
-- **What it keeps:** a small index of words and places on your computer, plus the text of PDFs and a line or two about each question you asked. Other text is read from the files when it is needed. Files that look like they hold passwords or keys are left out, and so is everything in a home folder or a whole drive.
+- **What it keeps:** a small index of words and places on your computer, plus the text of PDFs and a line or two about each question you asked. Other text is read from the files when it is needed. It takes up to 100,000 files for each space. Files that look like they hold passwords or keys are left out, and so is everything in a home folder or a whole drive.
 - **It is used by itself:** for every message Plait looks in the memory first and gives the AI what fits, also late in a long chat and from that chat's own beginning. It is a line or two, most often under 50 tokens. When nothing fits, nothing is added, and the same place is not given again soon after. "Looked in the memory" in the chat shows when something was found. The AI can also search further by itself.
 - **What an AI sees:** short pieces of that space's files and other chats, without asking you each time. They go to the company of the AI you are using. To stop this for a space, open "What every AI should know here" and turn its memory off. Notes are kept until you remove them.
 

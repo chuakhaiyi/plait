@@ -22,4 +22,4 @@ function same(t, L) {
 // What the lead adds, or nothing when it only says the message again.
 const adds = (more, text) => { const a = [...bag(more)], b = bag(text); return a.length && a.filter(x => b.has(x)).length / a.length < .55 ? String(more).trim() : ''; };
 const note = L => L.length ? `(Plait: ${L.map(m => `the thread "${clip(m.part || '', 70)}" (id ${m.ref}, ${NAME[m.ai]})`).join(' and ')} did work this seems to be about. If the message belongs to that work, the user wants that thread to answer, also when you know the answer: call pass_on with its id as your first step and write nothing. Use run_agents with its id instead when you need the result for something larger. Do not open a new thread for it. If the message is about something else, ignore this.)` : '';
-module.exports = { able, match, same, adds, note };
+module.exports = { able, match, same, adds, note, bag };

@@ -93,7 +93,7 @@ function bootApp({ storage = makeStorage(), worksList, settingsOverride = {} } =
     again: () => false, plaitCmds: () => [], winButtons() {}, rightClick() {}, joinNews() {},
     longs: { wrap: x => x, keep() {}, line: x => x }, shots: { row: () => '' }, filesCard: () => '', diffView: () => '', patch: () => '',
     about: () => '', finder() {}, unfind: () => false, unlook() {}, land() {}, jump: null, rowMenu() {}, rich() {}, exportMenu() {}, sources: () => '',
-    tidy: x => x, md: x => x, autoCard: () => '', sync() {}, seatsNow: () => null, settle() {}, inFront() {}, firstAIs: () => '', sec: () => '', thread: () => [], body: () => [], askCard: () => '', limitCard: () => '',
+    coord: { choice: () => '', on: () => false, chat: () => '', panel: () => '', mine: () => false, jobs: () => [], news() {}, act: {} }, tidy: x => x, md: x => x, autoCard: () => '', sync() {}, seatsNow: () => null, settle() {}, inFront() {}, firstAIs: () => '', sec: () => '', thread: () => [], body: () => [], askCard: () => '', limitCard: () => '',
     marked: { lexer: () => [] }, DOMPurify: { sanitize: x => x },
     lift: null, held: new Set(), strands: () => '',
     localStorage: storage,

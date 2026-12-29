@@ -29,7 +29,7 @@ function point(mode, c = {}, rested = false) {
   const n = typeof mode === 'number' && mode > 0 ? mode : usual(size, rested, ai, own || auto || 0);
   return Math.round(Math.min(top, Math.max(n, floor)));
 }
-const due = (mode, c, now = Date.now()) => { if (!(c?.used > 0)) return false; const n = point(mode, c, now - (c.at || now) > HOUR); return n > 0 && c.used >= n; };
+const due = (mode, c, now = Date.now()) => { if (!(c?.used > 0) || (mode === 'auto' && isClaude(c.ai) && !(c.size > 0))) return false; const n = point(mode, c, now - (c.at || now) > HOUR); return n > 0 && c.used >= n; };
 // How long the notes may be, in characters: more than for a new AI, because this one was in the middle of the work. Never more than a fifth of what fits.
 const room = (notes, size) => Math.round(Math.min(Math.max(notes * 1.5, 24000), size > 0 ? size * 3.5 * .2 : Infinity));
 module.exports = { usual, ceiling, point, due, room, modeOf, okMode, HOUR };

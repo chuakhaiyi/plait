@@ -60,12 +60,12 @@ function connect(o, { open, rpc, kill, nearby, refusal }) {
       return want;
     },
     async permit(p, cur) {
-      const t = p.toolCall || {}, raw = t.rawInput || {}, paths = (t.locations || []).map(l => l.path), edit = t.kind === 'edit', web = t.kind === 'fetch' || typeof raw.url === 'string';
       if (!cur) return false;
+      const t = p.toolCall || {}, raw = t.rawInput || {}, paths = (t.locations || []).map(l => l.path), kind = t.kind || (t.toolCallId && cur.kinds.get(t.toolCallId)), edit = kind === 'edit', web = kind === 'fetch' || (!kind && typeof raw.url === 'string' && !raw.command && !raw.diff && !paths.length && !t.content?.length);
       if (web && o.web === 'allow' && !nearby(raw)) return true;
       if (o.consult) return edit && paths.length > 0 && !!o.may?.(paths);
       const d = edit && t.content?.length === 1 && t.content[0].type === 'diff' ? t.content[0] : null;
-      return (await cur.on.ask({ kind: 'tool', name: edit ? 'Edit' : t.kind === 'execute' ? 'Command' : web ? 'Open a page' : t.kind === 'read' ? 'Read' : String(t.title || 'Tool').replace(/_/g, ' '), detail: edit ? path.basename(paths[0] || '') : '', path: edit ? paths[0] : undefined, paths: edit ? paths : undefined,
+      return (await cur.on.ask({ kind: 'tool', name: edit ? 'Edit' : kind === 'execute' ? 'Command' : web ? 'Open a page' : kind === 'read' ? 'Read' : String(t.title || 'Tool').replace(/_/g, ' '), detail: edit ? path.basename(paths[0] || '') : '', path: edit ? paths[0] : undefined, paths: edit ? paths : undefined,
         full: raw.diff || raw.command || raw.url || (Object.keys(raw).length ? JSON.stringify(raw, null, 2) : paths.join('\n') || String(t.title || '')), ...(d && { edit: { path: d.path, now: d.newText } }) })).ok;
     },
     onToolUpdate(u, cur) {

@@ -376,7 +376,14 @@ const composer = (() => {
     // Long text is kept as a file. In a code block it goes where you made room for it.
     take(t, raw) {
       if (raw || !isLong(t) || !O.onLongPaste || where(this.v, this.s).kind === 'code') return this.put(t, 'paste');
-      Promise.resolve().then(() => O.onLongPaste(t)).then(() => once('paste', 'Long text is attached as a file. Ctrl + Shift + V pastes it as text.'), () => this.put(t, 'paste'));
+      const was = this.v, s = this.s, e = this.e;
+      Promise.resolve().then(() => O.onLongPaste(t)).then(() => once('paste', 'Long text is attached as a file. Ctrl + Shift + V pastes it as text.'), () => {
+        if (!this.isConnected) return; this.look();
+        if (this.v === was) return this.put(t, 'paste', s, e);
+        // Editor changed meanwhile: append at the end so newer typing is never split.
+        const n = this.v.length, add = this.v && !this.v.endsWith('\n') ? '\n' + t : t;
+        this.commit(done(change(this.v, n, n, add), this.v ? this.s : add.length, this.v ? this.e : add.length), 'paste');
+      });
     }
     drop(e) {
       const t = e.dataTransfer.getData('text/plain').replace(/\r\n?/g, '\n'); if (e.dataTransfer.types.includes('Files') || !t) return; e.preventDefault(); e.stopPropagation();

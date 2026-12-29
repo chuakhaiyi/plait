@@ -2,7 +2,7 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 const { compose, command, brief, title, register } = require('../src/lib'), { catchUp } = require('../src/handoff');
 const { createEngine } = require('../src/engine'), { createHub, tools } = require('../src/hub'), { createStore } = require('../src/store');
 const custom = require('../src/custom');
-const { refusal, claudeWindows, codexWindows, agyWindows } = require('../src/ais');
+const { refusal, claudeWindows, codexWindows, agyWindows, geminiPermit, codexOpen, agyOpen, connect } = require('../src/ais');
 
 const work = () => ({ t: 'Essay', files: [], sessions: {}, segs: [{ ai: 'claude', m: [{ r: 'you', t: 'one' }, { r: 'tool', name: 'Read', t: 'x' }, { r: 'ai', t: 'two' }] }, { ai: 'chatgpt', m: [{ r: 'you', t: 'three' }, { r: 'ai', t: 'four' }] }] });
 
@@ -582,5 +582,58 @@ test('agents report to the lead by themselves, and it is free until then', async
   assert.match(out, /^Started: "A" \(Claude\)/); assert.match(clash, /both write a\.txt/); assert.ok(s.engine.state().busy.includes(id));
   await s.engine.send({ id, ai: 'claude', text: 'are you there?' }); await nap(40); assert.equal(s.runs.filter(r => !r.consult).at(-1).text, 'are you there?');
   open(); await s.idle(); const last = s.runs.at(-1); assert.match(last.text, /## A \(Claude, thread \w+\)\n[\s\S]*report/); assert.equal(last.session, 's'); assert.equal(s.one().segs[0].m.at(-1).t, 'merged'); s.end();
+});
+test('Gemini consult permit blocks rawInput escapes and .env reads while allowing empty search path', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-gem-')), cwd = path.join(root, 'work'), away = path.join(root, 'away');
+  fs.mkdirSync(cwd); fs.mkdirSync(away); fs.writeFileSync(path.join(cwd, 'ok.js'), '1'); fs.writeFileSync(path.join(cwd, '.env'), 'K=1');
+  fs.symlinkSync(away, path.join(cwd, 'out'), 'junction');
+  const permit = geminiPermit({ cwd, consult: 'agent' }), cur = { on: { ask: async () => assert.fail('consult never asks') } }, allow = t => permit({ toolCall: t }, cur);
+  try {
+    assert.equal(await permit({ toolCall: { kind: 'search', rawInput: {} } }, null), false);
+    assert.equal(await allow({ kind: 'search', rawInput: {} }), true);
+    assert.equal(await allow({ kind: 'search', rawInput: { SearchPath: '' } }), true);
+    assert.equal(await allow({ kind: 'search', rawInput: { SearchDirectory: '.' } }), true);
+    assert.equal(await allow({ kind: 'search', rawInput: { SearchDirectory: '../away' } }), false);
+    assert.equal(await allow({ kind: 'search', rawInput: { directories: ['.', '../away'] } }), false);
+    assert.equal(await allow({ kind: 'search', rawInput: { folder: 'out' } }), false);
+    assert.equal(await allow({ kind: 'search', rawInput: { path: '.env' } }), false);
+    assert.equal(await allow({ kind: 'read', locations: [{ path: path.join(cwd, 'ok.js') }], rawInput: {} }), true);
+    assert.equal(await allow({ kind: 'read', locations: [{ path: path.join(cwd, '.env') }], rawInput: {} }), false);
+    assert.equal(await allow({ kind: 'read', locations: [{ path: path.join(cwd, 'ok.js') }], rawInput: { file_path: '.env.local' } }), false);
+    assert.equal(await allow({ kind: 'read', locations: [{ path: path.join(cwd, 'ok.js') }], rawInput: { AbsolutePath: path.join(cwd, 'out', 'secret.txt') } }), false);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+test('codexOpen and agyOpen time out and kill child when initialize fails or stalls', async () => {
+  const { EventEmitter } = require('node:events');
+  const make = reply => {
+    const child = Object.assign(new EventEmitter(), { errors: '', stdout: Object.assign(new EventEmitter(), { setEncoding() { return this; } }), stderr: new EventEmitter() });
+    child.stdin = { write(s) { if (reply) queueMicrotask(() => child.stdout.emit('data', JSON.stringify({ jsonrpc: '2.0', id: JSON.parse(s).id, ...reply }) + '\n')); } };
+    return child;
+  };
+  let killed = 0; const stop = () => { killed++; };
+  await assert.rejects(codexOpen({}, {}, null, { ms: 20, spawn: () => make(null), kill: stop }), /did not answer/);
+  assert.equal(killed, 1);
+  await assert.rejects(codexOpen({}, {}, null, { ms: 500, spawn: () => make({ error: { code: -1, message: 'bad init' } }), kill: stop }), /bad init/);
+  assert.equal(killed, 2);
+  await assert.rejects(agyOpen('.', {}, '', null, { ms: 20, spawn: () => make(null), kill: stop }), /did not answer/);
+  assert.equal(killed, 3);
+  await assert.rejects(agyOpen('.', {}, '', null, { ms: 500, spawn: () => make({ error: { code: -1, message: 'acp denied' } }), kill: stop }), /acp denied/);
+  assert.equal(killed, 4);
+});
+test('Claude reports modelUsage contextWindow before turn resolves without awaiting get_context_usage', async () => {
+  const { EventEmitter } = require('node:events'), seen = [], requests = [];
+  const child = Object.assign(new EventEmitter(), { errors: '', stdout: Object.assign(new EventEmitter(), { setEncoding() { return this; } }), stderr: new EventEmitter() });
+  child.stdin = { write(s) {
+    const m = JSON.parse(s);
+    if (m.type === 'control_request') { requests.push(m.request.subtype); return; }
+    queueMicrotask(() => {
+      child.stdout.emit('data', JSON.stringify({ type: 'system', subtype: 'init', model: 'claude-opus-4-7[1m]', session_id: 's1' }) + '\n');
+      child.stdout.emit('data', JSON.stringify({ type: 'result', is_error: false, result: 'hello', usage: { input_tokens: 10, output_tokens: 5 }, modelUsage: { 'claude-opus-4-7[1m]': { contextWindow: 1000000 } } }) + '\n');
+    });
+  } };
+  const conn = connect('claude', { cwd: '.', spawn: () => child, kill: () => child.emit('close') });
+  const r = await conn.turn('hi', { text() {}, session() {}, context: c => seen.push(c) });
+  assert.equal(r.ok, true); assert.deepEqual(seen, [{ size: 1000000 }]); assert.deepEqual(requests, ['get_context_usage']);
+  conn.close();
 });
 test.after(() => new Promise(r => setTimeout(r, 300))); // see viewer.test.js

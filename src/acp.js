@@ -42,10 +42,11 @@ function acpSession({
   let child, c, cur = null, session, model = '';
   const conn = { dead: false };
   const end = r => { const x = cur; if (!x) return; x.kids?.close(r.ok); cur = null; x.resolve({ model, ...r }); };
+  const risky = k => k === 'edit' || k === 'execute';
   const request = async (method, p) => {
     if (method !== 'session/request_permission') throw new Error('Not supported');
-    const t = p.toolCall || {}, x = cur, ok = !!(await permit(p, x));
-    if (ok && t.toolCallId && x) x.allowed.set(t.toolCallId, t.kind || '*');
+    const t = p.toolCall || {}, x = cur, k = t.kind || (t.toolCallId && x?.kinds.get(t.toolCallId)), ok = !!(await permit(p, x));
+    if (ok && t.toolCallId && x && k) x.allowed.set(t.toolCallId, k);
     const pick = k => (p.options || []).find(x => x.kind === k);
     const choice = pick(ok ? 'allow_once' : 'reject_once') || (ok && allowAlways && pick('allow_always'));
     return { outcome: choice ? { outcome: 'selected', optionId: choice.optionId } : { outcome: 'cancelled' } };
@@ -53,9 +54,9 @@ function acpSession({
   // Belt and braces: if an ACP backend ever completes an edit or execute tool without Plait approving it, stop immediately.
   const guard = u => {
     if (!strictGuard || u.status !== 'completed') return false;
-    const id = u.toolCallId, k = (id && cur.kinds.get(id)) || u.kind, permitted = id ? cur.allowed.get(id) : undefined;
-    if (['edit', 'execute'].includes(k)) {
-      if (permitted === k || permitted === '*') { cur.allowed.delete(id); return false; }
+    const id = u.toolCallId, prev = id && cur.kinds.get(id), permitted = id ? cur.allowed.get(id) : undefined, need = [prev, u.kind].filter(risky);
+    if (need.length) {
+      if (need.every(k => permitted === k)) { cur.allowed.delete(id); return false; }
       end({ ok: false, error: guardError || `${label} changed something without asking Plait first, so Plait stopped it. Look at what it did, and update Plait before you use ${label} again.` });
       conn.close();
       return true;
@@ -69,7 +70,7 @@ function acpSession({
     cur.show(u);
     cur.kids?.got(u);
     const isTool = u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update';
-    if (isTool && u.toolCallId && u.kind) cur.kinds.set(u.toolCallId, u.kind);
+    if (isTool && u.toolCallId && u.kind && !risky(cur.kinds.get(u.toolCallId))) cur.kinds.set(u.toolCallId, u.kind);
     if (isTool && guard(u)) return;
     if (cur.kids?.mine(u) || cur.kids?.has?.(u.toolCallId)) return;
     if (u.sessionUpdate === 'usage_update' && u.used > 0) return cur.on.context?.({ used: u.used, size: u.size || 0 });
@@ -85,15 +86,18 @@ function acpSession({
     if (u.status === 'completed') cur.on.result?.(id, true, '', acpPictures({ content: u.content, locations: u.locations }));
     if (u.status === 'failed') cur.on.result?.(id, false, failText ? failText(u) : String(u.rawOutput?.error || u.content?.[0]?.content?.text || ''));
   };
+  const exited = ch => !!(ch && (ch.exitCode != null || ch.signalCode != null));
+  const closed = () => (child && (closeError ? closeError(child) : (child.errors || '').trim())) || `${label} closed before it finished.`;
   const ready = (async () => {
     child = spawn();
     if (conn.dead) { kill(child); throw new Error('Stopped.'); }
     c = rpc(child, { request, note });
     onChild?.(child, { end, close: () => conn.close(), active: () => !!cur });
-    child.on('error', () => { conn.dead = true; }).on('close', () => {
+    child.on('error', e => { conn.dead = true; end({ ok: false, error: e?.message || closed() }); }).on('close', () => {
       conn.dead = true;
-      end({ ok: false, error: (closeError ? closeError(child) : child.errors.trim()) || `${label} closed before it finished.` });
+      end({ ok: false, error: closed() });
     });
+    if (exited(child)) { conn.dead = true; throw new Error(closed()); }
     await acpInit(c, clientVersion);
     if (conn.dead) { kill(child); throw new Error('Stopped.'); }
     const at = sessionParams();
@@ -102,31 +106,38 @@ function acpSession({
     model = (await configure?.(c, s)) ?? '';
   })();
   ready.catch(() => {});
-  const failed = (x, n) => async e => {
-    if (cur !== x || (n !== undefined && x.n !== n)) return;
+  const failed = x => async e => {
+    if (cur !== x || x.failing) return;
+    x.failing = true;
     let info = { error: e.message, missing: e.missing };
     if (onError) try { info = await onError(e, x.on); } catch { /* keep original error */ }
+    if (cur !== x) return;
     end({ ok: false, ...info });
     conn.close();
   };
   const prompt = (x, text) => {
-    const n = ++x.n, { on } = x;
+    x.live++; const { on } = x;
     (async () => {
       const r = await c.call('session/prompt', { sessionId: session, ...(messageId && { messageId: randomUUID() }), prompt: [{ type: 'text', text }] });
-      const u = r.usage || {}, ok = r.stopReason === 'end_turn', t = x.tokens;
+      const u = r.usage || {}, t = x.tokens;
       t.in += (u.inputTokens || 0) + (u.cachedReadTokens || 0);
       t.cached += u.cachedReadTokens || 0;
       t.out += (u.outputTokens || 0) + (u.thoughtTokens || 0);
-      if (cur !== x || x.n !== n) return;
-      end({ ok, error: ok ? '' : `${label} stopped: ${r.stopReason}`, tokens: t });
+      if (r.stopReason === 'end_turn') x.done = true; else if (r.stopReason !== 'cancelled') x.stop ||= r.stopReason;
+      x.lastStop = r.stopReason;
+      if (cur !== x || --x.live > 0 || x.failing) return;
+      const ok = !x.stop && x.done;
+      end({ ok, error: ok ? '' : `${label} stopped: ${x.stop || x.lastStop}`, tokens: t });
       await onTurnEnd?.(on);
-    })().catch(failed(x, n));
+    })().catch(failed(x));
   };
   conn.turn = (text, on) => new Promise(resolve => {
-    const x = cur = { on, resolve, n: 0, seen: new Map(), kinds: new Map(), allowed: new Map(), tokens: { in: 0, cached: 0, out: 0 }, show: acpView(on) };
+    if (conn.dead || exited(child)) { conn.dead = true; return resolve({ ok: false, model, error: closed() }); }
+    const x = cur = { on, resolve, live: 0, done: false, stop: '', lastStop: '', seen: new Map(), kinds: new Map(), allowed: new Map(), tokens: { in: 0, cached: 0, out: 0 }, show: acpView(on) };
     (async () => {
       await ready;
       if (cur !== x) return;
+      if (conn.dead || exited(child)) { conn.dead = true; return end({ ok: false, error: closed() }); }
       if (helpers) x.kids = helpers(on, () => session);
       if (!consult) on.session?.(session);
       x.asked = true;
@@ -136,7 +147,7 @@ function acpSession({
   if (canSteer) {
     conn.hold = hold;
     conn.patient = patient;
-    conn.steer = async (text, heard) => { if (!cur?.asked || conn.dead) return false; prompt(cur, text); heard(); return true; };
+    conn.steer = async (text, heard) => { if (!cur?.asked || cur.failing || conn.dead) return false; prompt(cur, text); heard(); return true; };
   }
   conn.close = () => { conn.dead = true; end({ ok: false, error: 'Stopped.' }); kill(child); };
   return conn;

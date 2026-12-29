@@ -1,6 +1,6 @@
 // A backup may come from someone else, or be damaged. It is checked, and loses its power to act, before it replaces anything.
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
-const { createStore } = require('./store'), { fromBackup } = require('./autos'), { okMode } = require('./fold');
+const { createStore } = require('./store'), { fromBackup } = require('./autos'), { okMode } = require('./fold'), { tame } = require('./board');
 
 const plain = x => !!x && typeof x === 'object' && !Array.isArray(x), kind = x => Array.isArray(x) ? 'list' : typeof x;
 const okId = x => typeof x === 'string' && /^[\w][\w:.-]{0,150}$/.test(x), rows = x => (Array.isArray(x) ? x : []).filter(plain);
@@ -36,6 +36,7 @@ function prepare(from, to, usual) {
       s.set('settings', settingsFrom(plain(old) ? old : {}, usual));
       s.set('autos', fromBackup(s.get('autos')));
       for (const p of ['info:', 'mcp:', 'undo:', 'wip:', 'head:']) for (const k of s.keys(p)) s.del(k);
+      for (const k of s.keys('board:')) { const b = tame(s.get(k)); if (b.sp && k === 'board:' + b.sp) s.set(k, b); else s.del(k); }
       for (const k of ids) { const was = s.get(k), w = workFrom(was); if (!w || 'work:' + w.id !== k) s.drop(k.slice(5)); if (w) s.save(w); }
     });
     s.close(); s = null; fs.renameSync(tmp, to);

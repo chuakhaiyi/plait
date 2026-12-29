@@ -46,7 +46,7 @@ const gauge = (() => {
 
   /* ---------- where Plait compacts ---------- */
   const mode = d => d.mode ?? (d.fold > 0 ? 'auto' : 'off'), chosen = d => typeof mode(d) === 'number' ? d.fold || mode(d) : mode(d);
-  const usually = d => d.auto || usual.get(`${now}|${d.size}`) || (mode(d) === 'auto' ? d.fold : 0) || 0;
+  const usually = (d, ai = now) => d.auto || usual.get(`${ai}|${d.size}`) || (mode(d) === 'auto' ? d.fold : 0) || 0;
   const spot = (d, v) => typeof v === 'number' ? v : usually(d) || d.size * .8;
   const label = (d, v) => v === 'off' ? 'Off' : v === 'auto' ? `Auto${usually(d) ? `, ${tk(usually(d))}` : ''}` : tk(v);
   function tell(d, v) {
@@ -62,20 +62,20 @@ const gauge = (() => {
     const lim = d.top > 0 ? Math.min(d.size, d.top) : Math.min(d.size * .85, d.own > 0 ? d.own * .95 : Infinity), max = Math.max(1, Math.round(lim));
     return { step, max, min: Math.max(1, Math.min(max, Math.ceil(Math.max(d.size * .1, (d.next || 0) * 1.25) / step) * step)) };
   }
-  async function set(v) {
-    clearTimeout(due); due = 0; held = false; const e = at(cid(), now); if (e.d && v === mode(e.d)) return fill();
+  async function set(v, id = cid(), ai = now) {
+    clearTimeout(due); due = 0; held = false; if (!ai) return; const e = at(id, ai); if (e.d && v === mode(e.d)) return fill();
     S.settings.compactOf ||= {};
     if (S.settings.compact === 'off' && v !== 'off') {
       S.settings.compact = 'auto';
-      for (const a of S.settings.order) if (a !== now) S.settings.compactOf[a] = 'off';
+      for (const a of S.settings.order) if (a !== ai) S.settings.compactOf[a] = 'off';
     }
-    S.settings.compactOf[now] = v;
-    if (e.d) { const lim = e.d.top > 0 ? e.d.top : Infinity; e.d = { ...e.d, mode: v, fold: v === 'off' ? 0 : v === 'auto' ? usually(e.d) : Math.min(lim, v) }; }
+    S.settings.compactOf[ai] = v;
+    if (e.d) { const lim = e.d.top > 0 ? e.d.top : Infinity; e.d = { ...e.d, mode: v, fold: v === 'off' ? 0 : v === 'auto' ? usually(e.d, ai) : Math.min(lim, v) }; }
     fill();
     try { await saveSettings(); } catch (x) { oops(x); } if (now) paint(now);
   }
   function wire(p, d) {
-    const K = p.querySelector('.ctxk'); if (!K) return; const T = K.parentElement, L = T.querySelector('.ctxv'), A = T.querySelector('.ctxa'), O = T.querySelector('.ctxo'), { step, min, max } = range(d), auto = usually(d); let v = chosen(d), from = null;
+    const K = p.querySelector('.ctxk'); if (!K) return; const T = K.parentElement, L = T.querySelector('.ctxv'), A = T.querySelector('.ctxa'), O = T.querySelector('.ctxo'), { step, min, max } = range(d), auto = usually(d), id = cid(), ai = now; let v = chosen(d), from = null;
     const fit = n => Math.max(min, Math.min(max, Math.round(n / step) * step));
     const show = x => {
       v = x; const n = spot(d, x), x1 = share(n, d.size); K.style.left = L.style.left = `${x1}%`; L.style.setProperty('--p', x1); L.textContent = label(d, x); K.classList.toggle('off', x === 'off'); K.classList.toggle('snap', x === 'auto');
@@ -87,11 +87,11 @@ const gauge = (() => {
       if (!from || (!from.far && Math.abs(e.clientX - from.x) < 3)) return; from.far = true; const r = T.getBoundingClientRect(), n = (e.clientX - from.off - r.left) / r.width * d.size;
       const x = auto && Math.abs(n - auto) / d.size * r.width < 8 ? 'auto' : fit(n); if (x !== v) show(x);
     };
-    K.onpointerup = K.onpointercancel = e => { if (!from) return; const { far } = from, was = chosen(d); from = null; held = false; T.classList.remove('drags'); if (e.type === 'pointerup' && (far || v !== was)) return set(v); show(was); fill(); }; // a click alone changes nothing
+    K.onpointerup = K.onpointercancel = e => { if (!from) return; const { far } = from, was = chosen(d); from = null; held = false; T.classList.remove('drags'); if (e.type === 'pointerup' && (far || v !== was)) return set(v, id, ai); show(was); fill(); }; // a click alone changes nothing
     K.onkeydown = e => {
       const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -5, PageUp: 5, Home: -1e9, End: 1e9 }[e.key]; if (!by || e.altKey || e.ctrlKey) return; e.preventDefault();
       const was = spot(d, v), n = fit(was + by * step), over = v !== 'auto' && auto && Math.abs(by) < 9 && (Math.abs(n - auto) < step / 2 || (was - auto) * (n - auto) < 0);
-      held = true; show(over ? 'auto' : n); clearTimeout(due); due = setTimeout(() => set(v), 450); // a held key saves once
+      held = true; show(over ? 'auto' : n); clearTimeout(due); due = setTimeout(() => set(v, id, ai), 450); // a held key saves once, for the AI moved
     };
     show(v);
   }

@@ -1,6 +1,7 @@
 // The memory of each space: a small linked index of its files, conversations and what was learned, so that any AI finds the right place at once.
 // This side only passes questions on. The work is done in vault-worker.js, which ends when it is not needed.
 const path = require('node:path'), { Worker } = require('node:worker_threads');
+require('./vault-native'); // loaded here too, so that it stays when the worker ends
 const IDLE = 10 * 60000;
 
 // What the AIs are told. Plait's hub offers these next to its other tools.

@@ -82,7 +82,8 @@ function catchUp(w, key, upTo = Infinity, max = 40000, { ask = '', look = false 
   const old = all.slice(0, from), told = [];
   if (old.length) {
     // One line for each thing the user said, and one for how each answer ended.
-    const L = old.flatMap((x, k) => x.m.r === 'you' ? (k && EMPTY(x.m.t) ? [] : [{ i: x.i, w: 5 + Math.min(4, x.m.t.length / 150), t: `User: ${gist(x.m.t, Math.min(k ? 700 : 1300, max * .5))}`, short: `User: ${gist(x.m.t, 240)}` }]) : x.m.r === 'ai' && x.m.t && !old.slice(k + 1).some(y => ['you', 'ai'].includes(y.m.r) && (y.m.r === 'you' ? false : !old.slice(k + 1, old.indexOf(y)).some(z => z.m.r === 'you'))) ? [{ i: x.i, w: 2, t: `${NAME[x.m.ai]}, in short: ${point(x.m.t, 260)}` }] : []);
+    const tailAi = new Set(); for (let k = old.length - 1, has = false; k >= 0; k--) { const r = old[k].m.r; if (r === 'you') has = false; else if (r === 'ai') { if (!has) tailAi.add(k); has = true; } }
+    const L = old.flatMap((x, k) => x.m.r === 'you' ? (k && EMPTY(x.m.t) ? [] : [{ i: x.i, w: 5 + Math.min(4, x.m.t.length / 150), t: `User: ${gist(x.m.t, Math.min(k ? 700 : 1300, max * .5))}`, short: `User: ${gist(x.m.t, 240)}` }]) : x.m.r === 'ai' && x.m.t && tailAi.has(k) ? [{ i: x.i, w: 2, t: `${NAME[x.m.ai]}, in short: ${point(x.m.t, 260)}` }] : []);
     let room = max * .36; const n = L.length, first = L.find(x => x.w >= 5), take = (x, t) => { told.push({ i: x.i, t }); room -= t.length + 8; x.in = true; }; if (first) take(first, first.t);
     for (const x of L.map((x, k) => ({ x, v: x.w * (.3 + .7 * 2 ** ((k - n) / 12)) / Math.sqrt(60 + x.t.length) })).sort((a, b) => b.v - a.v).map(y => y.x)) if (!x.in) { if (x.t.length + 8 <= room) take(x, x.t); else if (x.short && x.short.length + 8 <= room) take(x, x.short); }
     told.sort((a, b) => a.i - b.i);

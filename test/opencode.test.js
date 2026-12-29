@@ -50,3 +50,24 @@ test('OpenCode: a silent retry after the free use is gone ends the turn, and fre
   const y = fake({ consult: 'ask' }, async () => {}); assert.match((await y.c.turn('hi', { text() {} })).error, /on the side/); assert.ok(!y.calls.some(c => c[0] === 'session/prompt'));
   assert.equal((await fake({ consult: 'ask', model: 'opencode/glm-5.4' }, async () => {}).c.turn('hi', { text() {} })).ok, true);
 });
+test('OpenCode: rawInput.url does not auto-allow non-fetch tools while kindless fetch stays allowed', async () => {
+  const asked = []; let got;
+  const x = fake({}, async h => {
+    up(h, { sessionUpdate: 'tool_call_update', toolCallId: 'k1', status: 'in_progress', kind: 'execute' });
+    got = [
+      await ask(h, { toolCallId: 'u1', kind: 'execute', rawInput: { command: 'curl https://example.com', url: 'https://example.com' } }),
+      await ask(h, { toolCallId: 'u2', kind: 'edit', locations: [{ path: 'a.txt' }], rawInput: { url: 'https://example.com', diff: '+x' } }),
+      await ask(h, { toolCallId: 'k1', rawInput: { url: 'https://example.com' } }),
+      await ask(h, { toolCallId: 'u3', rawInput: { url: 'https://example.com', command: 'echo hi' } }),
+      await ask(h, { toolCallId: 'u4', rawInput: { url: 'https://example.com' } }),
+    ];
+    up(h, { sessionUpdate: 'tool_call_update', toolCallId: 'u4', status: 'completed' });
+  });
+  const r = await x.c.turn('hi', { text() {}, ask: async q => { asked.push(q.name); return { ok: false }; } });
+  assert.equal(r.ok, true); assert.deepEqual(got, ['no', 'no', 'no', 'no', 'once']); assert.deepEqual(asked, ['Command', 'Edit', 'Command', 'Tool']);
+  let cgot;
+  const y = fake({ consult: 'agent' }, async h => {
+    cgot = [await ask(h, { toolCallId: 'c1', kind: 'execute', rawInput: { url: 'https://example.com', command: 'whoami' } }), await ask(h, { toolCallId: 'c2', rawInput: { url: 'https://example.com' } })];
+  });
+  assert.equal((await y.c.turn('hi', { text() {}, ask: async () => assert.fail('consult never asks') })).ok, true); assert.deepEqual(cgot, ['no', 'once']);
+});

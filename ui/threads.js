@@ -80,7 +80,7 @@ const threads = (() => {
     const m0 = find(t.th); if (!m0) { box.innerHTML = '<div class="vo"><p class="soft">This thread is no longer in this chat.</p></div>'; return { find: null, bar: () => ['', ''] }; }
     box.classList.add('thv'); box.innerHTML = `<div class="thp ${m0.ai}"></div><form class="ask1 thf ${m0.ai}" data-thread="${esc(t.th)}"><textarea class="bare" rows="1" aria-label="Write to this thread"></textarea><button class="b go" aria-label="Send to this thread" title="Send" data-key="Enter">${ic('send')}</button></form>`;
     const [body, form] = box.children, ta = form.firstChild, go = form.lastChild; ta.value = typed.get(t.th) || ''; const can = () => { typed.set(t.th, ta.value); go.disabled = !ta.value.trim(); }; can(); ta.oninput = can;
-    const send = async () => { const x = ta.value.trim(); if (!x) return; ta.value = ''; can(); try { await plait.tell(R.id, t.th, x); } catch (e) { ta.value = x; can(); oops(e); } };
+    const send = async () => { const x = ta.value.trim(); if (!x) return; ta.value = ''; can(); try { await plait.tell(R.id, t.th, x); } catch (e) { if (ta.isConnected ? !ta.value : !typed.get(t.th)) { if (ta.isConnected) { ta.value = x; can(); } else typed.set(t.th, x); } oops(e); } };
     form.addEventListener('submit', e => { e.preventDefault(); e.stopPropagation(); send(); }); ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && (S.settings.enter !== 'ctrl' || e.ctrlKey)) { e.preventDefault(); send(); } };
     let was = '', soon, away = false, had = 0, tq = false;
     const host = box.parentElement, tb = document.createElement('button');
@@ -110,7 +110,7 @@ const threads = (() => {
     tb.addEventListener('click', goEnd);
     box.addEventListener('scroll', soonTail, { passive: true });
     const ro = new ResizeObserver(soonTail); ro.observe(box);
-    const onKey = e => { if (e.key === 'End' && e.altKey && !e.ctrlKey && away && host.contains(document.activeElement) && !document.querySelector('dialog[open]')) { e.preventDefault(); e.stopPropagation(); goEnd(); } };
+    const onKey = e => { if (e.key === 'End' && e.altKey && !e.ctrlKey && (host.contains(document.activeElement) || host.contains(e.target)) && !document.querySelector('dialog[open]')) { e.preventDefault(); e.stopPropagation(); if (away) goEnd(); } };
     document.addEventListener('keydown', onKey, true);
     const sending = new Set();
     const msgOf = v => { const m = find(t.th); return !m ? '' : v === 'root' ? m.t || '' : m.say?.[+v]?.t || ''; };

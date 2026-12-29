@@ -203,3 +203,135 @@ test('a long message that is shortened says how to read the rest', () => {
   const w = { t: 'x', files: [], sessions: {}, segs: [{ ai: 'claude', m: [{ r: 'you', t: 'Row. '.repeat(9000) }, { r: 'ai', t: 'ok' }] }] };
   assert.match(catchUp(w, 'x', Infinity, 16000, { look: true }).text, /left out here\. To read them: read_work with id "#1", and find/); assert.ok(!/read_work/.test(catchUp(w, 'x', Infinity, 16000).text));
 });
+test('stop during text(session) does not start the turn', async () => {
+  let release, turned = 0;
+  const dir = temp(), store = createStore(path.join(dir, 't.db'));
+  const ais = { info: async () => ({ state: 'ready', windows: [], commands: [], models: [], mcp: [], plugins: [] }), connect: () => ({ dead: true, turn: async () => { turned++; return ok; }, close() {} }) };
+  const createVault = () => ({ brief: () => new Promise(go => { release = go; }), update: async () => ({}), touch: async () => 0, notes: async () => [], close() {} });
+  const engine = createEngine({ store, ais, custom, createHub, createVault, keys: { get: () => '', set() {} }, data: dir, root: path.join(dir, 'files'), emit() {} });
+  engine.settings({ spaces: [{ id: 'sp1', name: 'Test', folder: path.join(dir, 'sp') }] });
+  const id = await engine.send({ sp: 'sp1', ai: 'claude', text: 'hello' });
+  for (let i = 0; !release && i < 200; i++) await new Promise(r => setTimeout(r, 5));
+  assert.ok(release, 'entered vault.brief inside text(session)');
+  assert.equal(turned, 0);
+  engine.stop(id);
+  release(null);
+  for (let i = 0; engine.state().busy.length && i < 500; i++) await new Promise(r => setTimeout(r, 10));
+  assert.equal(turned, 0, 'c.turn must not run after stop during text(session)');
+  engine.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+});
+test('catchUp summarizes long chats in linear time with identical output', () => {
+  const { flat, line, cut, NAME } = require('../src/lib');
+  const oldTold = (w, max) => {
+    const had = flat(w), EMPTY = t => t.length < 60 && !/\b(don['’]?t|not|never|only|instead)\b/i.test(t) && /^(?:\/?\w+[.!]? ?)?(?:yes|yep|yeah|ok(?:ay)?|sure|approved?|go(?: ahead)?|continue|please|thanks?|thank you|done|no|next|afterwards|after|something went wrong|publish|do it)\b/i.test(t.trim());
+    let all = had.map((m, i) => ({ i, m, t: line(m, 0, had, 0) })).filter(x => x.t), from = 0;
+    if (all.reduce((n, x) => n + x.t.length + 2, 0) > max * .75) {
+      let end = false, newest = true; const out = [];
+      for (const x of [...all].reverse()) { if (x.m.r === 'you') { newest = newest && !end; end = false; out.push(x); continue; } if (x.m.r === 'ai' && x.m.t) { if (end && x.m.t.length < 700 && !x.m.cut) continue; end = true; } else if (end && !newest && ['tool', 'check'].includes(x.m.r)) continue; out.push(x); }
+      all = out.reverse();
+      all.forEach((x, k) => { x.t = cut(x.t, Math.floor(max * (k >= all.length - 2 ? .34 : x.m.r === 'you' ? .2 : .1))); });
+      const room = max * .48, step = room / 4, total = all.reduce((n, x) => n + x.t.length + 2, 0), drop = total > room ? Math.ceil((total - room) / step) * step : 0;
+      for (let at = 0; at < drop && from < all.length - 1; from++) at += all[from].t.length + 2;
+    }
+    const old = all.slice(0, from), told = [];
+    if (old.length) {
+      const L = old.flatMap((x, k) => x.m.r === 'you' ? (k && EMPTY(x.m.t) ? [] : [{ i: x.i, w: 5 + Math.min(4, x.m.t.length / 150), t: `User: ${gist(x.m.t, Math.min(k ? 700 : 1300, max * .5))}`, short: `User: ${gist(x.m.t, 240)}` }]) : x.m.r === 'ai' && x.m.t && !old.slice(k + 1).some(y => y.m.r === 'ai' && !old.slice(k + 1, old.indexOf(y)).some(z => z.m.r === 'you')) ? [{ i: x.i, w: 2, t: `${NAME[x.m.ai]}, in short: ${point(x.m.t, 260)}` }] : []);
+      let room = max * .36; const n = L.length, first = L.find(x => x.w >= 5), take = (x, t) => { told.push({ i: x.i, t }); room -= t.length + 8; x.in = true; }; if (first) take(first, first.t);
+      for (const x of L.map((x, k) => ({ x, v: x.w * (.3 + .7 * 2 ** ((k - n) / 12)) / Math.sqrt(60 + x.t.length) })).sort((a, b) => b.v - a.v).map(y => y.x)) if (!x.in) { if (x.t.length + 8 <= room) take(x, x.t); else if (x.short && x.short.length + 8 <= room) take(x, x.short); }
+      told.sort((a, b) => a.i - b.i);
+    }
+    return { from, text: told.map(x => `(#${x.i + 1}) ${x.t}`).join('\n\n') };
+  };
+  const pad = s => s + ' Detail sentence for length. '.repeat(28);
+  const varied = {
+    t: 'Varied', files: [], sessions: {}, segs: [
+      { ai: 'claude', m: [
+        { r: 'you', t: 'Build the sync engine and never drop user edits.' },
+        { r: 'ai', t: pad('Draft 1A.') },
+        { r: 'tool', name: 'Bash', t: 'npm test', ok: false, out: 'err 1' },
+        { r: 'ai', t: 'Short intermediate note.' },
+        { r: 'ai', t: pad('Draft 1B.') },
+        { r: 'ai', t: 'Conclusion 1: sync ready.' },
+        { r: 'you', t: 'yes' },
+        { r: 'ai', t: pad('Cut draft 2A.'), cut: true },
+        { r: 'note', t: 'User edited message.' },
+        { r: 'ai', t: 'Conclusion 2: resumed cleanly.' },
+        { r: 'you', t: 'Check the cache invalidation next.' },
+        { r: 'ai', t: pad('Draft 3A.') },
+        { r: 'aside', ai: 'gemini', q: 'Side check', t: 'Side answer' },
+        { r: 'ai', t: '' },
+        { r: 'you', t: 'Now summarize the architecture.' },
+        { r: 'ai', t: pad('Draft 4A.') },
+        { r: 'ai', t: pad('Draft 4B.') },
+        { r: 'ai', t: 'Conclusion 4: architecture documented.' },
+        { r: 'you', t: 'One more pass on error handling.' },
+        { r: 'ai', t: pad('Draft 5A.') },
+        { r: 'ai', t: 'Conclusion 5: error handling fixed.' },
+      ] },
+      { ai: 'gemini', m: [
+        { r: 'you', t: 'Final review please.' },
+        { r: 'ai', t: pad('Review draft 6A.') },
+        { r: 'ai', t: 'Conclusion 6: looks good.' },
+      ] },
+    ],
+  };
+  for (const max of [3000, 4000, 5000, 6000]) {
+    const ref = oldTold(varied, max);
+    assert.ok(ref.from > 0 && ref.text.length > 0, `summarizes at max=${max}`);
+    const gotTold = catchUp(varied, 'chatgpt', Infinity, max).text.split('\n').slice(4).join('\n').split('\n\n(The newest messages:)')[0];
+    assert.equal(gotTold, ref.text, `matches old expression at max=${max}`);
+  }
+  const told5k = catchUp(varied, 'chatgpt', Infinity, 5000).text.split('\n\n(The newest messages:)')[0];
+  assert.ok(told5k.includes('Conclusion 1: sync ready.'), 'keeps tail AI reply');
+  assert.ok(!told5k.includes('Draft 1A.') && !told5k.includes('Draft 1B.') && !told5k.includes('Cut draft 2A.'), 'omits earlier AI replies in complete old turns');
+  const m = [];
+  for (let i = 0; i < 600; i++) {
+    m.push(
+      { r: 'you', t: i === 0 ? 'Start the long task and keep all conclusions.' : 'yes' },
+      { r: 'ai', t: `First draft ${i} with filler text. `.repeat(25) },
+      { r: 'tool', name: 'Read', t: `f${i}.js` },
+      { r: 'ai', t: `Final answer ${i} for topic ${i}.` },
+    );
+  }
+  const w = { t: 'Long', files: [], sessions: {}, segs: [{ ai: 'claude', m }] };
+  const t0 = Date.now(), c = catchUp(w, 'chatgpt', Infinity, 16000);
+  assert.ok(Date.now() - t0 < 2000, 'linear time on 2400 messages');
+  const [olderPart, newestPart] = c.text.split('(The newest messages:)');
+  const finals = [...olderPart.matchAll(/Final answer (\d+)/g)].map(x => x[1]);
+  assert.ok(finals.length >= 5, 'keeps tail AI replies of old turns');
+  for (const n of finals) assert.ok(!olderPart.includes(`First draft ${n} `), `omits earlier AI reply for complete turn ${n}`);
+  for (const [, n] of olderPart.matchAll(/First draft (\d+) /g)) assert.ok(newestPart.includes(`Final answer ${n} `), `any draft in old must be from boundary-split turn ${n}`);
+  assert.equal(c.text, catchUp(w, 'chatgpt', Infinity, 16000).text);
+});
+test('holds falls back to saved sizes across light/full, keeps auto across sessions, and skips Claude auto-compact while size is unknown', async () => {
+  assert.equal(fold.due('auto', { ai: 'claude', used: 250000, size: 0, at: 1e9 }, 1e9), false);
+  assert.equal(fold.due('auto', { ai: 'claude:light', used: 250000, size: 0, at: 1 }, 1e9), false);
+  assert.equal(fold.due(150000, { ai: 'claude', used: 200000, size: 0, at: 1e9 }, 1e9), true);
+  assert.equal(fold.due('auto', { ai: 'claude', used: 250000, size: 1e6, at: 1e9 }, 1e9), false);
+  assert.equal(fold.due('auto', { ai: 'claude', used: 330000, size: 1e6, at: 1e9 }, 1e9), true);
+  const s1 = setup((r, on, n) => { on.session(r.session || 's' + n); on.context({ used: 250000 }); on.text('ok ' + n); return ok; });
+  const id1 = await s1.engine.send({ ai: 'claude', text: 'first' }); await s1.idle();
+  await s1.engine.send({ id: id1, ai: 'claude', text: 'second' }); await s1.idle();
+  assert.equal(s1.runs[1].session, 's1', 'Claude must not auto-compact while size is unknown');
+  assert.ok(!s1.one().segs[0].m.some(m => m.r === 'fold'));
+  s1.end();
+  let ctx = { used: 50000, auto: 367000 };
+  const s2 = setup((r, on, n) => { on.session(n === 1 ? 's1' : 's' + n); on.context(ctx); on.text('ok ' + n); return ok; });
+  s2.store.set('sizes', { claude: 1e6 });
+  const id2 = await s2.engine.send({ ai: 'claude', text: 'one' }); await s2.idle();
+  const c1 = s2.engine.context(id2, 'claude');
+  assert.equal(c1.size, 1e6, 'falls back to sizes[ai] for claude:light');
+  assert.equal(c1.own, 367000);
+  assert.equal(c1.auto, 330000);
+  ctx = { used: 60000 };
+  await s2.engine.send({ id: id2, ai: 'claude', text: 'two' }); await s2.idle();
+  const c2 = s2.engine.context(id2, 'claude');
+  assert.equal(c2.size, 1e6, 'keeps size across sid change');
+  assert.equal(c2.own, 367000, 'keeps known auto across sid change');
+  assert.equal(c2.top, 348650);
+  s2.store.set('sizes', { 'claude:light': 1e6 });
+  s2.engine.settings({ load: { claude: 'full', chatgpt: 'light', gemini: 'light' } });
+  const id3 = await s2.engine.send({ ai: 'claude', text: 'full mode' }); await s2.idle();
+  assert.equal(s2.engine.context(id3, 'claude').size, 1e6, 'falls back to sizes[ai:light] for full mode');
+  s2.end();
+});

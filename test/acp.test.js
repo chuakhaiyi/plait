@@ -1,6 +1,6 @@
 // Shared ACP v1 session core: views, permission gating, steering, and the unapproved edit/execute kill-switch.
 const test = require('node:test'), assert = require('node:assert/strict'), { EventEmitter } = require('node:events');
-const acp = require('../src/acp'), opencode = require('../src/opencode'), { nearby } = require('../src/ais');
+const acp = require('../src/acp'), opencode = require('../src/opencode'), { nearby, rpc, claudeControl, connect } = require('../src/ais');
 
 function fake(cfg = {}, during = async () => {}) {
   const calls = [], child = Object.assign(new EventEmitter(), { errors: '', stderr: new EventEmitter() });
@@ -199,4 +199,120 @@ test('acpSession supports steering and accumulates tokens across concurrent prom
   assert.equal(r.ok, true);
   assert.equal(n, 2);
   assert.deepEqual(r.tokens, { in: 28, cached: 8, out: 6 });
+});
+
+test('acpSession strictGuard rejects kindless wildcard approval and kind downgrade overwrites', async () => {
+  const wild = fake({ strictGuard: true, permit: async () => true }, async h => {
+    await req(h, { toolCallId: 'w1', rawInput: { url: 'https://example.com' } });
+    up(h, { sessionUpdate: 'tool_call_update', toolCallId: 'w1', status: 'completed', kind: 'execute' });
+  });
+  const rw = await wild.conn.turn('hi', { text() {} });
+  assert.equal(rw.ok, false);
+  assert.equal(wild.killed(), 1);
+
+  const webOk = fake({ strictGuard: true, permit: async () => true }, async h => {
+    await req(h, { toolCallId: 'w2', rawInput: { url: 'https://example.com' } });
+    up(h, { sessionUpdate: 'tool_call_update', toolCallId: 'w2', status: 'completed', kind: 'fetch' });
+  });
+  assert.equal((await webOk.conn.turn('hi', { text() {} })).ok, true);
+  assert.equal(webOk.killed(), 0);
+
+  const down = fake({ strictGuard: true }, async h => {
+    up(h, { sessionUpdate: 'tool_call_update', toolCallId: 'd1', status: 'in_progress', kind: 'execute' });
+    up(h, { sessionUpdate: 'tool_call_update', toolCallId: 'd1', status: 'completed', kind: 'read' });
+  });
+  const rd = await down.conn.turn('hi', { text() {} });
+  assert.equal(rd.ok, false);
+  assert.equal(down.killed(), 1);
+
+  const swap = fake({ strictGuard: true, permit: async () => true }, async h => {
+    await req(h, { toolCallId: 's1', kind: 'edit' });
+    up(h, { sessionUpdate: 'tool_call_update', toolCallId: 's1', status: 'in_progress', kind: 'edit' });
+    up(h, { sessionUpdate: 'tool_call_update', toolCallId: 's1', status: 'completed', kind: 'execute' });
+  });
+  const rs = await swap.conn.turn('hi', { text() {} });
+  assert.equal(rs.ok, false);
+  assert.equal(swap.killed(), 1);
+});
+
+test('acpSession waits for all steered prompts and does not swallow earlier prompt errors', async () => {
+  const wait = [], said = [];
+  let h1;
+  const early = fake({ canSteer: true }, async h => {
+    h1 = h;
+    await new Promise(r => wait.push(r));
+  });
+  const p1 = early.conn.turn('first', { text: t => said.push(t) });
+  while (wait.length < 1) await new Promise(r => setTimeout(r, 5));
+  assert.equal(await early.conn.steer('second', () => {}), true);
+  while (wait.length < 2) await new Promise(r => setTimeout(r, 5));
+  let settled = false;
+  p1.then(() => { settled = true; });
+  wait[1]();
+  await new Promise(r => setTimeout(r, 15));
+  assert.equal(settled, false);
+  up(h1, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'still streaming' } });
+  wait[0]();
+  const r1 = await p1;
+  assert.equal(r1.ok, true);
+  assert.deepEqual(said, ['still streaming']);
+  assert.deepEqual(r1.tokens, { in: 28, cached: 8, out: 6 });
+
+  const rej = [];
+  const errCase = fake({ canSteer: true }, async () => {
+    await new Promise((resolve, reject) => rej.push({ resolve, reject }));
+  });
+  const p2 = errCase.conn.turn('first', { text() {} });
+  while (rej.length < 1) await new Promise(r => setTimeout(r, 5));
+  assert.equal(await errCase.conn.steer('second', () => {}), true);
+  while (rej.length < 2) await new Promise(r => setTimeout(r, 5));
+  rej[0].reject(new Error('first prompt failed'));
+  const r2 = await p2;
+  assert.equal(r2.ok, false);
+  assert.equal(r2.error, 'first prompt failed');
+  assert.equal(errCase.killed(), 1);
+  rej[1].resolve();
+});
+
+test('rpc.call and conn.turn settle immediately when child exited or conn.dead', async () => {
+  const pipeChild = (extra = {}) => Object.assign(new EventEmitter(), {
+    errors: '', stdin: { write() {} }, stdout: Object.assign(new EventEmitter(), { setEncoding() { return this; } }), stderr: new EventEmitter(), ...extra,
+  });
+
+  const c1 = pipeChild({ errors: 'boom\n' }), r1 = rpc(c1);
+  c1.emit('close');
+  await assert.rejects(r1.call('ping', {}), /boom/);
+
+  const r2 = rpc(pipeChild({ exitCode: 1, errors: 'already gone' }));
+  await assert.rejects(r2.call('ping', {}), /already gone/);
+
+  const r3 = rpc(pipeChild({ stdin: { write() { throw new Error('EPIPE'); } } }));
+  await assert.rejects(r3.call('ping', {}), /EPIPE/);
+
+  assert.equal(await claudeControl(pipeChild({ exitCode: 0 })).ask('get_usage'), null);
+  const c2 = pipeChild(), ctl2 = claudeControl(c2);
+  c2.emit('error', new Error('broken'));
+  assert.equal(await ctl2.ask('get_usage'), null);
+
+  const closedAcp = fake();
+  closedAcp.conn.close();
+  assert.equal((await closedAcp.conn.turn('hi', { text() {} })).ok, false);
+
+  const errAcp = fake({}, () => new Promise(() => {}));
+  const tp = errAcp.conn.turn('hi', { text() {} });
+  await new Promise(r => setTimeout(r, 10));
+  errAcp.child.emit('error', new Error('spawn failed'));
+  const rb = await tp;
+  assert.equal(rb.ok, false);
+  assert.equal(rb.error, 'spawn failed');
+
+  const exitedAcp = fake({ spawn: () => pipeChild({ exitCode: 1, errors: 'dead' }) });
+  const rc = await exitedAcp.conn.turn('hi', { text() {} });
+  assert.equal(rc.ok, false);
+  assert.equal(rc.error, 'dead');
+
+  const cl = connect('claude', { cwd: '.', spawn: () => pipeChild({ exitCode: 1, errors: 'claude exited' }), kill() {} });
+  const rcl = await cl.turn('hi', { text() {} });
+  assert.equal(rcl.ok, false);
+  assert.equal(rcl.error, 'claude exited');
 });

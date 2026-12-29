@@ -38,20 +38,30 @@ function eachLine(child, fn) {
     }
   });
 }
+const exited = c => !!(c && (c.exitCode != null || c.signalCode != null));
+const closedError = (c, fallback) => (c?.errors || '').trim().split('\n').at(-1) || fallback;
 function rpc(child, { request = async () => { throw new Error('Not supported'); }, note = () => {} } = {}) {
-  let id = 0; const wait = new Map(), send = o => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n');
-  const fail = e => { for (const w of wait.values()) w.reject(e); wait.clear(); };
-  child.on('error', fail).on('close', () => fail(new Error(child.errors.trim().split('\n').at(-1) || 'The program closed unexpectedly.')));
+  let id = 0, dead = exited(child) ? new Error(closedError(child, 'The program closed unexpectedly.')) : null;
+  const wait = new Map(), send = o => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n');
+  const fail = e => { dead ||= e; for (const w of wait.values()) w.reject(dead); wait.clear(); };
+  child.on('error', fail).on('close', () => fail(new Error(closedError(child, 'The program closed unexpectedly.'))));
   eachLine(child, async j => {
     if (j.method && j.id !== undefined) {
-      try { send({ id: j.id, result: await request(j.method, j.params) }); } catch (e) { send({ id: j.id, error: { code: -32601, message: e.message } }); }
+      try { send({ id: j.id, result: await request(j.method, j.params) }); } catch (e) { try { send({ id: j.id, error: { code: -32601, message: e.message } }); } catch {} }
     } else if (j.method) note(j.method, j.params || {});
     else if (wait.has(j.id)) {
       const w = wait.get(j.id); wait.delete(j.id);
       j.error ? w.reject(Object.assign(new Error(j.error.message), { data: j.error.data, code: j.error.code })) : w.resolve(j.result);
     }
   });
-  return { call: (method, params) => new Promise((resolve, reject) => { wait.set(++id, { resolve, reject }); send({ id, method, params }); }), tell: (method, params) => send({ method, params }) };
+  return {
+    call: (method, params) => new Promise((resolve, reject) => {
+      if (dead || exited(child)) return reject(dead || new Error(closedError(child, 'The program closed unexpectedly.')));
+      const n = ++id; wait.set(n, { resolve, reject });
+      try { send({ id: n, method, params }); } catch (e) { wait.delete(n); reject(e); }
+    }),
+    tell: (method, params) => { if (!dead && !exited(child)) send({ method, params }); },
+  };
 }
 const text = (ai, args) => new Promise(done => {
   const cmd = find(PROGRAM[ai]);
@@ -59,7 +69,8 @@ const text = (ai, args) => new Promise(done => {
   execFile(cmd[0], [...cmd.slice(1), ...args], { windowsHide: true, timeout: 45000, maxBuffer: 2e7 }, (e, out) => done(out || '')).stdin?.end();
 });
 const json = async (ai, args) => { try { return JSON.parse(await text(ai, args)); } catch { return null; } };
-const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]);
+const within = (p, ms) => { let t; return Promise.race([p, new Promise(r => { t = setTimeout(r, ms); t.unref?.(); })]).finally(() => clearTimeout(t)); };
+const timed = (p, ms, msg) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(msg)), ms); t.unref?.(); })]).finally(() => clearTimeout(t)); };
 
 /* One open program for one conversation. It stays open between turns, which is what makes the next answer fast.
    connect(ai, o) gives { turn(text, on), close(), dead }.
@@ -84,10 +95,14 @@ function claudeContext(r) {
   return { used: r.totalTokens, ...(r.maxTokens > 0 && { size: r.maxTokens }), ...(parts.length && { parts }), auto: r.isAutoCompactEnabled === false ? 0 : (r.autoCompactThreshold || r.autoWindowAhead || 0) };
 }
 function claudeControl(child) {
-  let n = 0; const wait = new Map();
-  child.on('close', () => wait.forEach(r => r(null)));
+  let n = 0, dead = exited(child); const wait = new Map(), done = () => { dead = true; wait.forEach(r => r(null)); wait.clear(); };
+  child.on('error', done).on('close', done);
   return {
-    ask: (subtype, extra) => new Promise(r => { const id = 'p' + ++n; wait.set(id, r); child.stdin.write(JSON.stringify({ type: 'control_request', request_id: id, request: { subtype, ...extra } }) + '\n'); }),
+    ask: (subtype, extra) => new Promise(r => {
+      if (dead || exited(child)) return r(null);
+      const id = 'p' + ++n; wait.set(id, r);
+      try { child.stdin.write(JSON.stringify({ type: 'control_request', request_id: id, request: { subtype, ...extra } }) + '\n'); } catch { wait.delete(id); r(null); }
+    }),
     got: j => { const r = wait.get(j.response?.request_id); if (r) { wait.delete(j.response.request_id); r(j.response.response || null); } },
   };
 }
@@ -150,11 +165,11 @@ function claude(o) {
   if (o.hub) { args.push('--mcp-config', JSON.stringify({ mcpServers: { plait: { type: 'http', url: o.hub.url, headers: { Authorization: 'Bearer ${PLAIT_TOKEN}' } } } })); allow.push('mcp__plait'); }
   if (o.consult) args.push('--no-session-persistence', `--disallowedTools=${o.may ? '' : 'Write,Edit,'}NotebookEdit,Bash,PowerShell${o.web === 'allow' ? '' : ',WebFetch'}`);
   if (allow.length) args.push('--allowedTools=' + allow.join(','));
-  const child = open('claude', args, { cwd: o.cwd, env: { ...process.env, PLAIT_TOKEN: o.hub?.token || '' } }), ctl = claudeControl(child);
-  let cur = null; const conn = { dead: false }, show = claudeView(), kids = claudeHelpers(toolLine);
+  const stop = o.kill || kill, child = (o.spawn || open)('claude', args, { cwd: o.cwd, env: { ...process.env, PLAIT_TOKEN: o.hub?.token || '' } }), ctl = claudeControl(child);
+  let cur = null; const conn = { dead: exited(child) }, show = claudeView(), kids = claudeHelpers(toolLine);
   const end = r => { const c = cur; if (!c) return; kids.close(r.ok); clearTimeout(c.over); cur = null; c.resolve(r); };
   child.on('error', e => { conn.dead = true; end({ ok: false, error: e.message }); });
-  child.on('close', () => { conn.dead = true; if (/unknown option.*thinking-display/i.test(child.errors)) summaries = false; end({ ok: false, limit: cur?.limit, refused: refusal(child.errors), error: child.errors.trim() || 'Claude closed before it finished.' }); });
+  child.on('close', () => { conn.dead = true; if (/unknown option.*thinking-display/i.test(child.errors || '')) summaries = false; end({ ok: false, limit: cur?.limit, refused: refusal(child.errors || ''), error: (child.errors || '').trim() || 'Claude closed before it finished.' }); });
   eachLine(child, async j => {
     if (j.type === 'control_response') return ctl.got(j);
     if (!cur) return; const { on } = cur;
@@ -188,20 +203,23 @@ function claude(o) {
       const u = j.usage || {}, cached = u.cache_read_input_tokens || 0, error = j.is_error ? j.result || j.errors?.join('\n') || 'Claude stopped with an error.' : '';
       if (!j.is_error) { if (cur.held) { cur.wrote = true; on.text(cur.held); } else if (!cur.wrote && j.result) on.text(j.result); } // built-in commands answer without streaming
       const n = cur.tokens; n.in += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + cached; n.cached += cached; n.out += u.output_tokens || 0;
+      const win = Math.max(0, ...Object.values(j.modelUsage || {}).map(m => m.contextWindow || 0));
+      if (!o.consult && win) on.context?.({ size: win });
       // Helpers in the background are still out. Claude goes on by itself with each report, and says so with another result.
       if (!j.is_error && kids.out()) { cur.wrote = false; cur.held = ''; cur.more = true; return; }
       // A message that came too late for this answer gets one of its own right after it, so the turn is not over.
       if (!j.is_error && cur.told.length) { cur.wrote = false; cur.held = ''; cur.late = after(cur, 20000); return; }
       end({ ok: !j.is_error, limit: j.is_error ? cur.limit : null, model: cur.model, error, refused: refusal(error), tokens: n });
-      if (!o.consult) { const c = claudeContext(await within(ctl.ask('get_context_usage'), 15000)), win = Math.max(0, ...Object.values(j.modelUsage || {}).map(m => m.contextWindow || 0)), size = Math.max(win, c?.size || 0); if (c || size) on.context?.({ ...c, ...(size && { size }) }); }
+      if (!o.consult) { const c = claudeContext(await within(ctl.ask('get_context_usage'), 15000)), size = Math.max(win, c?.size || 0); if (c || size > win) on.context?.({ ...c, ...(size && { size }) }); }
       const use = await within(ctl.ask('get_usage'), 20000); if (use?.rate_limits) on.usage?.(claudeWindows(use.rate_limits));
     }
   });
   const after = (c, ms) => setTimeout(() => { if (cur === c) { end({ ok: true, model: c.model, tokens: c.tokens }); conn.close(); } }, ms);
   conn.halt = async id => { const task = kids.task(id); if (!task || conn.dead) return false; await within(ctl.ask('stop_task', { task_id: task }), 5000); return true; };
   conn.turn = (text, on) => new Promise(resolve => {
+    if (conn.dead || exited(child)) { conn.dead = true; return resolve({ ok: false, error: (child.errors || '').trim() || 'Claude closed before it finished.' }); }
     show.turn(on); kids.turn(on); cur = { on, resolve, limit: null, model: '', wrote: false, held: '', told: [], tokens: { in: 0, cached: 0, out: 0 } };
-    child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: text } }) + '\n');
+    try { child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: text } }) + '\n'); } catch (e) { conn.dead = true; end({ ok: false, error: e.message }); }
   });
   conn.steer = async (text, heard, id) => {
     if (!cur || conn.dead) return false;
@@ -212,7 +230,7 @@ function claude(o) {
     const c = cur; if (!c || conn.dead || !c.told.some(x => x.id === id)) return false; const r = await within(ctl.ask('cancel_async_message', { message_uuid: id }), 5000); if (!r?.cancelled) return false;
     c.told = c.told.filter(x => x.id !== id); if (c.late && !c.told.length && cur === c) { clearTimeout(c.late); end({ ok: true, model: c.model, tokens: c.tokens }); } return true;
   };
-  conn.close = () => { conn.dead = true; end({ ok: false, error: 'Stopped.' }); kill(child); };
+  conn.close = () => { conn.dead = true; end({ ok: false, error: 'Stopped.' }); stop(child); };
   return conn;
 }
 // Your own plugins and hooks load first and can be slow or stuck. Then Claude is asked again without them, so that it can still be used.
@@ -233,11 +251,13 @@ async function claudeAsk(cwd, from, ms) {
 /* ---------- ChatGPT, through Codex ---------- */
 const codexWindows = r => ['primary', 'secondary'].map(k => r?.rateLimits?.[k]).filter(Boolean).map(w => ({
   name: w.windowDurationMins > 11000 ? `${Math.round(w.windowDurationMins / 1440)} days` : w.windowDurationMins >= 10000 ? 'Week' : w.windowDurationMins ? `${Math.round(w.windowDurationMins / 60)} hours` : 'Limit', left: Math.max(0, 100 - w.usedPercent), resets: w.resetsAt ? w.resetsAt * 1000 : null }));
-async function codexOpen(handlers, env = {}, born) {
-  const child = open('chatgpt', ['app-server'], { env: { ...process.env, ...env }, born }), c = rpc(child, handlers);
-  await c.call('initialize', { clientInfo: { name: 'plait', title: 'Plait', version: '0.1.0' } });
-  c.tell('initialized');
-  return { child, ...c, close: () => kill(child) };
+async function codexOpen(handlers, env = {}, born, { ms = 45000, spawn: run = open, kill: stop = kill } = {}) {
+  const child = run('chatgpt', ['app-server'], { env: { ...process.env, ...env }, born }), c = rpc(child, handlers);
+  try {
+    await timed(c.call('initialize', { clientInfo: { name: 'plait', title: 'Plait', version: '0.1.0' } }), ms, 'Codex did not answer.');
+    c.tell('initialized');
+    return { child, ...c, close: () => stop(child) };
+  } catch (e) { stop(child); throw e; }
 }
 // What a plain conversation does not need. Each one adds instructions to every message.
 const CODEX_OFF = ['apps', 'plugins', 'remote_plugin', 'hooks', 'browser_use', 'browser_use_external', 'browser_use_full_cdp_access', 'in_app_browser', 'computer_use', 'image_generation', 'multi_agent', 'goals', 'tool_suggest', 'skill_search', 'skill_mcp_dependency_install', 'sleep_tool', 'workspace_dependencies', 'code_mode_host'];
@@ -310,7 +330,8 @@ function chatgpt(o) {
   const ready = (async () => {
     c = await codexOpen({ request, note }, { PLAIT_TOKEN: o.hub?.token || '' }, x => { early = x; });
     if (conn.dead) { c.close(); throw new Error('Stopped.'); }
-    c.child.on('close', () => { conn.dead = true; end({ ok: false, error: c.child.errors.trim() || 'Codex closed before it finished.' }); });
+    c.child.on('error', e => { conn.dead = true; end({ ok: false, error: e.message }); }).on('close', () => { conn.dead = true; end({ ok: false, error: (c.child.errors || '').trim() || 'Codex closed before it finished.' }); });
+    if (exited(c.child)) { conn.dead = true; throw new Error((c.child.errors || '').trim() || 'Codex closed before it finished.'); }
     const read = c.call('config/read', { includeLayers: false }), own = (await (o.light ? read : read.catch(() => null)))?.config, config = o.light ? codexLight(Object.keys(own?.mcp_servers || {})) : {};
     if (own?.model_reasoning_summary === null) config.model_reasoning_summary = 'auto'; // null: this Codex knows the setting and the user has not chosen
     config.projects = { [o.cwd]: { trust_level: 'untrusted' } }; // or Codex trusts the folder and starts the programs its settings name
@@ -327,13 +348,18 @@ function chatgpt(o) {
   })();
   ready.catch(() => {});
   conn.turn = (text, on) => new Promise(resolve => {
-    cur = { on, resolve, tokens: { in: 0, cached: 0, out: 0 }, streamed: new Set(), files: new Map(), show: codexView(on), kids: codexHelpers(on) };
+    if (conn.dead || exited(c?.child || early)) { conn.dead = true; return resolve({ ok: false, error: ((c?.child || early)?.errors || '').trim() || 'Codex closed before it finished.' }); }
+    const x = cur = { on, resolve, tokens: { in: 0, cached: 0, out: 0 }, streamed: new Set(), files: new Map(), show: codexView(on), kids: codexHelpers(on) };
     (async () => {
-      await ready; if (!o.consult) on.session?.(thread);
+      await ready;
+      if (cur !== x) return;
+      if (conn.dead || exited(c.child)) { conn.dead = true; return end({ ok: false, error: (c.child.errors || '').trim() || 'Codex closed before it finished.' }); }
+      if (!o.consult) on.session?.(thread);
       const input = [{ type: 'text', text }], name = text.match(/^\/(\S+)/)?.[1];
       if (name) { const s = (await c.call('skills/list', { cwds: [o.cwd] })).data.flatMap(d => d.skills).find(s => s.name === name); if (s) input.unshift({ type: 'skill', name: s.name, path: s.path }); }
-      const x = cur, t = await c.call('turn/start', { threadId: thread, input }); if (x) x.id = t.turn.id;
-    })().catch(e => { end({ ok: false, error: e.message, refused: refusal(e.message) }); conn.close(); });
+      if (cur !== x) return;
+      const t = await c.call('turn/start', { threadId: thread, input }); if (cur === x) x.id = t.turn.id;
+    })().catch(e => { if (cur !== x) return; end({ ok: false, error: e.message, refused: refusal(e.message) }); conn.close(); });
   });
   conn.hold = HOLD;
   conn.steer = async (text, heard) => {
@@ -375,15 +401,40 @@ async function codexLogin(openUrl, { byCode, say = () => {}, signal } = {}) {
 const agyWindows = u => (u?.command?.data?.groups || []).filter(g => /gemini/i.test(g.name)).flatMap(g => g.buckets)
   .map(b => ({ name: b.window === '5h' ? '5 hours' : 'Week', left: Math.round(b.remaining_fraction * 100), resets: Date.parse(b.reset_time) || null }));
 const agyUsage = async () => agyWindows(await json('gemini', ['usage', '--json']));
-async function agyOpen(cwd, handlers, dir, born) {
-  const child = open('gemini', ['acp', ...(dir ? ['--gemini-dir', dir] : [])], { cwd, born }), c = rpc(child, handlers);
-  await acpInit(c, '0.1.0');
-  return { child, ...c, close: () => kill(child) };
+async function agyOpen(cwd, handlers, dir, born, { ms = 45000, spawn: run = open, kill: stop = kill } = {}) {
+  const child = run('gemini', ['acp', ...(dir ? ['--gemini-dir', dir] : [])], { cwd, born }), c = rpc(child, handlers);
+  try {
+    await timed(acpInit(c, '0.1.0'), ms, 'Antigravity did not answer.');
+    return { child, ...c, close: () => stop(child) };
+  } catch (e) { stop(child); throw e; }
 }
 const geminiOnly = s => (s.models?.availableModels || []).filter(m => /^gemini/.test(m.modelId));
 let agyAsked = 0;
 // Any address on this computer or the home network in a request, so that it is never opened without asking.
 const nearby = raw => { const links = JSON.stringify(raw).match(/https?:\/\/[^\s"'\\]+/gi) || []; return !links.length || links.some(l => { try { const h = new URL(l).hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, ''); return !h || privateIp(h) || !h.includes('.') || /\.(local|lan|home|internal|localhost)$/i.test(h); } catch { return true; } }); };
+const ENV_FILE = /(^|[\\/])(\.env|[^\\/]*\.env($|[.\\/]))/i;
+function safeRead(cwd, file) {
+  try {
+    const root = fs.realpathSync.native(cwd), full = path.resolve(root, String(file));
+    let real = full, rest = '';
+    while (!fs.lstatSync(real, { throwIfNoEntry: false })) { const up = path.dirname(real); if (up === real) return false; rest = path.join(path.basename(real), rest); real = up; }
+    const rel = path.relative(root, path.join(fs.realpathSync.native(real), rest));
+    return !(rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel) || rel.includes(':') || ENV_FILE.test(String(file)) || ENV_FILE.test(rel));
+  } catch { return false; }
+}
+const rawPaths = (raw, re) => Object.entries(raw).filter(([k]) => re.test(k)).flatMap(([, v]) => (Array.isArray(v) ? v : [v]).map(x => typeof x === 'string' ? x.trim() : typeof x?.path === 'string' ? x.path.trim() : '').filter(Boolean));
+function geminiPermit(o) {
+  return async (p, cur) => {
+    if (!cur) return false;
+    const t = p.toolCall || {}, file = t.kind === 'edit' ? t.locations?.[0]?.path : undefined;
+    // Plait asks for its own tools itself, see engine.js. The whole call must look right, so that no other tool can pass by naming Plait in its input.
+    const raw = t.rawInput || {}, plait = o.hub && t.name === 'call_mcp_tool' && raw.ServerName === 'plait' && /^[\w-]+$/.test(raw.ToolName) && Object.keys(raw).every(k => ['ServerName', 'ToolName', 'Arguments'].includes(k));
+    const locs = (t.locations || []).map(l => typeof l?.path === 'string' ? l.path.trim() : '').filter(Boolean);
+    const wants = [...locs, ...rawPaths(raw, /(file|path)s?$/i)];
+    const reads = [...wants, ...rawPaths(raw, /(dir|directory|directories|folder|cwd|root)s?$/i)];
+    return plait || (o.web === 'allow' && t.kind === 'fetch' && !nearby(raw)) || (o.consult && t.kind === 'edit' && locs.length > 0 && !!o.may?.(wants)) || (o.consult ? (t.kind === 'search' && reads.every(f => safeRead(o.cwd, f))) || (o.consult === 'agent' && t.kind === 'read' && locs.length > 0 && reads.every(f => safeRead(o.cwd, f))) : (await cur.on.ask({ kind: 'tool', name: (t.name || t.kind || 'Tool').replace(/_/g, ' '), detail: t.title || '', path: file, paths: t.kind === 'edit' ? wants : undefined, full: t.rawInput ? JSON.stringify(t.rawInput, null, 2) : t.title || '' })).ok);
+  };
+}
 // light is a folder of Plait's own here: Antigravity reads plugins and rules from the folder it is given, and has no switch for them.
 function gemini(o) {
   return acpSession({
@@ -397,13 +448,7 @@ function gemini(o) {
       if (want) await c.call('session/set_model', { sessionId: s.sessionId, modelId: want });
       return want || current || '';
     },
-    async permit(p, cur) {
-      const t = p.toolCall || {}, file = t.kind === 'edit' ? t.locations?.[0]?.path : undefined;
-      // Plait asks for its own tools itself, see engine.js. The whole call must look right, so that no other tool can pass by naming Plait in its input.
-      const raw = t.rawInput || {}, plait = o.hub && t.name === 'call_mcp_tool' && raw.ServerName === 'plait' && /^[\w-]+$/.test(raw.ToolName) && Object.keys(raw).every(k => ['ServerName', 'ToolName', 'Arguments'].includes(k));
-      const wants = [...(t.locations || []).map(l => l.path), ...Object.entries(raw).filter(([k, v]) => /(file|path)$/i.test(k) && typeof v === 'string').map(([, v]) => v)];
-      return plait || (o.web === 'allow' && t.kind === 'fetch' && !nearby(raw)) || (o.consult && t.kind === 'edit' && t.locations?.length && !!o.may?.(wants)) || (o.consult || !cur ? (t.kind === 'search' && !(t.locations || []).some(l => path.relative(o.cwd, path.resolve(o.cwd, l.path)).startsWith('..') || path.isAbsolute(path.relative(o.cwd, path.resolve(o.cwd, l.path))))) || (o.consult === 'agent' && t.kind === 'read' && t.locations?.length && t.locations.every(l => !path.relative(o.cwd, path.resolve(o.cwd, l.path)).startsWith('..') && !path.isAbsolute(path.relative(o.cwd, path.resolve(o.cwd, l.path))))) : (await cur.on.ask({ kind: 'tool', name: (t.name || t.kind || 'Tool').replace(/_/g, ' '), detail: t.title || '', path: file, paths: t.kind === 'edit' ? wants : undefined, full: t.rawInput ? JSON.stringify(t.rawInput, null, 2) : t.title || '' })).ok);
-    },
+    permit: geminiPermit(o),
     onToolCall: (u, cur) => cur.on.tool?.({ id: u.toolCallId, name: (u.name || u.kind || 'Tool').replace(/_/g, ' '), detail: (u.title || '').slice(0, 300), path: u.kind === 'edit' ? u.locations?.[0]?.path : undefined }),
     failText: u => JSON.stringify(u.rawOutput || u.content || ''),
     helpers: (on, getSession) => geminiHelpers(on, path.join(o.light || path.join(home, '.gemini'), 'antigravity-cli', 'brain'), getSession),
@@ -437,4 +482,4 @@ async function info(ai, cwd) {
   try { return await INFO[ai](cwd); } catch (e) { return { state: e.missing ? 'missing' : 'error', error: ODD.test(e.message) ? `The ${PROGRAM[ai]} program on this computer is too old or damaged, and does not know what Plait asks for. Press Repair.` : e.message, windows: [], commands: [], models: [], mcp: [], plugins: [] }; }
 }
 
-module.exports = { find, PROGRAM, codexOpen, agyOpen, connect, refusal, info, codexLogin, kill, killAll, claudeWindows, codexWindows, agyWindows, toolLine, claudeView, codexView, nearby };
+module.exports = { find, PROGRAM, rpc, claudeControl, geminiPermit, codexOpen, agyOpen, connect, refusal, info, codexLogin, kill, killAll, claudeWindows, codexWindows, agyWindows, toolLine, claudeView, codexView, nearby };

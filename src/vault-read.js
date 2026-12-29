@@ -6,7 +6,7 @@ const NEVER = /^(node_modules|bower_components|\.?venv|__pycache__|site-packages
 // These are usually output, but some people keep sources there. A .gitignore that does not name them says so.
 const OUTPUT = /^(build|out|target|obj|bin|vendor)$/i;
 const MADE = /(\.min\.(js|css|mjs)|\.map|\.lock|-lock\.(json|yaml)|\.lockb|\.snap|\.log)$/i;
-const HIDDEN = /^(.*\.(pem|key|p12|pfx|jks|keystore|kdbx?|ppk|ovpn|gpg|asc|der|crt|cer)|id_(rsa|dsa|ecdsa|ed25519)\b.*|.*\b(credentials?|secrets?|passwords?|passwd|api[-_ ]?keys?|tokens?|recovery[-_ ]codes?|seed[-_ ]phrase)(\.(json|txt|ya?ml|toml|ini|csv|xml|cfg|conf|properties|md|docx?|xlsx?|pdf|rtf|html?))?|(service[-_]?account|client[-_]secret).*\.json|_?netrc|htpasswd)$/i;
+const HIDDEN = /^(.*\.(pem|key|p12|pfx|jks|keystore|kdbx?|ppk|ovpn|gpg|asc|der|crt|cer|env|tfvars)|id_(rsa|dsa|ecdsa|ed25519)\b.*|(?:.*[^a-z0-9])?(credentials?|secrets?|passwords?|passwd|api[-_ ]?keys?|tokens?|recovery[-_ ]codes?|seed[-_ ]phrase)(\.(json|txt|ya?ml|toml|ini|csv|xml|cfg|conf|properties|md|docx?|xlsx?|pdf|rtf|html?))?|(service[-_]?account|client[-_]secret).*\.json|_?netrc|htpasswd)$/i;
 const BINARY = /\.(png|jpe?g|gif|webp|bmp|ico|icns|tiff?|psd|ai|sketch|fig|heic|avif|mp[34]|m4[av]|wav|ogg|flac|aac|avi|mov|mkv|webm|zip|7z|rar|gz|tgz|bz2|xz|zst|tar|jar|war|apk|ipa|aab|exe|dll|so|dylib|lib|a|o|obj|class|pyc|pyd|node|wasm|bin|dat|db|sqlite3?|mdb|parquet|npy|npz|pkl|pt|onnx|gguf|safetensors|h5|ttf|otf|woff2?|eot|iso|img|dmg|msi|cab|blockmap|pak|asar|blend|fbx|glb|stl)$/i;
 const NAMED = /\.(doc|xlsx?|ppt|odt|ods|odp|epub|rtf|pages|numbers|mobi)$/i; // known by name only
 const DOC = /\.(md|mdx|markdown|txt|text|rst|tex|org|adoc|html?|docx|pptx|pdf|csv|tsv|bib|srt|vtt)$/i;
@@ -55,7 +55,7 @@ function counts(root, rel) {
 
 /* ---------- secrets and hidden orders ---------- */
 const KEYS = /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)|\b(?:sk|pk|rk)[-_](?:[a-z]+[-_])*[A-Za-z0-9_-]{16,}|\b(?:gh[opusr]_|github_pat_|glpat-|npm_|hf_|xox[abeoprs]-|ya29\.|dop_v1_|AIza)[\w.-]{16,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\beyJ[\w-]{10,}\.[\w-]{10,}(?:\.[\w-]*)?/g;
-const PAIR = /((?:api[_-]?key|secret(?:[_-]?key)?|passw(?:or)?d|passphrase|pwd|token|private[_-]?key|credential)s?["']?(?:\s*(?::|=>?|:=)\s*|\s+is\s+))(?:(["'`])([^\s"'`<>{}$]{6,})\2|([^\s"'`,;(){}<>[\]]{8,}))/gi;
+const PAIR = /((?:api[_-]?key|secret(?:[_-]?(?:access[_-]?)?key)?|passw(?:or)?d|passphrase|pwd|token|private[_-]?key|credential)s?["']?(?:\s*(?::|=>?|:=)\s*|\s+is\s+))(?:(["'`])([^\s"'`<>{}$]{6,})\2|([^\s"'`,;(){}<>[\]]{8,}))/gi;
 const mask = t => t.replace(KEYS, m => '[hidden]' + m.replace(/[^\n]/g, '')).replace(PAIR, (m, k, q, a, b) => a ? `${k}${q}[hidden]${q}` : /\d/.test(b) && /[a-z]/i.test(b) ? `${k}[hidden]` : m).replace(/(\w:\/\/[^\s/:@]+:)[^\s/@]{3,}@/g, '$1[hidden]@');
 
 /* ---------- words ---------- */
@@ -79,10 +79,12 @@ function stem(w) {
 }
 const fold = w => /[^\x00-\x7f]/.test(w) ? w.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').toLowerCase() : w.toLowerCase();
 const PIECE = /[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+|[^A-Za-z\d]+/g;
+// A piece of a long text keeps all of that text in memory. This is a copy of its own.
+const own = s => s.length < 13 ? s : JSON.parse(JSON.stringify(s));
 let known = new Map(); // words repeat, so each is taken apart once
 // The terms one word stands for: catchUp gives catchup, catch, up. Chinese, Japanese, Korean and Thai give pairs of characters.
 function terms(word) {
-  const had = known.get(word); if (had) return had; const out = [], add = t => { if (t && !out.includes(t)) out.push(t); };
+  const had = known.get(word); if (had) return had; word = own(word); const out = [], add = t => { if (t && !out.includes(t)) out.push(t); };
   if (CJK.test(word)) for (const run of word.match(RUN)) { if (!CJK.test(run)) terms(run).forEach(add); else if (run.length === 1) add(run); else for (let i = 0; i < run.length - 1; i++) add(run.slice(i, i + 2)); }
   else if (word.length <= 48) {
     const w = word.replace(/^_+|_+$/g, '');
@@ -129,7 +131,7 @@ const pptx = b => [...unzip(b, /^ppt\/slides\/slide\d+\.xml$/)].map(([n, x]) => 
 async function read(file, st, pdf) {
   const ext = path.extname(file).toLowerCase(), doc = /^\.(docx|pptx|pdf)$/.test(ext);
   if (NAMED.test(file) || st.size > (doc ? MOST_DOC : MOST) || (st.size > 4096 && st.blocks === 0)) return { text: null }; // no blocks: it is only in the cloud, reading would download it
-  if (ext === '.pdf') { const x = await pdf(file); return { text: x === null ? null : mask(x), unit: 'page', hash: `${st.size}:${st.mtimeMs}`, keep: true }; }
+  if (ext === '.pdf') { const x = await pdf(file); const hash = `${st.size}:${st.mtimeMs}`; return x === null ? { text: null, hash } : { text: mask(x), unit: 'page', hash, keep: true }; }
   const b = fs.readFileSync(file), hash = crypto.createHash('sha1').update(b).digest('base64url').slice(0, 8);
   if (doc) { try { return { text: mask(ext === '.docx' ? docx(b) : pptx(b)), unit: ext === '.docx' ? 'paragraph' : 'slide', hash }; } catch { return { text: null, hash }; } }
   const wide = b[0] === 0xff && b[1] === 0xfe; if (!wide && b.subarray(0, 8000).includes(0)) return { text: null, hash, binary: true };
@@ -212,4 +214,4 @@ function points(text, file) {
   return [...got];
 }
 
-module.exports = { walk, counts, mask, terms, words, bag, stem, fold, read, split, points, rationale, WHY_RE, STOP, ASK, CJK, DOC, LANG };
+module.exports = { own, walk, counts, mask, terms, words, bag, stem, fold, read, split, points, rationale, WHY_RE, STOP, ASK, CJK, DOC, LANG };

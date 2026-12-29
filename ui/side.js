@@ -1,4 +1,4 @@
-/* global S, R, $, I, ic, AI, esc, clip, nm, k, used, sum, work, works, space, threads, view, sources, bib, paper, logo, memory, act, order, last, statement, toast, reduced */
+/* global S, R, $, I, ic, AI, esc, clip, nm, k, used, sum, work, works, space, threads, view, coord, sources, bib, paper, logo, memory, act, order, last, statement, toast, reduced */
 // The panel beside a chat: who is working now, the plan, what was made, the sources, and the record of who did what. Nothing in it is only for code.
 Object.assign(I, { panel: 'M6.500 5h11A2.500 2.500 0 0 1 20 7.500v9a2.500 2.500 0 0 1-2.500 2.500h-11A2.500 2.500 0 0 1 4 16.500v-9A2.500 2.500 0 0 1 6.500 5M14 5v14M16.500 9h1M16.500 12h1' });
 const side = (() => {
@@ -18,6 +18,8 @@ const side = (() => {
   const some = (key, L) => all.has(key) || L.length <= few + 1 ? L.join('') : `${L.slice(0, few).join('')}<button class="b sdm" data-a="sideAll" data-v="${key}">Show all ${L.length}</button>`;
   const base = p => String(p).split(/[\\/]/).pop(), kindIcon = f => /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(f) ? 'eye' : /\.(xlsx?|csv|tsv)$/i.test(f) ? 'chart' : /\.(js|ts|py|java|c|cpp|cs|go|rs|html?|css|json|sh|ps1)$/i.test(f) ? 'code' : 'file';
   const PART = {
+    // The board, beside the coordinator's own chat. A chat that does a job shows only that job.
+    jobs(w) { const s = space(w.sp); if (coord.lead(w)) return ['Jobs', esc(coord.says(s)), coord.list(s.id, true) || '<p class="soft sdn" style="padding:0 10px">None yet.</p>']; const j = coord.jobOf(w); return j ? ['Job', '', `<p style="margin:2px 10px 8px">${esc(j.want ? `Done when: ${j.want}` : j.t)}</p>${coord.chat(w.job.sp) ? `<button class="b up sda" data-a="work" data-v="${esc(coord.chat(w.job.sp))}">${ic('coord')}Its coordinator</button>` : ''}`] : null; },
     threads(w) {
       const L = threads.all(); if (!L.length) return null; const live = L.filter(m => m.live || m.wait), rank = m => ({ live: 0, wait: 1, bad: 2, off: 3, done: 4 })[threads.state(m)];
       const rows = [...L].sort((a, b) => rank(a) - rank(b) || b.at - a.at).map(m => { const s = threads.state(m); return `<button class="sdt ${m.ai} is-${s}" data-a="thread" data-v="${esc(m.ref)}" aria-label="Thread ${esc(m.part || 'Side question')}, ${AI[m.ai] || ''}, ${threads.label(m)}"><span class="thn">${ic(m.ai)}</span><span class="tht"><b>${esc(m.part || 'Side question')}</b><small>${esc(clip(threads.now(m), 120))}</small></span><em>${threads.took(m)}</em>${s === 'live' ? threads.strand(m) : ''}</button>`; });

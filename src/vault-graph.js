@@ -18,9 +18,9 @@ const wrap = (body, budget) => {
 };
 const title = d => d.t === 'c' ? `"${d.title || ''}"` : d.t === 'n' ? `note "${clip(d.text, 50)}"` : d.t === 'k' ? `passage "${clip(d.text, 50)}"` : d.p;
 const byPath = (ix, S) => ix.byPath || new Map([...S.docs.values()].filter(d => d.t === 'f').map(d => [String(d.p).toLowerCase(), d]));
-const norm = q => String(q ?? '').trim().replaceAll('\\', '/').replace(/^\.\//, '').toLowerCase();
+const norm = (S, q) => { q = String(q ?? '').trim(); if (/^([a-z]:[\\/]|\/)/i.test(q)) q = S.rel?.(q) || q; return q.replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/$/, '').toLowerCase(); };
 function resolveTarget(S, ix, query) {
-  const q = norm(query); if (!q) return null;
+  const q = norm(S, query); if (!q) return null;
   const paths = byPath(ix, S), exact = paths.get(q); if (exact) return { doc: exact };
   const fs = [...new Set(paths.values())], matches = fs.filter(d => { const p = String(d.p).toLowerCase(); return p.endsWith('/' + q) || p === q || p.slice(p.lastIndexOf('/') + 1) === q; });
   const ordered = a => a.sort((x, y) => String(x.p).length - String(y.p).length || String(x.p).localeCompare(String(y.p)));
@@ -33,7 +33,7 @@ function resolveTarget(S, ix, query) {
     for (const doc of ix.owners.get(key) || []) { const p = (doc.parts || []).find(x => x[1] === 2 && (fold(x[0]) === target || tail(x[0]) === target)); if (p) symbols.push({ doc, symbol: p[0] }); }
   }
   const unique = new Map(); for (const x of symbols) unique.set(`${x.doc.p}\0${x.symbol}`, x);
-  symbols = [...unique.values()]; if (symbols.length) { const docs = ordered([...new Map(symbols.map(x => [x.doc.p, x.doc])).values()]); const symbol = symbols[0].symbol; return docs.length === 1 ? { doc: docs[0], symbol } : { doc: docs[0], docs, symbol }; }
+  symbols = [...unique.values()]; if (symbols.length) { const docs = ordered([...new Map(symbols.map(x => [x.doc.p, x.doc])).values()]); const symbol = symbols.find(x => x.doc === docs[0]).symbol; return docs.length === 1 ? { doc: docs[0], symbol } : { doc: docs[0], docs, symbol }; }
   const chats = [...S.docs.values()].filter(d => d.t === 'c' && fold(d.title || '').includes(target));
   if (chats.length) return chats.length === 1 ? { doc: chats[0] } : { ambiguous: ordered(chats) };
   return null;
@@ -51,8 +51,9 @@ const asDocs = r => r?.docs || (r?.doc ? [r.doc] : []);
 function outline(S, ix, query, { budget = 160 } = {}) {
   const r = resolveTarget(S, ix, query);
   if (!r) return { text: `Nothing in the space memory matches "${safe(query)}".`, hits: [] };
-  if (r.ambiguous) return { text: wrap(`Ambiguous: ${r.ambiguous.map(d => safe(d.p)).join(', ')}`, budget), hits: [] };
-  const d = r.doc, parts = (d.parts || []).filter(p => p[1] === 1 || p[1] === 2), hits = parts.map(p => docHit(d, p));
+  if (r.ambiguous || r.docs) return { text: wrap(`Ambiguous: ${(r.ambiguous || r.docs).map(d => safe(title(d))).join(', ')}`, budget), hits: [] };
+  const d = r.doc; if (d.t === 'c') return { text: wrap([`${safe(title(d))} (${d.turns.length} question${d.turns.length === 1 ? '' : 's'})`, ...d.turns.map(t => `${t.i + 1}: ${safe(clip(t.q, 90))}`)].join('\n'), budget), hits: [] };
+  const parts = (d.parts || []).filter(p => p[1] === 1 || p[1] === 2), hits = parts.map(p => docHit(d, p));
   const heading = `${safe(d.p)} (${parts.length ? `${parts.length} part${parts.length === 1 ? '' : 's'}` : `${d.rows || 0} ${d.u === 'line' ? 'lines' : d.u === 'page' ? 'pages' : d.u === 'slide' ? 'slides' : d.u === 'paragraph' ? 'paragraphs' : 'rows'}`})`;
   const body = [heading, ...parts.map(p => `${safe(p[0])}${p[2] != null ? ` (${p[2]}${p[3] != null && p[3] !== p[2] ? `-${p[3]}` : ''})` : ''}`)];
   const adj = adjacency(ix)[d.n] || [], out = new Map(), incoming = new Map();
@@ -86,13 +87,12 @@ function impact(S, ix, query, { budget = 160, depth = 3 } = {}) {
     if (hop === 1 && r.symbol) {
       const key = stem(fold(r.symbol.split(/::|\./).at(-1)).replace(/_/g, ''));
       const id = S.dict?.get(key);
-      if (id !== undefined && ix.df && id < ix.df.length && ix.df[id] < 60 && ix.at && ix.post && ix.doc) {
-        for (let i = ix.at[id]; i < ix.at[id + 1]; i++) {
+      if (id !== undefined && ix.df && id < ix.df.length && ix.at && ix.post && ix.doc) {
+        for (let i = ix.at[id]; i < ix.at[id + 1] && found.length < 500; i++) {
           const d = ix.docs[ix.doc[ix.post[i] >>> 3]];
           if (d && !seen.has(d.n) && !startSet.has(d.n)) { seen.add(d.n); found.push({ d, kind: 'uses' }); }
         }
       }
-      for (const d of ix.owners?.get(key) || []) if (!seen.has(d.n) && !startSet.has(d.n)) { seen.add(d.n); found.push({ d, kind: 'uses' }); }
     }
     if (!found.length) break;
     found.sort((a, b) => Number(structural(b.kind)) - Number(structural(a.kind)) || String(a.d.p).localeCompare(String(b.d.p)));
@@ -117,7 +117,8 @@ function impact(S, ix, query, { budget = 160, depth = 3 } = {}) {
 }
 function findPath(S, ix, fromQuery, toQuery, { budget = 160, maxHops = 5 } = {}) {
   const a = resolveTarget(S, ix, fromQuery), b = resolveTarget(S, ix, toQuery);
-  if (!a || !b || a.ambiguous || b.ambiguous) return { text: `No path found within ${maxHops} hops.`, hits: [] };
+  for (const [x, what] of [[a, fromQuery], [b, toQuery]]) { const L = x?.ambiguous || x?.docs; if (L) return { text: wrap(`Ambiguous: "${safe(clip(what, 60))}" is in ${L.map(d => safe(title(d))).join(', ')}`, budget), hits: [] }; }
+  if (!a || !b) return { text: `No path found within ${maxHops} hops.`, hits: [] };
   const start = a.doc, target = b.doc;
   if (start === target) return { text: wrap(start === target ? (a.symbol && b.symbol && a.symbol !== b.symbol ? `${start.p}: ${a.symbol} and ${b.symbol} are in the same file.` : `${start.p} is the same node.`) : '', budget), hits: [docHit(start)] };
   const adj = adjacency(ix), queue = [[start.n]], seen = new Set([start.n]); let route = null;

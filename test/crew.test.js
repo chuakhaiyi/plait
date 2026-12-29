@@ -133,3 +133,246 @@ test('talking to an older thread sends only a surgical patch instead of re-sendi
   engine.close();
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 });
+
+test('background team stops cleanly on lead failure or Stop without overwriting chat data, and finishes on normal lead end', async () => {
+  let mode = 'normal', agentStarted = false, leadTurn1Done = false, agentClosed = 0, finishAgent = null, seenReports = '';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-bg-')), store = createStore(path.join(dir, 't.db'));
+  const ais = {
+    info: async a => ({ state: 'ready', windows: [], commands: [], models: MODELS[a] || [], mcp: [], plugins: [] }),
+    connect(ai, o) {
+      let endAgent = null;
+      const isLead = !!(o.hub && !o.thread);
+      return {
+        dead: true,
+        ...(isLead && { steer: async () => false }),
+        turn: async (text, on) => {
+          await null;
+          if (!isLead) {
+            agentStarted = true;
+            if (mode === 'normal') { await new Promise(go => { finishAgent = go; }); on.text('Agent report.\nDONE'); return ok; }
+            return new Promise(resolve => { endAgent = resolve; });
+          }
+          on.session('s');
+          if (text.includes('<agent_reports>')) { seenReports = text; on.text('All done.'); return ok; }
+          if (text.includes('after fail')) { on.text('Recovered cleanly.'); return ok; }
+          await call({ hub: o.hub }, 'run_agents', { tasks: [{ title: 'Bg worker', brief: 'do work', kind: 'find', ai: 'self' }] });
+          for (let i = 0; !agentStarted && i < 200; i++) await new Promise(r => setTimeout(r, 5));
+          if (mode === 'fail') return { ok: false, error: 'Lead crashed' };
+          on.text('Started.');
+          leadTurn1Done = true;
+          return ok;
+        },
+        close() { if (!isLead && endAgent) { agentClosed++; const fn = endAgent; endAgent = null; fn({ ok: false, error: 'Stopped.' }); } },
+      };
+    },
+  };
+  const engine = createEngine({ store, ais, custom, createHub, keys: { get: () => '', set() {} }, data: dir, root: path.join(dir, 'files'), emit(t, d) { if (t === 'asks') d.forEach(a => engine.answer(a.id, { ok: true })); } });
+  const idle = async () => { for (let i = 0; engine.state().busy.length; i++) { if (i > 1500) throw new Error('stuck'); await new Promise(r => setTimeout(r, 10)); } };
+  await engine.refresh();
+  // Normal lead end lets background team finish and deliver reports.
+  const id1 = await engine.send({ ai: 'claude', text: 'normal run' });
+  for (let i = 0; !finishAgent && i < 200; i++) await new Promise(r => setTimeout(r, 5));
+  finishAgent();
+  await idle();
+  assert.match(seenReports, /Agent report\./);
+  assert.equal(store.get('work:' + id1).segs[0].m.at(-1).t, 'All done.');
+  assert.equal(agentClosed, 0);
+  // Lead failure aborts background team and does not overwrite later chat data.
+  mode = 'fail'; agentStarted = false; agentClosed = 0;
+  const id2 = await engine.send({ ai: 'claude', text: 'fail run' });
+  await idle();
+  assert.equal(agentClosed, 1, 'agent process closed on lead failure');
+  assert.equal(store.get('work:' + id2).error, 'Lead crashed');
+  await engine.send({ id: id2, ai: 'claude', text: 'after fail' });
+  await idle();
+  assert.equal(store.get('work:' + id2).segs[0].m.at(-1).t, 'Recovered cleanly.');
+  // User Stop ends background team and unblocks waiting lead.
+  mode = 'stop'; agentStarted = false; leadTurn1Done = false; agentClosed = 0;
+  const id3 = await engine.send({ ai: 'claude', text: 'stop run' });
+  for (let i = 0; (!agentStarted || !leadTurn1Done) && i < 200; i++) await new Promise(r => setTimeout(r, 5));
+  await new Promise(r => setTimeout(r, 10));
+  engine.stop(id3);
+  await idle();
+  assert.equal(agentClosed, 1, 'agent process closed on Stop');
+  engine.close();
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+});
+
+test('reply clears live on steered replies and drains queued m.later messages', async () => {
+  let release1 = null, steerCount = 0, directTurn = 0;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-rep-')), store = createStore(path.join(dir, 't.db'));
+  const ais = {
+    info: async a => ({ state: 'ready', windows: [], commands: [], models: MODELS[a] || [], mcp: [], plugins: [] }),
+    connect(ai, o) {
+      let curOn = null;
+      const isDirect = !!(o.consult && o.hub);
+      return {
+        dead: true,
+        ...(isDirect && {
+          steer: async (text, heard) => {
+            steerCount++;
+            if (steerCount === 1) { heard(); curOn?.text('Steered answer.'); return true; }
+            return false;
+          },
+        }),
+        turn: async (text, on) => {
+          curOn = on; await null;
+          if (!o.consult) { on.session('s'); await call({ hub: o.hub }, 'run_agents', { tasks: [{ title: 'Worker', brief: 'init', kind: 'find', ai: 'self' }] }); on.text('Opened.'); return ok; }
+          if (!isDirect) { on.text('Initial report.\nDONE'); return ok; }
+          directTurn++;
+          if (directTurn === 1) { on.text('First part.'); await new Promise(go => { release1 = go; }); return ok; }
+          on.text(text.includes('queued later msg') ? 'Drained answer.' : 'Unexpected.');
+          return ok;
+        },
+        close() {},
+      };
+    },
+  };
+  const engine = createEngine({ store, ais, custom, createHub, keys: { get: () => '', set() {} }, data: dir, root: path.join(dir, 'files'), emit(t, d) { if (t === 'asks') d.forEach(a => engine.answer(a.id, { ok: true })); } });
+  const idle = async () => { for (let i = 0; engine.state().busy.length; i++) { if (i > 1500) throw new Error('stuck'); await new Promise(r => setTimeout(r, 10)); } };
+  await engine.refresh();
+  const id = await engine.send({ ai: 'claude', text: 'open' }); await idle();
+  const ref = threads(store.get('work:' + id))[0].ref;
+  await engine.tell(id, ref, 'first direct');
+  for (let i = 0; !release1 && i < 200; i++) await new Promise(r => setTimeout(r, 5));
+  await engine.tell(id, ref, 'steered msg');
+  await engine.tell(id, ref, 'queued later msg');
+  release1();
+  await idle();
+  const t = threads(store.get('work:' + id))[0];
+  assert.ok(t.say.every(x => !x.live), 'no steered reply left live: true');
+  assert.ok(!t.later?.length, 'm.later drained');
+  assert.ok(t.say.some(x => x.r === 'ai' && x.t === 'Steered answer.'), 'steered reply kept');
+  assert.ok(t.say.some(x => x.r === 'ai' && x.t === 'Drained answer.'), 'queued m.later message answered');
+  assert.ok(t.say.every(x => !x.error));
+  engine.close();
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+});
+
+test('replying to a thread in an earlier segment emits deltas with that segment and message index', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-seg-')), store = createStore(path.join(dir, 't.db')), deltas = [];
+  const ais = {
+    info: async a => ({ state: 'ready', windows: [], commands: [], models: MODELS[a] || [], mcp: [], plugins: [] }),
+    connect: (ai, o) => ({
+      dead: true,
+      turn: async (text, on) => {
+        await null;
+        if (o.consult && o.hub) { on.text('Live delta text'); return ok; }
+        if (!o.hub) { on.text('Init.\nDONE'); return ok; }
+        on.session('s');
+        if (ai === 'claude') await call({ hub: o.hub }, 'run_agents', { tasks: [{ title: 'Early thread', brief: 'b', kind: 'find', ai: 'self' }] });
+        on.text('Main reply');
+        return ok;
+      },
+      close() {},
+    }),
+  };
+  const engine = createEngine({ store, ais, custom, createHub, keys: { get: () => '', set() {} }, data: dir, root: path.join(dir, 'files'), emit(t, d) { if (t === 'delta') deltas.push(d); if (t === 'asks') d.forEach(a => engine.answer(a.id, { ok: true })); } });
+  const idle = async () => { for (let i = 0; engine.state().busy.length; i++) { if (i > 1500) throw new Error('stuck'); await new Promise(r => setTimeout(r, 10)); } };
+  await engine.refresh();
+  const id = await engine.send({ ai: 'claude', text: 'open thread' }); await idle();
+  await engine.send({ id, ai: 'chatgpt', text: 'switch to second segment' }); await idle();
+  const w0 = store.get('work:' + id), m = threads(w0)[0], mIdx = w0.segs[0].m.indexOf(m);
+  assert.equal(w0.segs.length, 2);
+  assert.ok(mIdx >= 0);
+  deltas.length = 0;
+  await engine.tell(id, m.ref, 'follow up'); await idle();
+  assert.ok(deltas.length >= 1, 'emitted live deltas');
+  assert.equal(deltas[0].s, 0, 'delta targets segment 0');
+  assert.equal(deltas[0].m, mIdx, 'delta targets thread index in segment 0');
+  assert.equal(deltas[0].t, 'Live delta text');
+  engine.close();
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+});
+
+test('queueing a thread reply during h.shut preserves thread and routes it to the thread', async () => {
+  let releaseMain = null, releaseSide = null, mainTurn = 0;
+  const s = setup(async (r, on) => {
+    if (!r.hub) { on.text('Init.\nDONE'); return ok; }
+    if (r.consult && r.hub) {
+      if (r.text.includes('side turn')) { await new Promise(go => { releaseSide = go; }); on.text('Side done.'); return ok; }
+      on.text('Thread 2 got queued reply.');
+      return ok;
+    }
+    on.session('s');
+    mainTurn++;
+    if (mainTurn === 1) {
+      await call(r, 'run_agents', { tasks: [{ title: 'Thread A', brief: 'a', kind: 'find', ai: 'self' }, { title: 'Thread B', brief: 'b', kind: 'find', ai: 'self' }] });
+      on.text('Ready.'); return ok;
+    }
+    if (mainTurn === 2) { await new Promise(go => { releaseMain = go; }); on.text('Main done.'); return ok; }
+    on.text('Unexpected main.'); return ok;
+  });
+  await s.engine.refresh();
+  const id = await s.engine.send({ ai: 'claude', text: 'setup two' }); await s.idle();
+  const [tA, tB] = threads(s.one());
+  await s.engine.send({ id, ai: 'claude', text: 'hold main' });
+  for (let i = 0; !releaseMain && i < 200; i++) await new Promise(r => setTimeout(r, 5));
+  await s.engine.tell(id, tA.ref, 'side turn');
+  for (let i = 0; !releaseSide && i < 200; i++) await new Promise(r => setTimeout(r, 5));
+  // Finish main while side thread A keeps h alive with h.shut === true.
+  releaseMain();
+  await new Promise(r => setTimeout(r, 30));
+  await s.engine.tell(id, tB.ref, 'queued during shut');
+  releaseSide();
+  await s.idle();
+  const w = s.one(), [, bAfter] = threads(w);
+  assert.ok(bAfter.say?.some(x => x.r === 'ai' && x.t === 'Thread 2 got queued reply.'), 'queued reply ran inside Thread B');
+  assert.ok(!w.segs.flatMap(x => x.m).some(m => m.r === 'you' && m.t === 'queued during shut'), 'did not leak thread reply into main chat');
+  s.end();
+});
+
+test('send_to_main targets live AI reply, falls back from removed AI, and rolls back sent on error', async () => {
+  let waitConcurrent = null, firstReply = '', dupReply = '', mainTurn = 0, threadTurn = 0;
+  const s = setup(async (r, on) => {
+    if (!r.hub) { on.text('Initial plan.\nDONE'); return ok; }
+    if (r.consult && r.hub) {
+      if (++threadTurn === 1) {
+        on.text('Done handing off.');
+        await new Promise(go => { waitConcurrent = go; });
+        firstReply = await said(r, 'send_to_main', { message: 'Ship the fix.' });
+        dupReply = await said(r, 'send_to_main', { message: 'Duplicate.' });
+        return ok;
+      }
+      on.text('Drained note reply.');
+      return ok;
+    }
+    on.session('s');
+    if (++mainTurn === 1) {
+      await call(r, 'run_agents', { tasks: [{ title: 'Planner', brief: 'plan', kind: 'ideas', ai: 'self' }] });
+      on.text('Opened.'); return ok;
+    }
+    on.text('Main handled: ' + r.ai);
+    return ok;
+  });
+  await s.engine.refresh();
+  const id = await s.engine.send({ ai: 'claude', text: 'start work' }); await s.idle();
+  const ref = threads(s.one())[0].ref;
+  await s.engine.tell(id, ref, 'hand it off');
+  for (let i = 0; !waitConcurrent && i < 200; i++) await new Promise(r => setTimeout(r, 5));
+  // Concurrent tell appends { r: 'you' } to m.say before send_to_main runs.
+  await s.engine.tell(id, ref, 'concurrent user note');
+  waitConcurrent();
+  await s.idle();
+  assert.match(firstReply, /Sent to the main chat/);
+  assert.match(dupReply, /Already sent/);
+  const t1 = threads(s.one())[0];
+  assert.equal(t1.say.find(x => x.r === 'ai' && x.t === 'Done handing off.').sent, true, 'marked live AI reply sent');
+  assert.equal(t1.say.find(x => x.r === 'you' && x.t === 'concurrent user note').sent, undefined, 'did not mark user message sent');
+  // Fallback when last segment's custom AI was removed.
+  const cid = s.engine.addProvider({ name: 'TempAI', kind: 'opencode', hue: 100 });
+  await s.engine.refresh(cid);
+  await s.engine.send({ id, ai: cid, text: 'use temp ai' }); await s.idle();
+  assert.equal(s.one().segs.at(-1).ai, cid);
+  s.engine.dropProvider(cid);
+  await s.engine.toMain(id, ref, 'Fallback handoff', 'root'); await s.idle();
+  assert.equal(threads(s.one())[0].sent, true);
+  assert.equal(s.one().segs.at(-1).ai, 'claude', 'fell back to ready AI after provider removal');
+  // Rollback sent when send() fails.
+  const idx = threads(s.one())[0].say.findLastIndex(x => x.r === 'ai' && !x.sent);
+  assert.ok(idx >= 0);
+  s.engine.settings({ off: { claude: true, chatgpt: true, gemini: true } });
+  await assert.rejects(s.engine.toMain(id, ref, 'Will fail', idx), /turned off/);
+  assert.equal(threads(s.one())[0].say[idx].sent, undefined, 'rolled back sent after error');
+  s.end();
+});

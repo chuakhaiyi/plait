@@ -32,7 +32,7 @@ test('deduplicates only active notes; superseded text can be added again', () =>
   assert.equal(add(S, { text: 'old', about: 'a.md' }).duplicate, false);
   assert.equal(add(S, { text: 'old', about: 'a.md', kind: 'decision' }).duplicate, false);
 });
-test('superseding by exact ID and fragment prefers about, then newest; ignores short fragments', () => {
+test('superseding by exact ID and fragment prefers about, never guesses between several; ignores short fragments', () => {
   const S = state();
   const one = add(S, { text: 'Shared phrase alpha', about: 'x.md' }).note;
   const two = add(S, { text: 'Shared phrase beta', about: 'a.md' }).note;
@@ -40,7 +40,9 @@ test('superseding by exact ID and fragment prefers about, then newest; ignores s
   assert.equal(preferred.replaced.id, two.id);
   assert.deepEqual(preferred.superseded, [two.id]);
   const recent = add(S, { text: 'Shared phrase gamma', about: 'z.md' }).note;
-  assert.equal(add(S, { text: 'newest', supersedes: 'shared phrase' }).replaced.id, recent.id);
+  assert.throws(() => add(S, { text: 'newest', supersedes: 'shared phrase' }), new RegExp(`fits 2 notes.*${recent.id}`));
+  assert.equal(S.notes.some(x => x.text === 'newest'), false);
+  assert.equal(add(S, { text: 'newest', supersedes: 'phrase gamma' }).replaced.id, recent.id);
   assert.equal(add(S, { text: 'short', supersedes: 'alp' }).replaced, null);
   assert.equal(add(S, { text: 'exact', supersedes: one.id }).replaced.id, one.id);
 });

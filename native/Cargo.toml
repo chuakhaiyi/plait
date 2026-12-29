@@ -1,0 +1,33 @@
+[package]
+name = "plait-native"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "The heavy part of Plait's memory: finds, reads and takes apart files on all cores."
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+napi = { version = "2", default-features = false, features = ["napi6"] }
+napi-derive = "2"
+memchr = "2"
+mimalloc = { version = "0.1", default-features = false }
+rayon = "1"
+regex = "1"
+rustc-hash = "2"
+serde_json = "1"
+sha1 = "0.10"
+unicode-normalization = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_Foundation"] }
+
+[build-dependencies]
+napi-build = "2"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

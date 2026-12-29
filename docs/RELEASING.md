@@ -4,7 +4,7 @@ For the maintainer.
 
 ## A release
 
-Raise the version in `package.json` and run `npm run build`. Then set `VERSION` and `HASH` in `site/common.js`, run `gh release create v<version> dist/Plait-Setup-<version>.exe -R chuakhaiyi/plait-site`, and publish the website.
+Raise the version in `package.json` and run `npm run build`. It needs [Rust](https://rustup.rs) with `cargo` on the path, for the library in `native/`. Then set `VERSION` and `HASH` in `site/common.js`, run `gh release create v<version> dist/Plait-Setup-<version>.exe -R chuakhaiyi/plait-site`, and publish the website.
 
 ## Website
 

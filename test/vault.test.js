@@ -7,7 +7,7 @@ function make(t, files, read) {
   const put = (p, x) => { const f = path.join(cwd, p); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, x); return f; }; for (const p in files) put(p, files[p]);
   const v = createVault({ dir, read }); t.after(async () => { await v.close(); fs.rmSync(top, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
   const space = { id: 's1', name: 'Biology', cwd, works: [], keep: [], shelf: [] }, index = path.join(dir, 's1.vault');
-  return { v, cwd, dir, put, space, index, hits: async (q, o) => (await v.ask('s1', q, { hits: true, ...o })).hits || [], raw: () => zlib.brotliDecompressSync(fs.readFileSync(index).subarray(8)).toString('latin1') };
+  return { v, cwd, dir, put, space, index, hits: async (q, o) => (await v.ask('s1', q, { hits: true, ...o })).hits || [], raw: () => zlib.zstdDecompressSync(fs.readFileSync(index).subarray(8)).toString('latin1') };
 }
 const CODE = `import { sleep } from './time.js';\n\nconst LIMIT = 5;\n\n// Tries again with longer pauses.\nexport async function retryRequest(fn) {\n  for (let n = 0; n < LIMIT; n++) {\n    try { return await fn(); } catch { await sleep(2 ** n * 100); }\n  }\n}\n\nexport function parseHeader(line) {\n  return line.split(':').map(x => x.trim());\n}\n`;
 const NOTES = '# Cell biology\n\nWeek one.\n\n## Mitochondria\n\nThe proton gradient drives ATP synthase.\n\n## Lysosomes\n\nTay-Sachs happens when hexosaminidase A is missing. See [the code](src/net.js).\n';
