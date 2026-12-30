@@ -24,20 +24,22 @@ The first screen asks which AIs you use. **Sign in** opens the maker's own page 
 - **Files:** click a file to open it beside the chat: PDF, Word, Excel, tables, web pages, pictures, Markdown and code. Word files are shown without their page layout, headers and footnotes.
 - A web page opened this way runs closed off: it cannot reach the internet, your files or Plait. Pictures it loads from the web are therefore missing.
 
-## The coordinator of a space
+## The board, and a goal for a space
 
-Every space has a coordinator. Open the space, choose **Coordinator** above the message box and say what you want done. It answers small things itself. Bigger work it splits into jobs, and each job runs in a chat of its own that you can open, read and write to.
+Write what you want in any chat. When the work is long and its steps build on each other, the AI splits it into jobs. Each job runs in a chat of its own that you can open, read and write to, and the board on the page of the space shows them all.
+
+For something that takes days, press **Set a goal** on the board and say what you want to reach. That opens a chat which sees every chat in the space. It answers small things itself and gives bigger work out as jobs. Until 1.20.1 this was called the coordinator.
 
 - **The board** on the page of the space shows what is at work, what needs a look, what is ready and what comes next. Questions from any chat in the space can be answered there too.
-- **Plait keeps the board, not an AI.** It starts jobs in the right order, never two on the same listed files, and only as many at once as you allow. While jobs run, the coordinator uses nothing. When all of them have ended it gets the reports in one message.
-- **Reports are checked.** Plait compares what an AI says with the files that really changed and with the check of the space. A job that was to change files and changed none, or whose check failed, cannot be accepted by the coordinator. You can still accept it.
+- **Plait keeps the board, not an AI.** It starts jobs in the right order, never two on the same listed files, and only as many at once as you allow. While jobs run, the chat that asked for them uses nothing. When all of them have ended it gets the reports in one message.
+- **Reports are checked.** Plait compares what an AI says with the files that really changed and with the check of the space. A job that was to change files and changed none, or whose check failed, cannot be accepted by the AI. You can still accept it.
 - **Any of your AIs can do a job.** Plait picks one by the kind of work and by what is left of each plan. When one reaches its limit, another goes on.
-- **It cannot run away.** After four rounds by itself it waits for you. In its settings, beside its name, you choose how many jobs run at once, how much of each plan is kept for you, and whether it goes on by itself at all. You can also turn it off for that space.
+- **It cannot run away.** After four rounds by itself it waits for you. In the settings of the board you choose how many jobs run at once, how much of each plan is kept for you, and whether it goes on by itself at all. You can also turn the board off for that space.
 - **You approve the jobs first**, unless you allowed AIs to ask each other without asking you. Inside a job the usual permissions apply. A question you do not answer never counts as yes.
 
 ### Jobs from the chat you are in
 
-You do not have to go to the coordinator first. Write a long task in any chat, in a space or outside one. When its steps build on each other, the AI there splits it into jobs, and they start by themselves. Each one shows in your chat with its steps, and the reports come back there. That chat leads those jobs. The coordinator can see them, but cannot accept or stop them.
+Write a long task in any chat, in a space or outside one. When its steps build on each other, the AI there splits it into jobs, and they start by themselves. Each one shows in your chat with its steps, and the reports come back there. That chat leads those jobs. The chat with the goal can see them, but cannot accept or stop them.
 
 - **Do it here instead**, beside the jobs, stops them and has the AI in your chat do the work.
 - **Only what you asked for starts by itself.** Jobs the AI thinks of later, when reports have come back, are shown on a card first. So are more than eight open jobs.
@@ -54,7 +56,7 @@ Turn on the eye beside a job, and an AI other than the one that wrote it reads t
 
 The line under the job shows how it went: **Write → Review, 2 findings → Fix → Review, clear → Your call**. If no second AI is free, the line says so and the job comes to you without a review.
 
-In the settings of the coordinator you choose when this happens: when you ask, when the coordinator thinks it matters, or for every job. A review takes longer and uses more of your plans. Keep it for work where a mistake costs you something, such as an essay you hand in.
+In the settings of the board you choose when this happens: when you ask, when the AI thinks it matters, or for every job. A review takes longer and uses more of your plans. Keep it for work where a mistake costs you something, such as an essay you hand in.
 
 ### Routes
 
@@ -66,7 +68,7 @@ A route is a set of jobs in a known order. **Essay or report** finds sources, ma
 |---|---|
 | A normal chat | Anything. Long work in steps becomes jobs by itself |
 | Threads | Side help inside one chat, such as finding sources or checking an answer |
-| The coordinator | A goal you come back to for days, with an overview of every chat in the space |
+| Set a goal | Something you come back to for days, with an overview of every chat in the space |
 
 Good for work with several parts:
 
@@ -87,7 +89,7 @@ Open it from **Used today** in the plans panel. It shows the tokens of the last 
 
 ## What has been tested
 
-The coordinator is new in 1.19.0. It has run real jobs with Claude. Jobs by ChatGPT, Gemini and OpenCode, and a change of AI at a limit, have only been tested with simulated AIs, so start small and look over the result. Reviews and routes have only been tested with simulated AIs so far.
+Jobs came in 1.19.0. They have run real jobs with Claude. Jobs by ChatGPT, Gemini and OpenCode, and a change of AI at a limit, have only been tested with simulated AIs, so start small and look over the result. Reviews and routes have only been tested with simulated AIs so far.
 
 A job's file list is a promise that Plait checks afterwards, not a lock: a change outside it is shown on the board.
 
@@ -107,13 +109,17 @@ Each space remembers what is in its folder and its conversations, and how they a
 Type `/` in a message.
 
 - `/swarm`: one AI splits a big task and leads the others. It carries on while they work, and each report comes back by itself. Each agent can write only the files it was given and cannot run commands. Simple parts go to a small model and hard parts to a strong one. It can also let several AIs make the same thing and merge the best parts, and it retries a part that failed. You approve the team first.
-- `/debate`: for a choice or a claim that sensible people disagree on. Plait names the two sides, and two AIs argue one each. They write their openings without seeing each other, then answer each other once. The AI of the chat judges without names, opens the sources that matter, and may say that it depends or that the evidence is thin. The whole debate stays in a card above the verdict. Choose who argues with `/debate @chatgpt @gemini`. With only two AIs connected, the AI of the chat also argues one side. It takes about six answers, so it only runs when you ask. If the question has one clear answer, there is no debate and you just get the answer.
+- `/debate`: for a choice or a claim that sensible people disagree on. Plait names the two sides, and two AIs argue one each. They write their openings without seeing each other, then answer each other once. The AI of the chat judges without names, opens the sources that matter, and may say that it depends or that the evidence is thin. The whole debate stays in a card above the verdict: each AI is a strand, the strands cross when they answer each other, and they are tied together at the judge. Press any two to read them side by side. `/compare` and `/review` have the same card, and the threads of `/council` and `/swarm` are tied in at the AI that leads. Two debaters is the usual number, and you can ask for up to eight (see below). With more, each gets a position of its own when the question has enough of them, and otherwise they share sides. A debate of two takes about six answers and each further debater adds two, so it only runs when you ask. If the question has one clear answer, there is no debate and you just get the answer.
 - `/compare` and `/review`: other AIs answer the same question, or check the last answer. Under a long answer, or one that changed files, **Have it reviewed** does the same as `/review`.
 - **Review answers by itself:** off at first, in Settings, Working together. With **Changed files**, two other AIs look at every answer that changed files or made a page. **Files and research** adds longer answers built on web sources. If they find nothing, one line says so. If they find something, the AI of the chat checks each point and changes no files before you say so. Jobs and automations are not part of this, and an AI with less than 15% left is not used.
 - `@name question`: asks one other AI on the side.
 - `/automation`: turns a sentence into work that repeats by itself.
 - `/council`, `/explain`, `/quiz`, and your own.
 - **Without the slash:** you can also just say it, in any language. "Test me on chapter 3" uses quiz, "let other AIs check your answer" uses review, "let two AIs argue about it" uses debate. The step shows which skill it took. It works for your own skills too, by what their description says. Turn it off in Settings, Skills.
+
+**How many AIs:** say it in your own words ("let 4 AIs fight about this") or after the command: `/debate 3 AIs: Mac, Windows or Linux?`, `/compare 5 AIs: …`, `/review 3`, `/swarm 4 agents …`. Name them with `/debate @chatgpt @gemini`, or repeat one with `/debate 3 Claudes: …`. When you ask for more than you have connected, an AI takes several places, and the copies do not see each other. The most is 8. Without a number, `/debate` and `/review` use two AIs and `/compare` uses all of them. Each AI uses its own plan, so more of them cost more.
+
+You need not know the commands: ask in plain words, in any language, and the AI sees which skill you mean from the whole message. One word such as "fight" or "check" is not enough.
 
 Plain words work too, at the start of a message. "Team up with Gemini and ChatGPT to…" starts a team of the AIs you name, and "ask ChatGPT about…" or "communicate with ChatGPT to…" goes to that AI. If you name one that is not connected, Plait says so.
 

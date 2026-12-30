@@ -1,0 +1,21 @@
+/* AIs beside each other in one card: a strand for each, tied together at the AI that judges. Loaded after threads.css, whose marks it shares. */
+.tm{margin:12px 0 16px;isolation:isolate}.tmh{padding:0 0 6px;font-size:14px;overflow-wrap:anywhere}.tmh b{font-size:15px;font-weight:640}.tmh .soft{margin-left:4px}
+.tml{position:relative}.tmb{position:relative;display:grid;grid-template-columns:30px minmax(0,1fr);align-items:center;gap:12px;width:100%;height:46px;padding:0 206px 0 2px;border-radius:14px}
+.tmb::before{content:"";position:absolute;inset:2px 200px 2px -6px;border-radius:14px;background:var(--hover);opacity:0;transition:opacity .16s}.tmb:hover::before{opacity:.8}.tmb.here::before{opacity:1;background:color-mix(in oklch,var(--ai) 11%,transparent)}.tmb:focus-visible{outline-offset:-2px}
+.tml .thn{width:28px;height:28px;margin:0}.tml .thn .i{width:16px;height:16px}.tmb:active .thn{transform:scale(.92)}.tmb .tht b{line-height:1.3}.tmb .tht small{font-size:13.5px;line-height:1.3}
+.tmw{position:absolute;right:38px;top:0;fill:none;stroke-linecap:round;pointer-events:none;overflow:visible}.tmw path{stroke:var(--ai);stroke-width:3}
+.tmw .gap{stroke:var(--sheet);stroke-width:7;stroke-linecap:butt}.tmw .rest{stroke:color-mix(in oklch,var(--soft) 32%,var(--sheet));stroke-width:1.6}
+.tmw .on{stroke-dasharray:1 2;stroke-dashoffset:calc(1 - var(--p,0));transition:stroke-dashoffset 1s var(--out)}.tmw [data-h="1"] .on{transition-delay:.25s}.tmw g[style*="--p: 0;"] .on{opacity:0}
+.tmw .run{opacity:0;stroke:var(--ai);stroke-width:2;stroke-dasharray:2 12}.tmw .flow .run{opacity:.75;animation:tmrun 1s linear infinite}@keyframes tmrun{to{stroke-dashoffset:-14}}.tmw .is-bad{opacity:.45}.tmw .is-bad .on{opacity:0}
+.tmj{position:absolute;right:2px;top:50%;translate:0 -50%;display:block}.tmj .thn{width:36px;height:36px;transition:color .4s,background .4s,box-shadow .4s}.tmj .thn .i{width:20px;height:20px}
+.tmp{display:grid;gap:0 30px}.tmp:not(.n0){margin-top:10px;padding:14px 0 4px;border-top:1px solid color-mix(in oklch,var(--soft) 20%,transparent)}
+.tmp.n2{grid-template-columns:1fr 1fr;grid-template-rows:repeat(3,auto)}.tmp.n2>section{display:grid;grid-row:span 3;grid-template-rows:subgrid;align-content:start}.tmp>section,.tmp>section>*{min-width:0}
+.tmp>section{animation:tmin .28s var(--out)}@keyframes tmin{from{opacity:0;transform:translateY(5px)}}
+.tmp header p{margin:3px 0 8px;font-weight:600;overflow-wrap:anywhere}.tmp header{padding-bottom:4px}.tmp h4{margin:10px 0 6px;padding-top:12px;border-top:1px solid color-mix(in oklch,var(--soft) 20%,transparent);font-size:14px;font-weight:600;color:var(--soft)}.tmp .tok .b{opacity:.6}
+@container (max-width:620px){.tmp.n2{display:block}.tmp.n2>section{display:block}.tmp.n2>section+section{margin-top:18px;padding-top:16px;border-top:1px solid color-mix(in oklch,var(--soft) 20%,transparent)}}
+@container (max-width:440px){.tmw,.tmj{display:none}.tmb{padding-right:4px}.tmb::before{right:0}}
+
+/* threads have the same card. The time stands before the strands, and a thread that another one opened stands in a little */
+.th.tmb{grid-template-columns:30px minmax(0,1fr) auto}.tmb>em{position:relative;padding-right:12px;font-style:normal;font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap}.th.in>.thn{margin-left:22px}.th.in>.tht{margin-left:22px}.tmw .is-wait .on{opacity:0}
+@container (max-width:560px){.tmb>em{display:none}}
+@media(prefers-reduced-motion:reduce){:is(.tm,.thc) *{animation:none!important}}.still :is(.tm,.thc) *{animation:none!important}

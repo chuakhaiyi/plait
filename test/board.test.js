@@ -32,14 +32,14 @@ test('the coordinator starts jobs in chats of their own, in order, and hears of 
   await s.engine.refresh(); const id = await s.engine.send({ sp: 'sp1', ai: 'claude', text: 'Build the parser', lead: true }); await s.idle();
   const b = s.board(); assert.equal(b.chat, id); assert.deepEqual(b.jobs.map(j => j.st), ['done', 'done', 'done'], out.join('\n')); assert.deepEqual(b.jobs.map(j => j.proof.files), [['parser.js'], ['test.js'], []]);
   const jobs = s.runs.filter(isJob); assert.equal(jobs.length, 3); assert.match(jobs.find(r => /Tests/.test(nameOf(r))).text, /<earlier_jobs>[\s\S]*Report on Parser/); assert.equal(s.runs.filter(r => /<job_reports>/.test(r.text)).length, 1, 'one message for all');
-  const last = s.runs.at(-1).text; assert.match(last, /Plait saw: files changed: parser\.js/); assert.match(last, /Plait saw: no files changed/); assert.equal(s.all().length, 4); assert.equal(s.all().find(w => w.id === id).t, 'Coordinator'); assert.equal(s.all().find(w => w.job?.id === 'J1').t, 'Parser for notes'); assert.ok(s.job('J1').tokens > 0);
+  const last = s.runs.at(-1).text; assert.match(last, /Plait saw: files changed: parser\.js/); assert.match(last, /Plait saw: no files changed/); assert.equal(s.all().length, 4); assert.equal(s.all().find(w => w.id === id).t, 'Build the parser', 'named like any other chat'); assert.equal(b.goal, 'Build the parser', 'the goal is on the board at once'); assert.equal(s.all().find(w => w.job?.id === 'J1').t, 'Parser for notes'); assert.ok(s.job('J1').tokens > 0);
   // The same chat goes on for the whole space.
   assert.equal(await s.engine.send({ sp: 'sp1', ai: 'claude', text: 'thanks', lead: true }), id); await s.idle(); s.end();
 });
 
 test('what Plait saw counts more than what an AI says', async () => {
   const out = []; let round = 0; const s = setup(async (r, on) => {
-    if (isJob(r) || /coordinator of this space writes/.test(r.text)) { if (++round === 2) write(s, on, 'login.css'); on.text('I changed login.css and it is live.\nDONE'); return ok; }
+    if (isJob(r) || /holds the goal of this space writes/.test(r.text)) { if (++round === 2) write(s, on, 'login.css'); on.text('I changed login.css and it is live.\nDONE'); return ok; }
     if (/job_reports/.test(r.text)) { out.push(await said(r, 'board', { do: 'accept', id: 'J1' })); if (round < 2) out.push(await said(r, 'board', { do: 'redo', id: 'J1', text: 'Nothing changed. Do it.' })); on.text('ok'); return ok; }
     out.push(await said(r, 'board', { do: 'add', jobs: [J('Login page', { files: ['login.css'] })] })); on.text('go'); return ok;
   });
@@ -72,7 +72,7 @@ test('bad jobs are refused with the reason', async () => {
   const out = []; const s = setup(async (r, on) => { if (isJob(r)) { on.text('x\nDONE'); return ok; } if (/job_reports/.test(r.text)) { on.text('.'); return ok; } for (const jobs of [[], [{ title: 'x' }], [J('Out', { files: ['../secret'] })], [J('Late', { after: ['J9'] })], [J('Styling the login page', { kind: 'code' }), J('Login page styling', { kind: 'code' })], [J('x y', { ai: 'nobody' })]]) out.push(await said(r, 'board', { do: 'add', jobs })); out.push(await said(r, 'board', { do: 'accept', id: 'J7' })); on.text('ok'); return ok; });
   await s.engine.refresh(); await s.engine.send({ sp: 'sp1', ai: 'claude', text: 'go', lead: true }); await s.idle();
   for (const [i, re] of [/1 to 8/, /title and a brief/, /inside it/, /which is no job/, /looks like J1/, /no AI "nobody"/, /no job J7/].entries()) assert.match(out[i], re); assert.equal(s.board()?.jobs.length, 0);
-  const plain = await s.engine.send({ sp: 'sp1', ai: 'claude', text: 'hello' }); await s.idle(); assert.notEqual(plain, s.board().chat); assert.ok(!/You are the coordinator/.test(s.runs.at(-1).system)); assert.ok(!/<board>/.test(s.runs.at(-1).text)); s.end();
+  const plain = await s.engine.send({ sp: 'sp1', ai: 'claude', text: 'hello' }); await s.idle(); assert.notEqual(plain, s.board().chat); assert.ok(!/You hold the goal of this space/.test(s.runs.at(-1).system)); assert.ok(!/<board>/.test(s.runs.at(-1).text)); s.end();
 });
 
 test('closing Plait loses no job, and deleting a chat takes its job off the board until it is brought back', async () => {
@@ -90,7 +90,7 @@ test('when an AI reaches its limit, another one goes on with the job', async () 
 });
 
 // Faults a review found, each kept here.
-const add = (r, jobs) => said(r, 'board', { do: 'add', jobs }), isBack = r => /coordinator of this space writes/.test(r.text), last = r => /job_reports/.test(r.text);
+const add = (r, jobs) => said(r, 'board', { do: 'add', jobs }), isBack = r => /holds the goal of this space writes/.test(r.text), last = r => /job_reports/.test(r.text);
 
 test('what was seen before a hand-over or a queued message still counts at the end', async () => {
   let n = 0; const s = setup(async (r, on) => { if (isJob(r)) { write(s, on, 'a.js'); await s.engine.send({ id: s.job('J1').work || s.engine.state().busy.find(x => x !== s.board().chat), ai: r.ai === 'claude' ? 'gemini' : 'claude', text: 'And explain it' }); on.text('Wrote it.\nDONE'); return ok; } if (/And explain it/.test(r.text)) { n++; on.text('It is simple.\nDONE'); return ok; } if (!last(r)) await add(r, [J('Parser', { files: ['a.js'] })]); on.text('ok'); return ok; });
@@ -119,7 +119,7 @@ test('a dropped job brought back frees the ones that waited for it', async () =>
   const s = setup(async (r, on) => { if (isJob(r)) { on.text(/First/.test(nameOf(r)) ? 'x\nISSUES' : 'x\nDONE'); return ok; } if (!last(r)) await add(r, [J('First step', { kind: 'find' }), J('Second thing', { kind: 'find', after: ['J1'] })]); on.text('ok'); return ok; });
   await s.engine.refresh(); await s.engine.send({ sp: 'sp1', ai: 'claude', text: 'go', lead: true }); await s.idle(); assert.equal(s.job('J2').st, 'next'); await s.engine.board('sp1', 'drop', 'J1'); await s.idle(); assert.equal(s.job('J2').st, 'stuck');
   await s.engine.board('sp1', 'open', 'J1'); assert.equal(s.job('J2').st, 'next'); await s.engine.board('sp1', 'accept', 'J1'); await s.until(() => s.job('J2').st === 'check'); await s.idle();
-  s.engine.settings({ spaces: [] }); await s.engine.send({ id: s.board().chat, ai: 'claude', text: 'hi' }); await s.idle(); assert.ok(!(await s.runs.at(-1).system).includes('You are the coordinator'), 'no space, no coordinator'); s.end();
+  s.engine.settings({ spaces: [] }); await s.engine.send({ id: s.board().chat, ai: 'claude', text: 'hi' }); await s.idle(); assert.ok(!(await s.runs.at(-1).system).includes('You hold the goal of this space'), 'no space, no coordinator'); s.end();
 });
 
 test('a board from a backup cannot start or draw anything by itself', () => {

@@ -52,6 +52,19 @@ function brief(w, say = s => s) {
     say('Next: carry on from there. Check the files before changing them.')].filter(Boolean).join('\n');
 }
 
+// How many AIs are asked for: "3 AIs: ...", "3: ...", "3 @claude ..." or "... with 3 AIs". A bare "3 day weeks" is part of the question.
+const MOST = 8, WORDS = 'one two three four five six seven eight nine ten|satu dua tiga empat lima enam tujuh lapan sembilan sepuluh|一 二 三 四 五 六 七 八 九 十'.split('|').map(l => l.split(' ')), NUM = '(?:\\d{1,2}|' + WORDS.flat().join('|') + '|两)';
+const toNum = s => Math.max(0, Math.min(MOST, /^\d/.test(s) ? +s : s === '两' ? 2 : 1 + Math.max(...WORDS.map(l => l.indexOf(s.toLowerCase())))));
+const KIND = '(?:(?:different|other|separate)\\s+)?(?:ais\\b|ai models\\b|models\\b|agents\\b|debaters\\b|reviewers\\b|ai(?=\\s*(?:[:：,，.。!！)]|$|(?:on|about|over|to|whether|tentang|mengenai|untuk|sama ada)\\b)))|个\\s*(?:不同的|其他)?\\s*(?:AI|模型)|(?:AI|模型)(?=[\\u4e00-\\u9fff])', WITH = '(?:with|use|using|by|between|among|let|dengan|guna|用|让)';
+const FRONT = new RegExp('^(?:' + WITH + '\\s*)?(' + NUM + ')(?:\\s*(?:' + KIND + ')(?!\\s*(?:of|from|for|that|which|in)\\b)\\s*[:：,，]?|\\s*[:：,，](?!\\s*\\d)|\\s*$|\\s+(?=@))\\s*', 'i'), BACK = new RegExp('[\\s,，(（]+' + WITH + '\\s*(' + NUM + ')\\s*(?:' + KIND + ')[\\s.。!！)）]*$', 'i');
+const SAID = new RegExp('(?<![\\w.])(' + NUM + ')\\s*(?:(?:different|other|separate|of my|of the)\\s+)?(?:(?:ais?|models|agents|assistants|claudes|chatgpts|geminis|debaters|reviewers|sides|answers|opinions)\\b|个?\\s*(?:不同的|其他)?\\s*(?:AI|模型))', 'i');
+function howMany(text) {
+  const own = text.match(new RegExp('^(' + NUM + ')\\s+([a-z][\\w-]*?)s?(?:\\s*[:,]\\s*|\\s+|$)', 'i')), a = own && find(own[2]); if (a) return { text: text.slice(own[0].length), only: Array(toNum(own[1])).fill(a) }; // "3 Claudes: ..."
+  let m = text.match(FRONT); if (m && toNum(m[1])) return { n: toNum(m[1]), text: text.slice(m[0].length) }; m = text.match(BACK); return m && toNum(m[1]) ? { n: toNum(m[1]), text: text.slice(0, m.index) } : { text };
+}
+// The number of AIs in a message in plain words, or 0. Only a pointer for the AI, which reads the message.
+const counted = text => { const m = String(text).match(SAID), n = m ? toNum(m[1]) : 0; return n > 1 ? n : 0; };
+
 // Plait's own commands exist only for what a single AI cannot do alone.
 function command(text) {
   const at = text.match(/^(?:@|\/ask\s+@?)([^\s,:]+)[\s,:]*([\s\S]*)/i), ai = at && find(at[1]);
@@ -60,10 +73,10 @@ function command(text) {
   if (side) { const who = side[1] && find(side[1]); return { cmd: 'btw', ...(who && { ai: who }), text: `${side[1] && !who ? `@${side[1]} ` : ''}${side[2]}`.trim() }; }
   const c = text.match(/^\/(compare|debate|review|swarm)(?=\s|$)\s*([\s\S]*)/i);
   if (!c) return null;
-  // "/compare @claude @mistral question" asks only those. Without names, everyone connected is asked.
-  let rest = c[2]; const only = [];
+  // "/compare @claude @mistral question" asks only those. Without names, everyone connected is asked. The same name twice is that AI twice.
+  const { n, text: said, only = [] } = howMany(c[2]); let rest = said;
   for (let m; (m = rest.match(/^@([^\s,:]+)[\s,:]*/)) && find(m[1]);) { only.push(find(m[1])); rest = rest.slice(m[0].length); }
-  return { cmd: c[1].toLowerCase(), text: rest.trim(), ...(only.length && { only: [...new Set(only)] }) };
+  return { cmd: c[1].toLowerCase(), text: rest.trim(), ...(only.length && { only: only.slice(0, MOST) }), ...(n && { n }) };
 }
 
 // "Team up with Gemini and ChatGPT to build this" and "talk to ChatGPT about this", said in plain words at the start of a message.
@@ -95,4 +108,4 @@ function pickModel(models, level, no = []) {
   return (fit.find(m => end.test(m.id)) || fit[0])?.id;
 }
 
-module.exports = { LEVELS, levelOf, pickModel, AIS, NAME, register, slug, flat, estimate, cut, line, compose, brief, command, teamwork, title, clip };
+module.exports = { LEVELS, levelOf, pickModel, AIS, NAME, register, slug, flat, estimate, cut, line, compose, brief, command, howMany, counted, MOST, teamwork, title, clip };

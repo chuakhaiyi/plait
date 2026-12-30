@@ -1,4 +1,4 @@
-// Routes: a few jobs in a fixed order that you can use again, such as sources, outline, draft. Starting one costs no turn of a coordinator, because the jobs are known.
+// Routes: a few jobs in a fixed order that you can use again, such as sources, outline, draft. Starting one costs no turn of an AI, because the jobs are known.
 // A step: { t, kind, brief, want, files, after: [places of earlier steps], review }. {about} is what you type, {file} a file name made of it.
 const { clip } = require('./lib');
 const BUILT = [

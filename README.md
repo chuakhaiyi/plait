@@ -35,9 +35,9 @@ Every helper an AI starts opens as a thread. You can read it, talk to it or stop
   <img src="docs/img/overview-light.webp" alt="Two threads check an essay side by side. The overview lists them with the plan, the files made and the sources.">
 </picture>
 
-### A coordinator for every space
+### A goal for a space
 
-Tell it a goal. It splits the work into jobs, Plait picks an AI for each, and every job runs in a chat of its own. The board shows what is at work, what needs you and what is ready. Plait compares each report with the files that really changed, so "done" is more than a claim. For work that matters, an AI other than the writer can review it first and send its findings back. Known routes, such as sources, outline, reviewed draft, start with one sentence. A normal chat can suggest jobs too: you say yes on a card, and the reports come back to that chat. More in [the guide](docs/GUIDE.md#the-coordinator-of-a-space).
+Set a goal and it is split into jobs. Plait picks an AI for each, and every job runs in a chat of its own. The board shows what is at work, what needs you and what is ready. Plait compares each report with the files that really changed, so "done" is more than a claim. For work that matters, an AI other than the writer can review it first and send its findings back. Known routes, such as sources, outline, reviewed draft, start with one sentence. Any chat can start jobs too, and the reports come back to that chat. More in [the guide](docs/GUIDE.md#the-board-and-a-goal-for-a-space).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/coordinator-dark.webp">
@@ -163,7 +163,7 @@ It is plain JavaScript on Electron, with four small libraries and no build step 
 | [`src/connect.js`](src/connect.js), [`src/apps.js`](src/apps.js), [`src/programs.js`](src/programs.js) | The apps you can connect and how you sign in to them, and signing in to or installing the vendors' programs |
 | [`src/vault.js`](src/vault.js) | The memory of each space: what it keeps, how it answers, and the points and links of its map |
 | [`native/`](native), [`src/vault-native.js`](src/vault-native.js) | The same reading, splitting and indexing in Rust. `src/vault-*.js` does it too, and `test/native.test.js` checks that both give the same result, so change them together |
-| [`src/board.js`](src/board.js) | The coordinator of a space: its jobs, when they start, what is checked, and the review by another AI |
+| [`src/board.js`](src/board.js) | The board of a space: its goal and jobs, when they start, what is checked, and the review by another AI |
 | [`ui/i18n.js`](ui/i18n.js), [`ui/lang/`](ui/lang) | The languages of the app |
 | [`src/limits.js`](src/limits.js) | How each AI says that its plan is used up, and until when |
 | [`src/words.js`](src/words.js), [`src/spark.js`](src/spark.js) | What Plait looks for in a message, in 19 languages, and the hint it gives the AI |

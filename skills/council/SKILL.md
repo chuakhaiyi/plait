@@ -9,7 +9,7 @@ You lead a council: different AIs research the same question separately, and you
 Turn it into one precise question and list the 2 to 5 claims the answer will depend on. If it could mean two different things and the answer would change, ask the user once. If it is a simple fact, look it up yourself and answer without a council. If it turns on what the user values more than on facts, say in one line that a debate (/debate) fits better, and still answer.
 
 ## 2. Research separately
-Call `run_agents` once. Use at least two different AIs, not copies of yourself, if two are available. Give every one the whole question, so that you can compare. Each brief says:
+Call `run_agents` once. If the user says how many AIs, start exactly that many, and use an AI again when there are too few. If they name AIs, use those. Otherwise use at least two different AIs, not copies of yourself, if two are available. Give every one the whole question, so that you can compare. Each brief says:
 - The precise question and the date today.
 - Start with short, broad searches, then narrow down.
 - Prefer primary sources: papers, official documents, data. Note the date of each source.

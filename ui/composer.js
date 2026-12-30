@@ -38,7 +38,7 @@ const composer = (() => {
       if (ask && o.known('ask ' + ask[1].toLowerCase())) at.push([0, ask[0].length, 'cmd']);
       else if (cmd && o.known(cmd[1])) {
         at.push([0, cmd[0].length, 'cmd']);
-        if (['compare', 'debate'].includes(cmd[1].toLowerCase())) for (let i = cmd[0].length, m; (m = line.slice(i).match(/^([\s,:]+)(@([^\s,:]+))/)) && o.known('ask ' + m[3].toLowerCase()); i += m[0].length) at.push([i + m[1].length, i + m[0].length, 'cmd']);
+        if (['compare', 'debate', 'review', 'swarm'].includes(cmd[1].toLowerCase())) for (let i = cmd[0].length, m = line.slice(i).match(/^(\s+)(\d{1,2}(?:\s+(?:ais|agents)\b|(?=\s*[:,](?!\s*\d)|\s*$|\s+@)))/i), _ = m && (at.push([i + m[1].length, i + m[0].length, 'cmd']), i += m[0].length); (m = line.slice(i).match(/^([\s,:]+)(@([^\s,:]+))/)) && o.known('ask ' + m[3].toLowerCase()); i += m[0].length) at.push([i + m[1].length, i + m[0].length, 'cmd']);
       } else if (o.alone && /^(?:[/@][^\s/`]*|\/ask\s+[^\s`]*)$/i.test(line)) at.push([0, line.length, 'cmd try']);
     }
     if (o.mark) at.push([o.mark[0], o.mark[1], 'mark']);

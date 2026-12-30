@@ -140,8 +140,13 @@ test('the window takes in what came of a review, also when nothing else of the m
   assert.ok(same(m, { ...m })); assert.ok(!same(m, { ...m, look: 'clear' }));
 });
 
+test('a chat that was called Coordinator gets the name of what it was asked', async () => {
+  let s = setup(async (r, on) => { on.text('ok'); return ok; }); await s.engine.refresh(); const id = await s.engine.send({ sp: 'sp1', ai: 'claude', text: 'Finish the essay by Friday', lead: true }); await s.until(() => !s.engine.state().busy.length, 'quiet'); s.engine.close();
+  const store = createStore(path.join(s.dir, 't.db')), w = store.get('work:' + id); w.t = 'Coordinator'; store.save(w); store.close?.(); const s2 = setup(async () => ok, { dir: s.dir }); assert.equal(s2.engine.state().works.find(w => w.id === id).t, 'Finish the essay by Friday'); s2.end();
+});
+
 /* ---------- skills without the slash ---------- */
-const { meant } = require('../src/meant'), { builtIn } = require('../src/skills');
+const { meant, nudge } = require('../src/meant'), { command, counted } = require('../src/lib'), { builtIn } = require('../src/skills');
 test('the usual ways to ask for a skill are seen in three languages, and ordinary messages are left alone', () => {
   const can = [...builtIn, { name: 'meeting-notes', about: 'x' }];
   for (const [t, n] of [['Quiz me on chapter 3', 'quiz'], ['Can you test my knowledge of the French revolution?', 'quiz'], ['help me study for my biology exam', 'quiz'], ['Teach me how recursion works', 'explain'], ["I still don't understand why the sky is blue", 'explain'], ['Explain osmosis to me step by step', 'explain'], ['Can another AI check your answer?', 'review'], ['double-check your last answer', 'review'], ['Let the other AIs review this', 'review'],
@@ -162,6 +167,26 @@ test('the AI takes up a skill by itself, gets its instructions, and only where t
   s.engine.settings({ skillself: false }); await s.engine.send({ id, ai: 'claude', text: 'Quiz me again' }); await still(); assert.equal(list, undefined); assert.doesNotMatch(s.runs.at(-1).text, /use_skill/); s.end();
 });
 
+test('other words for a skill count too, but only with the context that makes them a request', () => {
+  const Y = {debate:['Let them fight about tabs vs spaces','Make Claude and Gemini fight over this','Let 3 AIs battle it out: Mac or Windows','Pit Claude against ChatGPT on nuclear power','AI fight: cats or dogs','I want two AIs to duke it out over this','Start a fight between ChatGPT and Gemini about pineapple pizza','Get the AIs to take opposite sides on this','Suruh dua AI bergaduh tentang nasi lemak','让 Claude 和 Gemini 吵一架','Let the AIs fight it out'],
+    review:['Get someone else to proofread this','Find mistakes in your answer','Have 3 AIs check your answer','Poke holes in your reasoning','I want a fresh pair of eyes on this','Let another AI critique it','Can a different AI fact-check this?','cross-check your last answer'],
+    compare:['Poll all the AIs: is tea healthy?','Give me 3 different takes from different AIs','Let the AIs vote on the best name','How would each AI answer this?','Which AI answers this best?','听听其他 AI 的看法'],
+    council:['Have 4 AIs dig into whether coffee is healthy','Ask a panel of AIs about this','Get three models to verify if this claim is true','Research this with several AIs'],
+    swarm:['Delegate this to my agents','Put all my AIs on this','Use 4 agents to build the app','Have the AIs collaborate on this report'],
+    quiz:['Grill me on chapter 4','See if I really understand photosynthesis','Give me some practice questions on calculus','drill me on verbs'],
+    explain:['Break recursion down for me',"I'm lost on eigenvectors",'Help me wrap my head around monads','Guide me through this proof','ELI5 black holes'],
+    automation:['Keep an eye on the price and tell me if it drops','Send me a weekly digest of AI news','Check my build in 2 hours','Schedule this for Friday','Alert me when the site is down'],
+    '':['fight','argue','debate','check','Help me fight a cold','I argue that this is wrong in my essay','I had an argument with my friend','How do countries fight inflation?','Write a battle scene for my story','The two armies fight over the river','My cats fight about food','Let them eat cake','Check the code for bugs','Find mistakes in this essay','Can you check the other file too?','What is a jury?','Split this string on commas','Assign the value to x','Use a different model of car in the example','Grill recipes for chicken','Break the function into smaller parts','Make a weekly schedule for my gym','Write my weekly report','Watch out for null','How many questions are in the test?','Compare these two models of phone','Share this file','How do AI models work together in ensembles?','Look at this','Verify the login works','Fix the fight animation in my game','Can you make the two buttons have different colours?','Let me have a look','Get them to have dinner','Run the tests in this folder','Which model of laptop is best?','Who wins in a fight, a bear or a lion?']};
+  for (const [n, L] of Object.entries(Y)) for (const t of L) assert.equal(meant(t, builtIn, true), n, t);
+  const t0 = Date.now(); for (const w of ['let the AIs have another check your two agents ', 'compare 3 different answers get all models ', 'a'.repeat(1200)]) meant(w.repeat(40), builtIn, true); assert.ok(Date.now() - t0 < 400, `fast on long text: ${Date.now() - t0} ms`);
+  assert.match(nudge('debate', 4), /count 4 if they want 4 AIs/); assert.doesNotMatch(nudge('debate'), /count/); assert.doesNotMatch(nudge('quiz', 4), /4/);
+});
+test('how many AIs: said with a number or by names, and never taken from the question', () => {
+  for (const [t, x] of [['/debate 3 AIs: Mac or Linux', { text: 'Mac or Linux', n: 3 }], ['/debate 4: tea', { text: 'tea', n: 4 }], ['/debate tea or coffee with 3 AIs', { text: 'tea or coffee', n: 3 }], ['/debate @claude @claude x', { text: 'x', only: ['claude', 'claude'] }], ['/debate 3 Claudes: x', { text: 'x', only: ['claude', 'claude', 'claude'] }], ['/review 3', { text: '', n: 3 }], ['/debate 12 AIs: x', { text: 'x', n: 8 }], ['/debate 3个AI：读研', { text: '读研', n: 3 }],
+    ['/debate 4 day weeks?', { text: '4 day weeks?' }], ['/debate 3, 4 or 5 days', { text: '3, 4 or 5 days' }], ['/compare 5 AI tools for students', { text: '5 AI tools for students' }], ['/compare 3 models of iphone', { text: '3 models of iphone' }], ['/debate should firms use 3 AI models for work', { text: 'should firms use 3 AI models for work' }]]) { const { cmd, ...r } = command(t); assert.deepEqual(r, x, t); }
+  for (const [t, n] of [['Let 4 AIs debate this', 4], ['let three Claudes fight over this', 3], ['让三个AI吵一架', 3], ['biar empat AI berdebat', 4], ['I have 2 cats', 0], ['another AI', 0]]) assert.equal(counted(t), n, t);
+});
+
 /* ---------- debates ---------- */
 const FRAME = 'QUESTION: Tea or coffee for exams?\n**A:** Tea is better\nB: Coffee is better\nMATTERS: focus; sleep\nFACTS: none';
 const who = r => /^Prepare a debate/.test(r.text) ? 'frame' : /^You argue one side/.test(r.text) ? 'open' : /^You argued one side/.test(r.text) ? 'reply' : /You judge a debate/.test(r.text) ? 'judge' : '';
@@ -169,7 +194,8 @@ const debater = (over = {}) => (r, on) => { const k = who(r), x = over[k]?.(r); 
 const quiet = s => s.until(() => !s.engine.state().busy.length, 'quiet');
 
 test('the two sides of a debate are read, or the reason why there are none', () => {
-  const { frame } = require('../src/debate'); assert.deepEqual(frame(FRAME), { q: 'Tea or coffee for exams?', a: 'Tea is better', b: 'Coffee is better', matters: 'focus; sleep', facts: '' });
+  const { frame } = require('../src/debate'); assert.deepEqual(frame(FRAME), { q: 'Tea or coffee for exams?', sides: ['Tea is better', 'Coffee is better'], matters: 'focus; sleep', facts: '' });
+  const x = frame(FRAME + '\nC: Water is better\nDEBATERS: 5'); assert.equal(x.sides.length, 3); assert.equal(x.n, 5); assert.equal(frame(FRAME + '\nDEBATERS: none').n, undefined);
   assert.deepEqual(frame('NONE: it is a plain fact.'), { none: 'it is a plain fact.' }); assert.equal(frame('I think tea.'), null); assert.equal(frame(''), null);
 });
 test('a debate: blind openings by two other AIs, one reply each, and a judge that sees no names', async () => {
@@ -184,13 +210,35 @@ test('a debate goes on when a side fails, works with two AIs, and says when it c
   let s = setup(debater({ open: r => r.ai === 'gemini' && { ok: false, error: 'Gemini did not answer.' } })); await s.engine.refresh(); await s.engine.send({ ai: 'claude', text: '/debate x or y' }); await quiet(s);
   assert.deepEqual(s.runs.filter(r => who(r) === 'reply').map(r => r.ai).sort(), ['chatgpt', 'claude'], 'the AI of the chat steps in'); assert.equal(s.runs.filter(r => who(r) === 'judge').length, 1); s.end();
   s = setup(debater(), { ready: ['claude', 'chatgpt'] }); await s.engine.refresh(); await s.engine.send({ ai: 'claude', text: '/debate x or y' }); await quiet(s); assert.deepEqual(s.runs.filter(r => who(r) === 'open').map(r => r.ai).sort(), ['chatgpt', 'claude']); s.end();
-  s = setup(debater(), { ready: ['claude'] }); await s.engine.refresh(); const id = await s.engine.send({ ai: 'claude', text: '/debate x or y' }); await quiet(s); assert.match(s.store.get('work:' + id).error, /Connect a second AI to use \/debate/); assert.equal(s.runs.length, 0); s.end();
+  s = setup(debater(), { ready: ['claude'] }); await s.engine.refresh(); const id = await s.engine.send({ ai: 'claude', text: '/debate x or y' }); await quiet(s); assert.ok(!s.store.get('work:' + id).error); assert.deepEqual(s.runs.filter(r => who(r) === 'open').map(r => r.ai), ['claude', 'claude'], 'one AI can take both sides'); s.end();
+});
+test('a debate with as many AIs as you say: more sides, shared sides, and the same AI twice', async () => {
+  const go = async (text, over = {}, o) => { const s = setup(debater(over), o); await s.engine.refresh(); const id = await s.engine.send({ ai: 'claude', text }); await quiet(s); const M = s.store.get('work:' + id).segs[0].m, open = s.runs.filter(r => who(r) === 'open'); s.end(); return { M, open, runs: s.runs, sides: open.map(r => r.text.match(/Your side: (.*)/)[1]).sort(), judge: s.runs.find(r => who(r) === 'judge')?.text || '' }; };
+  let x = await go('/debate 3 AIs: tea, coffee or water', { frame: () => FRAME + '\nC: Water is better' }); assert.deepEqual(x.open.map(r => r.ai).sort(), ['chatgpt', 'claude', 'gemini']); assert.deepEqual(x.sides, ['Coffee is better', 'Tea is better', 'Water is better']); assert.equal((x.judge.match(/<debater /g) || []).length, 3); assert.match(x.runs.find(r => who(r) === 'frame').text, /asked for 3 debaters/);
+  assert.equal((x.runs.find(r => who(r) === 'reply').text.match(/<other_side>/g) || []).length, 2, 'it answers both others');
+  x = await go('/debate 4 @chatgpt @gemini tea or coffee'); assert.deepEqual(x.open.map(r => r.ai).sort(), ['chatgpt', 'chatgpt', 'gemini', 'gemini']); assert.deepEqual(x.sides, ['Coffee is better', 'Coffee is better', 'Tea is better', 'Tea is better']); assert.match(x.open[0].text, /argues your side too/);
+  for (const a of ['chatgpt', 'gemini']) assert.equal(new Set(x.open.filter(r => r.ai === a).map(r => r.text.match(/Your side: (.*)/)[1])).size, 2, a + ' is on both sides'); assert.equal(new Set(x.M.filter(m => m.debate?.step === 2).map(m => m.debate.seat)).size, 4);
+  x = await go('/debate 3 Geminis: tea or coffee'); assert.deepEqual(x.open.map(r => r.ai), ['gemini', 'gemini', 'gemini']);
+  x = await go('/debate tea or coffee, and make it five of you', { frame: () => FRAME + '\nDEBATERS: 5' }); assert.equal(x.open.length, 5, 'the number was read from the words');
+  x = await go('/debate 3: tea or coffee', { open: r => r.ai === 'gemini' && { ok: false, error: 'no' } }); assert.equal(x.runs.filter(r => who(r) === 'reply').length, 3, 'somebody else sits in');
+});
+test('the card of a team: seats, how far each came, who judges, and which messages belong together', () => {
+  const vm = require('node:vm'), box = { module: { exports: {} }, AI: { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini' }, t: (x, o) => x, tMsg: x => x, clip: x => x, esc: x => x, document: {} }; vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../ui/teams.js'), 'utf8'), box); const T = box.module.exports, d = (ai, step, seat, o) => ({ r: 'aside', part: 'Debate', by: 'you', ai, t: 'x', debate: { step, seat, side: seat % 2, says: 'S' + seat, ...(step ? {} : { q: 'Q' }) }, ...o }), names = x => [...x.S].map(s => s.name).join();
+  let M = [{ r: 'you', t: 'q' }, d('claude', 0), d('gemini', 1, 0), d('gemini', 1, 1, { t: '', error: 'no' }), d('claude', 1, 1), d('gemini', 2, 0), d('claude', 2, 1, { live: true, t: '' })], x = T.read(M, 1, T.run(M, 1).length, 'claude'); assert.equal(T.run(M, 1).length, 6); assert.equal(T.run(M, 0).length, 0); assert.equal(x.q, 'Q'); assert.equal(names(x), 'Gemini,Claude', 'the one that stepped in has the seat'); assert.equal(x.judge, 'wait'); assert.ok(x.S[1].live);
+  M = [d('claude', 0), d('gemini', 1, 0), d('gemini', 1, 1), d('gemini', 2, 0), d('gemini', 2, 1)]; assert.equal(names(T.read(M, 0, 5, 'claude')), 'Gemini 1,Gemini 2'); assert.equal(T.read(M, 0, 5, 'claude').judge, 'live'); assert.equal(T.read([...M, { r: 'ai', t: 'Tea.' }], 0, 5, 'claude').judge, 'done'); assert.equal(T.read([...M, { r: 'ai', t: 'I open the sources.' }], 0, 5, 'claude', true).judge, 'live', 'a remark on the way is no verdict');
+  const a = (ai, o) => ({ r: 'aside', by: 'you', ai, t: 'x', ...o }); assert.equal(T.run([a('claude'), a('gemini')], 0).length, 2); assert.equal(T.run([a('claude')], 0).length, 0, 'one alone stays as it was'); assert.equal(T.run([a('claude', { btw: 'x' }), a('gemini', { btw: 'x' })], 0).length, 0); assert.equal(T.run([a('claude', { part: 'Review' }), a('gemini', { part: 'Review' }), a('gemini')], 0).length, 2); assert.equal(T.run([a('claude', { th: true }), a('gemini', { th: true })], 0).length, 0); assert.equal(T.run([a('claude', { look: 'now' }), a('gemini', { look: 'now' })], 0).length, 0);
+});
+test('compare and review with as many AIs as you say', async () => {
+  const go = async (list, ready) => { const s = setup(async (r, on) => { on.text('A-' + r.ai); return ok; }, { ready }); await s.engine.refresh(); let id; for (const text of list) { id = await s.engine.send({ id, ai: 'claude', text }); await quiet(s); } const w = s.store.get('work:' + id), side = w.segs[0].m.filter(m => m.r === 'aside').map(m => m.ai).sort(); s.end(); return { side, error: w.error }; };
+  assert.deepEqual((await go(['/compare best?'])).side, ['chatgpt', 'claude', 'gemini']); assert.deepEqual((await go(['/compare 5 AIs: best?'])).side, ['chatgpt', 'chatgpt', 'claude', 'claude', 'gemini']); assert.deepEqual((await go(['/compare 2 AIs: best?'])).side, ['chatgpt', 'claude']); assert.deepEqual((await go(['/compare @gemini best?'])).side, ['claude', 'gemini']);
+  assert.deepEqual((await go(['hello', '/review'])).side, ['chatgpt', 'gemini']); assert.deepEqual((await go(['hello', '/review 1'])).side, ['chatgpt']); assert.deepEqual((await go(['hello', '/review 4 AIs'])).side, ['chatgpt', 'chatgpt', 'claude', 'gemini']); assert.deepEqual((await go(['hello', '/review @gemini'])).side, ['gemini']);
+  const one = await go(['hello', '/review'], ['claude']); assert.deepEqual(one.side, ['claude']); assert.ok(!one.error); assert.deepEqual((await go(['/compare best?'], ['claude'])).side, ['claude', 'claude']);
 });
 test('no debate about a plain fact: the AI just answers', async () => {
   const s = setup(debater({ frame: () => 'NONE: it is a plain fact.' })); await s.engine.refresh(); await s.engine.send({ ai: 'claude', text: '/debate is Paris in France?' }); await quiet(s);
   assert.equal(s.runs.filter(r => who(r) === 'open').length, 0); assert.match(s.runs.at(-1).text, /no two sides worth arguing: it is a plain fact/); s.end();
 });
 test('asked in plain words, the debate runs inside the answer', async () => {
-  let got; const s = setup(async (r, on) => { if (r.consult || !r.hub) return debater()(r, on); assert.match(r.text, /skill "debate"/); got = await said(r, 'use_skill', { name: 'debate', task: 'Should homework be banned?' }); on.text('Verdict'); return ok; });
-  await s.engine.refresh(); await s.engine.send({ ai: 'claude', text: 'Let two AIs debate whether homework should be banned' }); await quiet(s); assert.match(got, /You judge a debate/); assert.match(got, /OPEN-gemini/); assert.match(s.runs.find(r => who(r) === 'frame').text, /Should homework be banned/); s.end();
+  let got; const s = setup(async (r, on) => { if (r.consult || !r.hub) return debater()(r, on); assert.match(r.text, /skill "debate"[\s\S]*count 3/); got = await said(r, 'use_skill', { name: 'debate', task: 'Should homework be banned?', count: 3, ais: ['gemini'] }); on.text('Verdict'); return ok; });
+  await s.engine.refresh(); await s.engine.send({ ai: 'claude', text: 'Let three AIs fight about whether homework should be banned' }); await quiet(s); assert.match(got, /You judge a debate/); assert.equal((got.match(/<debater /g) || []).length, 3); assert.match(got, /OPEN-gemini/); assert.match(s.runs.find(r => who(r) === 'frame').text, /Should homework be banned/); s.end();
 });

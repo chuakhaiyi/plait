@@ -98,7 +98,7 @@ function bootApp({ storage = makeStorage(), sendImpl } = {}) {
     gauge: { html: '', paint() {}, news() {} },
     memory: { has: () => false, load() {}, on() {}, act: {}, tab: () => '', leave() {}, peek: () => '' },
     view: { on() {}, draw() {}, tick() {}, close: () => false, thread() {}, file() {}, card: () => '', files: () => '' },
-    threads: { paint() {}, soon() {}, out: () => [], card: () => '', back: () => '', plan: () => '' },
+    teams: { paint() {}, run: () => [], frame: () => '', reveal() {}, act: {} }, threads: { paint() {}, soon() {}, out: () => [], card: () => '', back: () => '', plan: () => '' },
     side: { soon() {}, act: {}, draw() {}, leave() {}, button: () => '' }, knots: { act: {}, draw() {} }, tail: { act: {}, draw() {} },
     settingsPage() {}, toolsPage() {}, autosPage() {}, webChats: { news() {}, page: () => '' },
     blend(el, h) { el.innerHTML = h; }, cord: () => '', ribbon: () => '', bend: () => '', lanes: segs => segs.map(s => ({ [s.ai]: 0 })),

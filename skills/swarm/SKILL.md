@@ -16,6 +16,8 @@ One AI working alone is cheaper and often better. Lead a team only if at least t
 | Comparing 2 to 4 things, or 2 to 4 separate files | 2 to 4 agents |
 | Broad research, or a feature across many files | 5 to 8 agents |
 
+If the user says how many AIs or which ones, that settles it: start exactly those, use the same AI for several parts when needed, and cut the work to fit. More than 8 go in a second call.
+
 Then choose the shape and tell the user in one line:
 - **Split:** each agent does a different part. This is the usual choice.
 - **Race:** 2 or 3 different AIs make the same thing from the same brief. Use it when the first idea could lock in a poor result, such as a design, an essay plan or a tricky algorithm. Before starting, write 3 to 6 things a good result must do. Keep them to yourself.

@@ -85,7 +85,7 @@ function bootApp({ storage = makeStorage(), worksList, settingsOverride = {} } =
     gauge: { html: '', paint() {}, news() {} },
     memory: { has: () => false, load() {}, on() {}, act: {}, tab: () => '', leave() {}, peek: () => '' },
     view: { on() {}, draw() {}, tick() {}, close: () => false, thread() {}, file() {} },
-    threads: { paint() {}, soon() {} },
+    teams: { paint() {}, run: () => [], frame: () => '', reveal() {}, act: {} }, threads: { paint() {}, soon() {} },
     side: { soon() {}, act: {}, draw() {}, leave() {}, button: () => '' }, knots: { act: {}, draw() {} }, tail: { act: {}, draw() {} },
     settingsPage() {}, toolsPage() {}, autosPage() {}, webChats: { news() {}, page: () => '' },
     syncPage() {}, binPage() {}, blend(el, h) { el.innerHTML = h; }, cord: () => '', ribbon: () => '', bend: () => '', lanes: () => '', rule: '',

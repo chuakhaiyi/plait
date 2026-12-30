@@ -8,6 +8,7 @@ const known = n => ['compact', 'review', 'compare', 'ask chatgpt', 'ask claude']
 test('commands and skills count anywhere, and only when they exist', () => {
   assert.deepEqual(names('/compact now'), ['cmd:/compact']); assert.deepEqual(names('/compact'), ['cmd:/compact']); assert.deepEqual(names('@chatgpt what is this'), ['cmd:@chatgpt']); assert.deepEqual(names('/ask chatgpt: hi'), ['cmd:/ask chatgpt']);
   assert.deepEqual(names('/compare @claude @chatgpt @nobody x'), ['cmd:/compare', 'cmd:@claude', 'cmd:@chatgpt']);
+  assert.deepEqual(names('/compare 3 AIs: x'), ['cmd:/compare', 'cmd:3 AIs']); assert.deepEqual(names('/compare 3 @claude x'), ['cmd:/compare', 'cmd:3', 'cmd:@claude']); assert.deepEqual(names('/compare 3 day weeks'), ['cmd:/compare']);
   assert.deepEqual(names('/comp'), ['cmd try:/comp']); for (const t of ['/nothing here', '/usr/bin/env', '/compact/x', 'me@chatgpt', '@nobody hi', '5/6']) assert.deepEqual(names(t), [], t);
   assert.deepEqual(names('/compact', { first: false }), ['cmd:/compact']); assert.deepEqual(names('/comp', { alone: false }), []);
 });
