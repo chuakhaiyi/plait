@@ -81,7 +81,8 @@ test('GitHub signs in through its own program, which is installed only after a y
 
 test('live: changes are told together, noise is not, and a moved folder is looked through', async t => {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'live-'))), got = [], L = createLive({ changed: (id, p) => { got.push(p && p.map(x => path.relative(dir, x)).sort()); }, calm: 80, rest: 200 }); t.after(() => { L.close(); fs.rmSync(dir, { recursive: true, force: true }); });
-  assert.deepEqual(L.use([['s', dir]]), ['s']); assert.deepEqual(L.use([['s', dir]]), []); await sleep(150);
+  assert.deepEqual(L.use([['s', dir]]), ['s']); assert.deepEqual(L.use([['s', dir]]), []);
+  let n0 = 0; await till(() => { if (!got.length && n0++ % 20 === 0) fs.writeFileSync(path.join(dir, 'first.md'), 'x' + n0); return got.length; }); await sleep(400); got.length = 0; // it watches now, however long its thread took to start
   for (let i = 0; i < 5; i++) fs.writeFileSync(path.join(dir, 'a.md'), 'x' + i); fs.writeFileSync(path.join(dir, 'b.md'), 'x'); fs.mkdirSync(path.join(dir, 'node_modules')); fs.writeFileSync(path.join(dir, 'node_modules', 'c.js'), 'x'); await till(() => got.length); await sleep(200); assert.deepEqual(got, [['a.md', 'b.md']]);
   got.length = 0; for (let i = 0; i < 400; i++) fs.writeFileSync(path.join(dir, `n${i}.md`), 'x'); await till(() => got.includes(null)); await sleep(1500); got.length = 0; const other = fs.mkdtempSync(path.join(os.tmpdir(), 'live2-')); fs.writeFileSync(path.join(other, 'z.md'), 'x'); fs.renameSync(other, path.join(dir, 'in')); await till(() => got.includes(null));
   L.use([]); await sleep(200); got.length = 0; fs.writeFileSync(path.join(dir, 'late.md'), 'x'); await sleep(250); assert.deepEqual(got, []);

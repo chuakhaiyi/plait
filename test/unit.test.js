@@ -578,7 +578,7 @@ test('agents report to the lead by themselves, and it is free until then', async
     on.session('s'); if (/agent_reports/.test(r.text)) { on.text('merged'); return ok; } if (n > 2) { on.text('hello'); return ok; }
     const part = { ai: 'gemini', title: 'A', brief: 'a', files: ['a.txt'] }; out = (await callHub(r, 'run_agents', { tasks: [part] })).content[0].text; clash = (await callHub(r, 'run_agents', { tasks: [part] })).content[0].text; on.text('They are running.'); return ok;
   }, { steer: async () => false });
-  s.engine.settings({ relay: 'allow', edits: 'allow' }); const id = await s.engine.send({ ai: 'claude', text: 'go' }); await nap(150);
+  s.engine.settings({ relay: 'allow', edits: 'allow' }); const id = await s.engine.send({ ai: 'claude', text: 'go' }); for (let i = 0; !(clash && open); i++) { if (i > 1500) throw new Error('nothing started'); await nap(10); }
   assert.match(out, /^Started: "A" \(Claude\)/); assert.match(clash, /both write a\.txt/); assert.ok(s.engine.state().busy.includes(id));
   await s.engine.send({ id, ai: 'claude', text: 'are you there?' }); await nap(40); assert.equal(s.runs.filter(r => !r.consult).at(-1).text, 'are you there?');
   open(); await s.idle(); const last = s.runs.at(-1); assert.match(last.text, /## A \(Claude, thread \w+\)\n[\s\S]*report/); assert.equal(last.session, 's'); assert.equal(s.one().segs[0].m.at(-1).t, 'merged'); s.end();
@@ -635,5 +635,9 @@ test('Claude reports modelUsage contextWindow before turn resolves without await
   const r = await conn.turn('hi', { text() {}, session() {}, context: c => seen.push(c) });
   assert.equal(r.ok, true); assert.deepEqual(seen, [{ size: 1000000 }]); assert.deepEqual(requests, ['get_context_usage']);
   conn.close();
+});
+test('Plait’s own server answers over a real connection', async () => { // the other tests reach it without one, see local.js
+  const hub = require('../src/hub').createHub(async () => 'x', () => [{ name: 'a' }]), { url, token } = await hub.open({}), ask = auth => new Promise((ok, no) => { const q = require('node:http').request(url, { method: 'POST', headers: { authorization: 'Bearer ' + auth } }, r => { let t = ''; r.on('data', d => { t += d; }).on('end', () => ok([r.statusCode, t])); }); q.on('error', no).end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })); });
+  assert.deepEqual(JSON.parse((await ask(token))[1]).result.tools, [{ name: 'a' }]); assert.equal((await ask('wrong'))[0], 401); hub.close();
 });
 test.after(() => new Promise(r => setTimeout(r, 300))); // see viewer.test.js

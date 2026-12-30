@@ -13,7 +13,7 @@ const DEFAULTS = { lang: 'en', theme: 'system', slim: false, group: 'label', lab
 // keys: { get(id), set(id, key) }, kept by main.js so that no key is ever in the settings or a backup.
 // web: { page(url, { look, local }), see(), isLocal(url) }, from browser.js, and open(url) for the user's own browser.
 // programs: programs.js, for signing in to and installing the vendors' programs.
-function createEngine({ store, ais, custom, createHub, createSync, createVault, keys, emit, root, data, web, programs, sign }) {
+function createEngine({ store, ais, custom, createHub, createSync, createVault, keys, emit, root, data, web, programs, sign, patience = 3000 }) { // patience: how long a message waits for the memory
   let settings = { ...DEFAULTS, ...store.get('settings', {}) }; if (!settings.compactOf || typeof settings.compactOf !== 'object' || Array.isArray(settings.compactOf)) settings.compactOf = {}; settings.mcp = renew(settings.mcp, settings.handVers); useOwn(settings.apps);
   // Until 1.0.2 Plait's own skills were saved among yours. Those you never changed make room for the new ones.
   settings.skills = settings.skills.filter(s => !OLD.includes(s.prompt?.slice(0, 60)));
@@ -212,7 +212,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
   const forgetAll = async sp => { store.del('notes:' + sp); looked.delete(sp); seen.delete(sp); await vault.forget(sp); };
   // What the memory knows about a message, for an AI that has not seen this space yet. An answer never waits long for it.
   async function recallFor(w, text) {
-    const s = mindOf(w); if (!s) return ''; let t; const wait = new Promise(r => { setTimeout(r, 3000, '').unref?.(); });
+    const s = mindOf(w); if (!s) return ''; let t; const wait = new Promise(r => { setTimeout(r, patience, '').unref?.(); });
     try { t = await Promise.race([vault.brief(s.id, text, { work: w.id }), wait]); } catch { return ''; }
     return t ? `${t}${elsewhere(w, s)}\n\n` : '';
   }
@@ -222,7 +222,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
   async function mindful(w, seg, at, text, fresh) {
     const s = mindOf(w); if (!s || !text || /^\s*\//.test(text)) return ''; const all = flat(w), mine = all.flatMap((m, i) => m.r === 'you' ? [i] : []), now = mine.length;
     const k = (w.knew ||= {})[at] = !fresh && w.knew[at] || { had: {} }; for (const [x, n] of Object.entries(k.had)) if (now - n >= LATELY || n > now) delete k.had[x];
-    let r; const wait = new Promise(go => { setTimeout(go, 3000).unref?.(); }); try { r = await Promise.race([vault.brief(s.id, text, { work: w.id, had: Object.keys(k.had), early: fresh ? 0 : mine.at(-NEAR) || 0 }), wait]); } catch { /* the answer does not wait for it */ }
+    let r; const wait = new Promise(go => { setTimeout(go, patience).unref?.(); }); try { r = await Promise.race([vault.brief(s.id, text, { work: w.id, had: Object.keys(k.had), early: fresh ? 0 : mine.at(-NEAR) || 0 }), wait]); } catch { /* the answer does not wait for it */ }
     if (!r?.text) return ''; for (const x of r.keys) k.had[x] = now;
     if (!dead.has(w)) {
       const prev = seg.m.at(-1);
