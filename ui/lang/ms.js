@@ -28,7 +28,6 @@
   "It shows the jobs of this space and what became of them": "Ia menunjukkan tugasan ruang ini dan hasilnya",
   "Council": "Majlis",
   "Swarm": "Pasukan",
-  "{ai} leads these threads": "{ai} mengetuai bebenang ini",
   "Argues for: {side}": "Berhujah untuk: {side}",
   "Answers the other side": "Menjawab pihak lawan",
   "Debate": "Debat",

@@ -28,7 +28,6 @@
   "It shows the jobs of this space and what became of them": "显示此空间的任务及其结果",
   "Council": "会商",
   "Swarm": "协作",
-  "{ai} leads these threads": "{ai} 负责带领这些线程",
   "Argues for: {side}": "主张：{side}",
   "Answers the other side": "回应对方",
   "Debate": "辩论",
