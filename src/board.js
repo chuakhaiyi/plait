@@ -122,12 +122,15 @@ function createBoards(x) {
   // A file that only appeared meanwhile, and belongs to another job, is not counted here.
   function ended(w, r) {
     const a = jobOf(w); if (!a || a.j.st !== 'working' || a.j.phase) return; const { b, j } = a; r = join(j.part, r); j.part = null; const had = j.proof?.files || [], own = r.files.filter(c => c.sure || !b.jobs.some(y => y !== j && y.st === 'working' && y.files.some(p => covers(flatPath(p), flatPath(c.f))))), files = [...own, ...had.filter(f => !own.some(c => c.f === f)).map(f => ({ f, sure: false }))];
-    j.work = w.id; j.end = Date.now(); j.tokens = r.tokens || 0; j.say = clip2(String(r.text || '').trim(), 6000); j.proof = { files: files.map(c => c.f).slice(0, 60), check: r.check || (own.length ? '' : j.proof?.check || '') }; r.check = j.proof.check; j.told = false; j.who = r.ai || j.who; j.byYou = !!r.stopped;
+    j.work = w.id; j.end = Date.now(); j.tokens = r.tokens || 0; j.say = clip2(String(r.text || '').trim(), 6000); j.proof = { files: files.map(c => c.f).slice(0, 60), check: r.check || (own.length ? '' : j.proof?.check || '') }; r.check = j.proof.check; j.told = false; j.who = r.ai || j.who; j.level1 = r.level || j.level1; j.use1 = r.use || ''; j.byYou = !!r.stopped;
     const end = j.say.split('\n').slice(-6).join('\n'); j.why = r.stopped ? 'You stopped it.' : r.limit ? `${NAME[j.who]} reached its limit.` : r.error ? clip(r.error, 240) : /\bBLOCKED\b/.test(end) ? 'It says something is missing.' : ''; j.doubts = doubts(j, { ...r, files }); j.st = j.why ? 'stuck' : 'check';
     // Only talking about a finished job is no new version of it, so it needs no new review.
     const talk = j.talk && !own.length; if (j.talk && own.length) { step(j, { do: 'fix', ai: j.who, at: j.start }); j.looks = 0; } if (!talk) over(j, { ai: j.who, res: j.why ? 'cut' : 'done' }); j.talk = false;
-    if (talk) { if (j.open && !j.why) j.doubts.push(j.open); } else { j.open = ''; if (!j.looks) j.look = ''; if (j.review && !j.why && !j.doubts.length) review(b, j); } keep(b); pump(b.sp).catch(() => {});
+    if (talk) { if (j.open && !j.why) j.doubts.push(j.open); } else { const v = proof(j, r); j.open = ''; if (!j.looks) j.look = ''; if (!(j.review && !j.why && !j.doubts.length && review(b, j))) x.learned?.(j, v); } keep(b); pump(b.sp).catch(() => {});
   }
+
+  // What a job taught about the AI that did it: what Plait saw counts, not what the report claims. With a review, that decides instead.
+  const proof = (j, r) => r.stopped || r.limit ? { ok: false, why: 'env' } : r.error ? { ok: false, why: /empty answer/.test(r.error) ? 'model' : 'env' } : j.why ? { ok: false, why: 'brief' } : j.doubts.some(d => /check of this space failed|none changed|no report/.test(d)) ? { ok: false, why: 'model' } : { ok: true };
 
   /* the review: another AI than any that wrote it reads the work. What it finds goes back once, then it is your call. */
   function review(b, j, not = []) {
@@ -142,6 +145,7 @@ function createBoards(x) {
     else if (r.error || !text) { over(j, { res: 'cut' }); const tried = j.steps.filter(s => s.do === 'review' && s.res === 'cut' && s.at >= (j.cycle || 0)).map(s => s.ai); if (tried.length < 2 && x.second?.(b.sp, j, [...writers(j), ...tried])) { review(b, j, tried); return; } rest('cut', `${who} could not finish the review: ${clip(r.error || 'no answer', 160)}`); }
     else {
       j.look = clip2(text, 4000); const bad = verdict?.[1] === 'ISSUES' && verdict[2] !== '0' && verdict, n = bad ? Math.min(99, +bad[2] || (text.match(/^\s*(?:\d+[.)]|[-*]) /gm) || []).length || 1) : 0; j.looks = (j.looks || 0) + 1;
+      if (!bad || j.looks >= LOOKS) x.learned?.(j, bad ? { ok: false, why: 'model' } : { ok: true });
       if (!bad) verdict ? rest('clear', '') : rest('unsure', 'The review gave no clear answer');
       else if (j.looks >= LOOKS) rest('issues', `${who} still finds ${n} problem${n === 1 ? '' : 's'}`, { n });
       else {

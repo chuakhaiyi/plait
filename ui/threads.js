@@ -9,6 +9,7 @@ const threads = (() => {
   const isAway = m => !!m.away && !m.live && !m.wait, last = m => m.log?.at(-1), now = m => {
     const s = state(m); if (s === 'wait') return t('Waits for its turn'); if (s === 'off') return t('Stopped by you'); if (s === 'bad') return tMsg(m.error); const said = m.say?.findLast(x => x.t);
     if (s === 'live') { if (m.say?.at(-1)?.live) return t('Answering you'); const p = m.plan?.find(x => x.state === 'now'); if (p) return tMsg(p.t); if (m.t && !last(m)?.name) return t('Writing its report'); if (!m.step) return last(m)?.say ? first(last(m).say) : t('Getting started'); const d = doing(m.step); return tMsg(`${d.now} ${d.what}`.trim()); }
+    if (m.kind === 'read' && m.reads && !said) return m.pages ? (m.pages === 1 ? t('Read 1 page') : t('Read {n} pages', { n: m.pages })) : m.reads.length > 1 ? t('Read {n} texts', { n: m.reads.length }) : t('Read it');
     return first(said?.r === 'ai' ? said.t : m.t) || t('Done');
   };
   // How far the strand has come. A plan says it. Without one it grows with every step and never claims to be nearly there.
@@ -41,7 +42,7 @@ const threads = (() => {
     e.querySelectorAll('g').forEach((g, i) => { g.setAttribute('class', `${L[i].ai} is-${L[i].st}`); }); e.className = `thj ${lead}${over ? ' is-done' : ''}`;
   }
   // What these threads are for: the skill that started them, when there was one.
-  function kindOf(m) { const M = work().segs.flatMap(s => s.m), from = M.slice(0, M.indexOf(m)), i = from.findLastIndex(x => x.r === 'you' && !x.btw), said = [from[i], ...from.slice(i + 1).filter(x => x.r === 'tool')].map(x => /^\/(council|swarm)\b/.exec(x?.t || '')?.[1]).find(Boolean); return said === 'council' ? t('Council') : said ? t('Swarm') : t('Threads'); }
+  function kindOf(m) { if (m.kind === 'read' && m.reads) return t('Reading for {ai}', { ai: AI[m.by] }); const M = work().segs.flatMap(s => s.m), from = M.slice(0, M.indexOf(m)), i = from.findLastIndex(x => x.r === 'you' && !x.btw), said = [from[i], ...from.slice(i + 1).filter(x => x.r === 'tool')].map(x => /^\/(council|swarm)\b/.exec(x?.t || '')?.[1]).find(Boolean); return said === 'council' ? t('Council') : said ? t('Swarm') : t('Threads'); }
   // Redrawn from what is known now, without touching anything that stayed the same.
   function paint() {
     if (R.v !== 'work') return; const known = new Map(all().map(m => [m.ref, m]));

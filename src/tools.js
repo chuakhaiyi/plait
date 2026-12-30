@@ -24,7 +24,7 @@ const FILES = [
   fn('write_file', 'Create a text file, or replace all of it.', { path: S('File path'), content: S('The full new content') })];
 const LOOK = fn('view_image', 'See a picture file from the working folder.', { path: S('File path') });
 const RUN = fn('run_command', 'Run a command in the working folder with Windows PowerShell and get its output. Use it to run tests and programs, use git, or work something out. The user may be asked first. It must end by itself and gets no input. Chain with ; because && does not exist here.', { command: S('The command'), seconds: N('Time limit, 120 if left out, at most 600') }, ['command']);
-const WRITES = ['edit_file', 'write_file'], CALM = new Set(['list_files', 'search_files', 'read_file', 'view_image', 'recall', 'open_page', 'ask_ai', 'read_work']); // these can run side by side
+const WRITES = ['edit_file', 'write_file'], CALM = new Set(['list_files', 'search_files', 'read_file', 'view_image', 'recall', 'open_page', 'read_files', 'ask_ai', 'read_work']); // these can run side by side
 
 /* ---------- reading ---------- */
 const SKIP = /^(node_modules|\.git|\.svn|\.venv|venv|__pycache__|\.next|\.cache)$/i, PART = 30000, WIDE = 2000;
@@ -163,4 +163,4 @@ async function useTool(name, a, o, on, read = new Map()) {
   if (o.tool && o.tools?.some(t => t.function.name === name)) return o.tool(name, a);
   throw new Error('That tool is not available here.');
 }
-module.exports = { inside, glance, readText, readAny, useTool, shell, FILES, LOOK, RUN, WRITES, CALM, PART, PICTURE };
+module.exports = { inside, glance, readText, readAny, pdf, useTool, shell, FILES, LOOK, RUN, WRITES, CALM, PART, PICTURE };
