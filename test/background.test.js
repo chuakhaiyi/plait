@@ -1,0 +1,55 @@
+// What an AI at an address can do besides files: commands that keep running, a plan the user sees, and searching the web.
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
+const { createBackground, MOST } = require('../src/background'), custom = require('../src/custom'), { createEngine } = require('../src/engine'), { createHub } = require('../src/hub'), { createStore } = require('../src/store'), { doing } = require('../ui/doing');
+// A command under our control: say(text) prints, end(ok) ends it.
+function stage() { const L = []; return { L, run: (cmd, cwd, secs, born, heard) => new Promise(done => { let out = ''; const j = { cmd, secs, say(t) { out += t; heard(); }, end(ok = true) { done({ ok, out }); }, halted: false }; born(() => { j.halted = true; done({ ok: false, out: out + '\nStopped.' }); }, () => out); L.push(j); }) }; }
+const last = j => j.messages.at(-1).content;
+async function provider(answer, run) {
+  const seen = [], srv = http.createServer((q, a) => { let b = ''; q.on('data', d => { b += d; }).on('end', async () => { if (q.url.endsWith('/models')) return a.end('{"data":[{"id":"m","context_length":100000}]}'); const j = JSON.parse(b); seen.push(j); const r = await answer(j, seen.length); a.end(['data: ' + JSON.stringify({ choices: [{ delta: { content: r.text || null, tool_calls: r.calls?.map(([name, args], i) => ({ index: i, id: `c${seen.length}_${i}`, function: { name, arguments: JSON.stringify(args) } })) } }] }), 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}', 'data: [DONE]', ''].join('\n\n')); }); });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r)); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-b-')); try { await run({ seen, dir, url: `http://127.0.0.1:${srv.address().port}/v1` }); } finally { srv.closeAllConnections(); srv.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
+}
+
+test('a command in the background is seen, waited for, told about once and stopped with its chat', async () => {
+  const s = stage(), told = [], B = createBackground({ run: s.run, changed: L => told.push(L) }), one = B.of('w1', 'x'), other = B.of('w2', 'x');
+  const start = one.start('npm run dev', '.'); s.L[0].say('ready on 3000'); assert.match(await start, /Started in the background as b1[\s\S]*ready on 3000/); assert.equal(s.L[0].secs, Infinity); assert.equal(B.list()[0].tail, 'ready on 3000');
+  const wait = one.check({ id: 'B1', wait: 60, until: 'compiled' }); s.L[0].say('\nCompiled'); assert.match(await wait, /still running[\s\S]*Compiled/); await assert.rejects(other.check({ id: 'b1' }), /no command b1/); assert.match(one.still(), /b1 npm run dev/); assert.equal(one.news(), '');
+  s.L[0].end(false); await new Promise(r => setImmediate(r)); assert.match(one.news(), /b1, npm run dev, is over\. It has ended with a fault/); assert.equal(one.news(), ''); assert.deepEqual(told.at(-1), []);
+  const again = one.start('watch', '.'), far = other.start('far', '.'); await Promise.all([again, far]); assert.match(await one.check({ id: 'b2', stop: true }), /It was stopped/); B.drop('w2'); assert.ok(s.L[2].halted); assert.equal(one.news(), ''); B.close();
+});
+test('stopping an answer ends only what that answer started, and there is a most', async () => {
+  const s = stage(), B = createBackground({ run: s.run }); await B.of('w', 'x').start('old', '.'); const now = B.of('w', 'x'); await Promise.all(Array.from({ length: MOST - 1 }, () => now.start('new', '.'))); await assert.rejects(now.start('more', '.'), /run in the background already/); now.drop(); assert.deepEqual(s.L.map(j => j.halted), [false, ...Array(MOST - 1).fill(true)]); B.close(); assert.ok(s.L[0].halted);
+});
+test('a real server starts, answers and is gone after it is stopped', { skip: process.platform !== 'win32' }, async () => {
+  const B = createBackground(), me = B.of('w', 'x'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-b-')); fs.writeFileSync(path.join(dir, 's.js'), "const s=require('http').createServer((q,a)=>a.end('up')).listen(0,'127.0.0.1',()=>console.log('port '+s.address().port))");
+  let out = await me.start('node s.js', dir); if (!/port \d+/.test(out)) out = await me.check({ id: 'b1', wait: 60, until: 'port' }); const port = /port (\d+)/.exec(out)[1], ask = () => new Promise(r => http.get(`http://127.0.0.1:${port}`, x => { x.resume(); r(true); }).on('error', () => r(false)));
+  assert.equal(await ask(), true); await me.check({ id: 'b1', stop: true }); let up = true; for (let i = 0; up && i < 50; i++) { await new Promise(r => setTimeout(r, 100)); up = await ask(); } assert.equal(up, false); B.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+test('a command goes on after an answer that ended by itself, and not after one you stopped', async () => {
+  let dropped = 0; const jobs = { start: async () => 'Started in the background as b1.', news: () => '', still: () => '', drop: () => dropped++ }, on = { text() {}, ask: async () => ({ ok: true }) };
+  await provider(async (j, n) => { if (n === 1) return { calls: [['run_command', { command: 'serve', background: true }]] }; if (n === 3) await new Promise(r => setTimeout(r, 300)); return { text: 'ok' }; }, async m => {
+    const o = { provider: { name: 'P', url: m.url }, model: 'm', room: 50000, cwd: m.dir, text: 'go', jobs }, a = custom.run(o, on); assert.ok((await a.done).ok); a.stop(); assert.equal(dropped, 0); const b = custom.run(o, on); setTimeout(b.stop, 100); assert.equal((await b.done).ok, false); assert.equal(dropped, 1);
+  });
+});
+test('a plan is shown, and one with open steps is brought up once', async () => {
+  const plans = []; await provider((j, n) => n === 1 ? { calls: [['update_plan', { steps: [{ text: 'Read', state: 'done' }, { text: 'Write', state: 'in_progress' }] }]] } : { text: n === 2 ? 'Here.' : 'Yes, all done.' }, async m => {
+    const r = await custom.run({ provider: { name: 'P', url: m.url }, model: 'm', room: 50000, cwd: m.dir, text: 'go' }, { text() {}, plan: L => plans.push(L), ask: async () => ({ ok: true }) }).done; assert.ok(r.ok, r.error);
+    assert.deepEqual(plans, [[{ t: 'Read', state: 'done' }, { t: 'Write', state: 'now' }]]); assert.match(last(m.seen[1]), /1 of 2 done/); assert.match(last(m.seen[2]), /open steps: Write/); assert.equal(m.seen.length, 3);
+  });
+});
+test('an AI at an address searches the web, sees why when it cannot, and is asked about as you set it', async () => {
+  let fail = false; const asked = []; await provider((j, n) => n % 2 ? { calls: [['web_search', { query: 'sleep and memory' }]] } : { text: 'done' }, async m => {
+    const store = createStore(path.join(m.dir, 't.db')); store.set('settings', { custom: [{ id: 'x1', name: 'Mine', url: m.url, hue: 1 }], order: ['x1'], relay: 'off' }); const ais = { info: async () => ({ state: 'missing', windows: [], commands: [], models: [], mcp: [], plugins: [] }), connect() { throw new Error('no'); } };
+    const web = { isLocal: async () => false, search: async q => { asked.push(q); if (fail) throw new Error('The search site did not answer this time.'); return [{ title: 'Sleep', url: 'https://a.org/x', text: 'It helps.' }]; } };
+    const e = createEngine({ store, ais, custom, createHub, keys: { get: () => '', set() {} }, data: m.dir, root: path.join(m.dir, 'f'), web, emit(t, d) { if (t === 'asks') d.forEach(a => e.answer(a.id, { ok: false })); } }), idle = async () => { for (let i = 0; e.state().busy.length && i < 900; i++) await new Promise(r => setTimeout(r, 10)); };
+    await e.refresh(); const id = await e.send({ ai: 'x1', text: 'go' }); await idle(); assert.match(last(m.seen[1]), /1\. Sleep\nhttps:\/\/a\.org\/x\nIt helps/); const step = store.get('work:' + id).segs[0].m.find(x => x.r === 'tool'); assert.deepEqual([doing(step).kind, step.t], ['web', 'sleep and memory']);
+    fail = true; await e.send({ id, ai: 'x1', text: 'again' }); await idle(); assert.match(last(m.seen[3]), /did not answer this time/); e.settings({ web: 'ask' }); await e.send({ id, ai: 'x1', text: 'third' }); await idle(); assert.match(last(m.seen[5]), /user said no/); assert.equal(asked.length, 2);
+    e.settings({ web: 'off' }); await e.send({ id, ai: 'x1', text: 'fourth' }); await idle(); assert.ok(!m.seen[6].tools.some(t => t.function.name === 'web_search')); e.close();
+  });
+});
+test('an AI with a harness of its own gets none of the tools a harness brings', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-b-')), store = createStore(path.join(dir, 't.db')), got = {}; store.set('settings', { custom: [{ id: 'oc', name: 'OpenCode', url: '', kind: 'opencode', hue: 1 }], order: ['claude', 'chatgpt', 'gemini', 'oc'] });
+  const ais = { info: async () => ({ state: 'ready', windows: [], commands: [], models: [{ id: 'm', name: 'm' }], mcp: [], plugins: [] }), connect: (ai, o) => ({ dead: true, async turn(_, on) { const r = await fetch(o.hub.url, { method: 'POST', headers: { authorization: 'Bearer ' + o.hub.token }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }), t = await r.text(); got[ai] = JSON.parse(t.match(/data: (.*)/)?.[1] || t).result.tools.map(x => x.name); on.session('s'); on.text('ok'); return { ok: true, tokens: { in: 1, cached: 0, out: 1 } }; }, close() {} }) };
+  const e = createEngine({ store, ais, custom, createHub, keys: { get: () => '', set() {} }, data: dir, root: path.join(dir, 'f'), web: { isLocal: async () => false, search: async () => [] }, emit() {} }); await e.refresh();
+  for (const ai of ['claude', 'chatgpt', 'gemini', 'oc']) { await e.send({ ai, text: 'go' }); for (let i = 0; e.state().busy.length && i < 900; i++) await new Promise(r => setTimeout(r, 10)); }
+  const T = require('../src/tools'), own = [...T.FILES, T.LOOK, T.RUN, T.CHECK, T.PLAN].map(t => t.function.name).concat('web_search'); assert.equal(Object.keys(got).length, 4); for (const [ai, L] of Object.entries(got)) { assert.deepEqual(L.filter(n => own.includes(n)), [], ai); assert.ok(L.includes('ask_ai') && L.includes('open_page'), ai); } e.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+});

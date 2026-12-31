@@ -45,6 +45,8 @@
     [/^(.+) is not installed on this computer\.$/, m => t('{ai} is not installed on this computer.', { ai: m[1] })],
     [/^Your plan does not include (.+)\.$/, m => t('Your plan does not include {model}.', { model: m[1] })],
     [/^(.+) cannot be used for chat here, so another model answered\.$/, m => t('{model} cannot be used for chat here, so another model answered.', { model: m[1] })],
+    [/^(.+) is not in the free plan of this key, so another model answered\.$/, m => t('{model} is not in the free plan of this key, so another model answered.', { model: m[1] })],
+    [/^(.+) lets this key use none of its models for free\. Turn on billing there, or use another key\.$/, m => t('{ai} lets this key use none of its models for free. Turn on billing there, or use another key.', { ai: m[1] })],
     [/^(.+) offers no model that can chat\. Choose one in Settings, under Your AIs\.$/, m => t('{ai} offers no model that can chat. Choose one in Settings, under Your AIs.', { ai: m[1] })],
     [/^(.+) refused every model it offers\. Its plan may have ended\.$/, m => t('{ai} refused every model it offers. Its plan may have ended.', { ai: m[1] })],
     [/^Check failed: (.+)$/, m => t('Check failed: {what}', { what: m[1] })],
@@ -60,6 +62,13 @@
     [/^(.+) reached its limit\.$/, m => t('{ai} reached its limit.', { ai: m[1] })],
     [/^It changed (a file|files) it was not given: (.+)$/, m => t(m[1] === 'files' ? 'It changed files it was not given: {files}' : 'It changed a file it was not given: {files}', { files: m[2] })],
     [/^(\d+) requests were refused, so something may be missing$/, m => t('{n} requests were refused, so something may be missing', { n: m[1] })],
+    [/^(.+) needs its key again\.$/, m => t('{ai} needs its key again.', { ai: m[1] })],
+    [/^(.+) refused the key\. Check it, or make a new one\.$/, m => t('{ai} refused the key. Check it, or make a new one.', { ai: m[1] })],
+    [/^(.+) could not be reached\.$/, m => t('{ai} could not be reached.', { ai: m[1] })],
+    [/^(.+) has no searches left for now\.$/, m => t('{ai} has no searches left for now.', { ai: m[1] })],
+    [/^(.+) is busy\. Try again in a minute\.$/, m => t('{ai} is busy. Try again in a minute.', { ai: m[1] })],
+    [/^(.+) answered, but not with search results\.$/, m => t('{ai} answered, but not with search results.', { ai: m[1] })],
+    [/^(.+) answered with error (\d+)\.$/, m => t('{ai} answered with error {n}.', { ai: m[1], n: m[2] })],
     [/^(.+) works on the same files$/, m => t('{id} works on the same files', { id: m[1] })],
   ];
 

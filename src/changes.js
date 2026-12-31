@@ -1,6 +1,6 @@
 // What a turn did to the files in its folder, whichever AI or command did it, and how to take it back.
 const fs = require('node:fs'), path = require('node:path'), { Worker, parentPort, workerData } = require('node:worker_threads'), { diff } = require('./diff');
-const SKIP = /^(node_modules|\.git|\.svn|\.venv|venv|__pycache__|dist|build|out|target|\.next|\.cache)$/i, MANY = 3000, EACH = 1e6, ALL = 3e7;
+const SKIP = /^(node_modules|\.git|\.svn|\.venv|venv|__pycache__|dist|build|out|target|\.next|\.cache|\.plait)$/i, MANY = 3000, EACH = 1e6, ALL = 3e7;
 
 // Text files with their contents. null when the folder is too large to watch.
 function look(cwd) {

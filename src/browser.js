@@ -72,8 +72,16 @@ const READ = `(() => { const el = document.querySelector('main,article,[role=mai
 let turn = Promise.resolve();
 // One page at a time, to spare memory.
 const page = (url, o) => turn = turn.catch(() => {}).then(() => load(url, o));
-async function load(url, { look, local } = {}) {
-  if (await looksLikePdf(url, local)) {
+// The plain page of DuckDuckGo, which gives results without scripts, an account or a key.
+const RESULTS = `(() => { const hits = [...document.querySelectorAll('.result:not(.result--ad)')].map(r => { const a = r.querySelector('a.result__a'); if (!a) return null; let u = a.href; try { u = new URL(a.href).searchParams.get('uddg') || a.href; } catch { /* as it is */ } return { title: a.innerText.trim(), url: u, text: (r.querySelector('.result__snippet')?.innerText || '').replace(/\\s+/g, ' ').trim() }; }).filter(x => x && /^https?:/.test(x.url) && !/duckduckgo\\.com\\/y\\.js/.test(x.url));
+  return { title: document.title, text: '', links: [], hits, none: !!document.querySelector('.no-results'), wall: !!document.querySelector('#challenge-form,.anomaly-modal__title') }; })()`;
+// When the site asks for proof that a person is there, that is respected: no second try, and the AI is told.
+async function search(query, { most = 8 } = {}) {
+  const r = await page('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query), { script: RESULTS });
+  if (r.hits?.length) return r.hits.slice(0, most); if (r.none && !r.wall) return []; throw new Error('The search site did not answer this time.');
+}
+async function load(url, { look, local, script } = {}) {
+  if (!script && await looksLikePdf(url, local)) {
     const f = await fetchFile(url, { local });
     if (f.isPdf) {
       const text = f.status >= 400 ? '' : await extractPdfBuffer(f.buffer);
@@ -94,7 +102,7 @@ async function load(url, { look, local } = {}) {
       if (len >= 250 && len === prev) break;
       prev = len;
     }
-    const r = await Promise.race([c.executeJavaScriptInIsolatedWorld(7, [{ code: READ }]), new Promise((_, no) => setTimeout(() => no(new Error('The page did not respond.')), 8000))]);
+    const r = await Promise.race([c.executeJavaScriptInIsolatedWorld(7, [{ code: script || READ }]), new Promise((_, no) => setTimeout(() => no(new Error('The page did not respond.')), 8000))]);
     const out = { url: c.getURL(), status, ...r }; if (look) out.image = (await c.capturePage(undefined, { stayHidden: true })).resize({ width: 1024 }).toJPEG(75).toString('base64'); return out;
   } finally { s.allowed = null; win.destroy(); }
 }
@@ -108,4 +116,4 @@ async function see(win) {
     if (!s || s.thumbnail.isEmpty()) throw new Error('Windows did not give a picture of the screen.'); return s.thumbnail.toJPEG(80).toString('base64');
   } finally { win?.setContentProtection(false); }
 }
-module.exports = { page, fetchFile, extractPdfBuffer, see, isLocal };
+module.exports = { page, search, fetchFile, extractPdfBuffer, see, isLocal };

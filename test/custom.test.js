@@ -46,6 +46,17 @@ test('a limit per minute is respected and waited out, a limit per day is reporte
   });
   await server([], () => ({ status: 429, headers: { 'retry-after': '20' }, error: 'Rate limit reached on tokens per day (TPD)' }), async m => { const r = await m.go({ model: 'x', room: 50000 }); assert.ok(r.limit.resets > Date.now()); assert.equal(m.seen.length, 1); });
 });
+test('tools that alone fill the minute are made smaller, and the message still goes', async () => {
+  const tools = Array.from({ length: 12 }, (_, i) => ({ type: 'function', function: { name: 'big' + i, description: 'z'.repeat(2500), parameters: { type: 'object', properties: {} } } }));
+  await server([], j => JSON.stringify(j).length > 20000 ? { status: 413, error: 'Request too large for model `x` on tokens per minute (TPM): Limit 8000, Requested 9100, please reduce your message size and try again.' } : { text: 'hi' }, async m => { const r = await m.go({ model: 'x', room: 131072, text: 'Hello', tools }); assert.ok(r.ok, r.error); assert.equal(m.seen.length, 2); });
+});
+test('Google: a model outside the free plan is refused, a day ends at its midnight, a minute is waited out', async () => {
+  const no = (n, id, s) => ({ status: 429, error: `You exceeded your current quota.\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: ${n}, model: g\nPlease retry in ${s}s. ${id}` });
+  await server([], () => no(0, '', 30), async m => { const r = await m.go({ model: 'pro', room: 50000 }); assert.ok(r.refused && r.unpaid && !r.limit); assert.equal(r.model, 'pro'); assert.equal(m.seen.length, 1); });
+  await server([], () => no(20, 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', 30), async m => { const r = await m.go({ model: 'flash', room: 50000 }), at = new Date(r.limit.resets + 2000).toLocaleTimeString('en-GB', { timeZone: 'America/Los_Angeles' }); assert.match(at, /^0[01]:00:0/); assert.match(r.limit.said, /limit: 20/); assert.equal(m.seen.length, 1); });
+  await server([], (j, n) => n < 3 ? no(5, 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier', 0.2) : { text: 'ok' }, async m => { assert.ok((await m.go({ model: 'flash', room: 50000 })).ok); assert.equal(m.seen.length, 3); });
+  await server(['big', 'small'].map(id => ({ id })), () => ({ text: 'ok' }), async m => { assert.equal((await m.go({ no: ['big'] })).model, 'small'); });
+});
 test('a conversation goes on where it was, and one that is gone says so', async () => {
   await server([], (j, n) => ({ text: 'answer ' + n }), async m => {
     const o = { model: 'q', room: 50000 }; await m.go({ ...o, text: 'first' }); await m.go({ ...o, text: 'second', session: m.session }); assert.deepEqual(m.seen[1].messages.slice(1).map(x => x.content.split('\n')[0]), ['first', 'answer 1', 'second']);

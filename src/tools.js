@@ -23,11 +23,13 @@ const FILES = [
   fn('edit_file', 'Change part of a text file. The best way to change a file that exists.', { path: S('File path'), find: S('The exact text to replace, copied from the file, with enough lines around it to occur only once'), replace: S('The new text'), all: B('Replace every place it occurs') }, ['path', 'find', 'replace']),
   fn('write_file', 'Create a text file, or replace all of it.', { path: S('File path'), content: S('The full new content') })];
 const LOOK = fn('view_image', 'See a picture file from the working folder.', { path: S('File path') });
-const RUN = fn('run_command', 'Run a command in the working folder with Windows PowerShell and get its output. Use it to run tests and programs, use git, or work something out. The user may be asked first. It must end by itself and gets no input. Chain with ; because && does not exist here.', { command: S('The command'), seconds: N('Time limit, 120 if left out, at most 600') }, ['command']);
-const WRITES = ['edit_file', 'write_file'], CALM = new Set(['list_files', 'search_files', 'read_file', 'view_image', 'recall', 'open_page', 'read_files', 'ask_ai', 'read_work']); // these can run side by side
+const RUN = fn('run_command', 'Run a command in the working folder with Windows PowerShell and get its output. Use it to run tests and programs, use git, or work something out. The user may be asked first. It must end by itself and gets no input. Chain with ; because && does not exist here.', { command: S('The command'), seconds: N('Time limit, 120 if left out, at most 600'), background: B('For what does not end by itself, such as a server or a watcher, or takes very long. It goes on while you work, without a time limit') }, ['command']);
+const CHECK = fn('check_command', 'See what a command in the background printed and whether it still runs. Can also wait for it or stop it.', { id: S('Its name, such as b1'), wait: N('Seconds to wait for it to end, at most 120'), until: S('Stop waiting as soon as it prints this text'), stop: B('End it') }, ['id']);
+const PLAN = fn('update_plan', 'Show the user your plan for work of three steps or more, and how far you are. Send the whole plan each time: when you start, and whenever a step is done.', { steps: { type: 'array', description: 'All steps in order, in a few words each', items: { type: 'object', properties: { text: { type: 'string' }, state: { type: 'string', enum: ['todo', 'now', 'done'] } }, required: ['text', 'state'] } } });
+const WRITES = ['edit_file', 'write_file'], CALM = new Set(['list_files', 'search_files', 'read_file', 'view_image', 'recall', 'open_page', 'web_search', 'update_plan', 'read_files', 'ask_ai', 'read_work']); // these can run side by side
 
 /* ---------- reading ---------- */
-const SKIP = /^(node_modules|\.git|\.svn|\.venv|venv|__pycache__|\.next|\.cache)$/i, PART = 30000, WIDE = 2000;
+const SKIP = /^(node_modules|\.git|\.svn|\.venv|venv|__pycache__|\.next|\.cache|\.plait)$/i, PART = 30000, WIDE = 2000;
 const SECRET = /(^|[\\/])(\.env(?!\.(example|sample|template)$)[^\\/]*|[^\\/]*\.(pem|key|p12|pfx|jks|keystore|kdbx?|ppk)|id_(rsa|dsa|ecdsa|ed25519)[^\\/]*|\.?netrc|\.npmrc|\.git-credentials|(credentials?|secrets?|passwords?)(\.\w+)?)$/i;
 const PICTURE = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
 const slashes = p => p.split(path.sep).join('/');
@@ -82,13 +84,14 @@ const PRE = "$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=[T
 // PowerShell wraps its own errors in XML when nobody watches. This gives back the words.
 const plainErrors = t => t.replace(/#< CLIXML\s*/g, '').replace(/<Objs [\s\S]*?<\/Objs>/g, x => [...x.matchAll(/<S S="(?:Error|Warning)">([\s\S]*?)<\/S>/g)].map(m => m[1]).join('').replace(/_x000D_/g, '').replace(/_x000A_/g, '\n').replace(/_x([0-9A-F]{4})_/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'));
 // Resolves to { ok, out }. born(stop) hands over a way to end it.
-const shell = (command, cwd, seconds, born) => new Promise(done => {
+const shell = (command, cwd, seconds, born, heard) => new Promise(done => {
   const { kill } = require('./ais'), win = process.platform === 'win32', code = `${PRE}\n${command}\n$plaitOk=$?; if ($LASTEXITCODE) { exit $LASTEXITCODE } elseif (-not $plaitOk) { exit 1 }`;
   const child = win ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-OutputFormat', 'Text', '-EncodedCommand', Buffer.from(code, 'utf16le').toString('base64')], { cwd, windowsHide: true, env: { ...process.env, NO_COLOR: '1', GIT_PAGER: 'cat', PAGER: 'cat', GIT_TERMINAL_PROMPT: '0', PYTHONIOENCODING: 'utf-8' }, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn('sh', ['-c', command], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
   let head = '', tail = '', lost = 0, why = '', over = false; const add = d => { if (head.length < 4000) { const n = 4000 - head.length; head += d.slice(0, n); d = d.slice(n); } tail += d; if (tail.length > 60000) { lost += tail.length - 30000; tail = tail.slice(-30000); } };
-  child.stdout.setEncoding('utf8').on('data', add); child.stderr.setEncoding('utf8').on('data', add);
-  const stop = text => { why ||= text; kill(child); setTimeout(end, 3000, null).unref?.(); }, timer = setTimeout(() => stop(`Stopped after ${seconds} seconds, because it had not ended by itself.`), seconds * 1000); born?.(() => stop('Stopped.'));
-  function end(n) { if (over) return; over = true; clearTimeout(timer); const out = plainErrors(head + (lost ? `\n[${lost} characters left out here]\n` : '') + tail).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r\n/g, '\n').trim(); done({ ok: n === 0 && !why, out: cut(out, 12000) + (why ? `\n${why}` : n ? `\n(It ended with code ${n}.)` : '') || '(It printed nothing.)' }); }
+  const say = () => plainErrors(head + (lost ? `\n[${lost} characters left out here]\n` : '') + tail).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r\n/g, '\n');
+  for (const s of [child.stdout, child.stderr]) s.setEncoding('utf8').on('data', d => { add(d); heard?.(); });
+  const stop = text => { why ||= text; kill(child); setTimeout(end, 3000, null).unref?.(); }, timer = Number.isFinite(seconds) ? setTimeout(() => stop(`Stopped after ${seconds} seconds, because it had not ended by itself.`), seconds * 1000) : null; born?.(() => stop('Stopped.'), say);
+  function end(n) { if (over) return; over = true; clearTimeout(timer); const out = say().trim(); done({ ok: n === 0 && !why, out: cut(out, 12000) + (why ? `\n${why}` : n ? `\n(It ended with code ${n}.)` : '') || '(It printed nothing.)' }); }
   child.on('error', e => { why ||= e.message; end(1); }).on('close', end);
 });
 
@@ -101,7 +104,7 @@ function fit(def, a) {
 }
 // o: { cwd, consult, may, tools, tool, part }. read: what this AI has seen of each file. Returns text, or { content } with pictures.
 async function useTool(name, a, o, on, read = new Map()) {
-  const all = [...FILES, LOOK, ...(o.consult ? [] : [RUN]), ...(o.tools || [])], def = all.find(t => t.function.name === name); if (!def) throw new Error(`There is no tool called ${name}. You have: ${all.map(t => t.function.name).join(', ')}.`);
+  const all = [...FILES, LOOK, ...(o.consult ? [] : [RUN, ...(o.jobs ? [CHECK] : [])]), PLAN, ...(o.tools || [])], def = all.find(t => t.function.name === name); if (!def) throw new Error(`There is no tool called ${name}. You have: ${all.map(t => t.function.name).join(', ')}.`);
   a = fit(def, a); const need = (def.function.parameters?.required || []).filter(k => a[k] === undefined || a[k] === null); if (need.length) throw new Error(`Nothing was done, because this is missing: ${need.join(', ')}. Call ${name} again with it.`);
   const mark = (n, detail, p) => on.tool?.({ name: n, detail: String(detail), id: o.call, ...(p && { path: p }) }), part = o.part || PART, root = o.cwd;
   if (name === 'list_files') {
@@ -155,12 +158,23 @@ async function useTool(name, a, o, on, read = new Map()) {
     fs.mkdirSync(path.dirname(f), { recursive: true }); mark('Write', a.path, f); fs.writeFileSync(f, next); const lines = next.split(/\r?\n/).length, was = read.get(f);
     read.set(f, { to: name === 'write_file' || was && was.to >= was.all ? lines : was?.to || 0, all: lines, at: fs.statSync(f).mtimeMs }); return `Saved.${note}${name === 'edit_file' ? ' ' + around(old, next) : ''}`;
   }
+  if (name === 'update_plan') {
+    const L = (Array.isArray(a.steps) ? a.steps : []).map(x => typeof x === 'string' ? { t: x, state: 'todo' } : { t: String(x?.text || x?.step || ''), state: /^(done|completed?)$/i.test(x?.state || x?.status) ? 'done' : /^(now|in.?progress|doing)$/i.test(x?.state || x?.status) ? 'now' : 'todo' }).filter(x => x.t.trim()); if (!L.length) throw new Error('Give the steps of the plan.');
+    on.plan?.(L); o.planned?.(L); return `Noted, ${L.filter(x => x.state === 'done').length} of ${L.length} done.`;
+  }
+  if (name === 'check_command') { mark(a.stop ? 'Stop command' : 'Watch', o.jobs.name(a.id)); return o.jobs.check(a); }
+  if (name === 'run_command' && a.background && o.jobs) {
+    const cmd = String(a.command).trim(); if (!cmd) throw new Error('The command is empty.');
+    if (!(await on.ask({ kind: 'tool', name: 'PowerShell in the background', detail: 'It keeps running until it ends or you stop it.', full: cmd })).ok) throw new Error('The user said no. Do not try it another way. Ask what they want, or go on without it.');
+    mark('PowerShell', cmd); return o.jobs.start(cmd, root);
+  }
   if (name === 'run_command') {
     const cmd = String(a.command).trim(); if (!cmd) throw new Error('The command is empty.'); const secs = Math.min(600, Math.max(1, a.seconds || 120));
     if (!(await on.ask({ kind: 'tool', name: 'PowerShell', detail: cmd, full: cmd })).ok) throw new Error('The user said no. Do not try it another way. Ask what they want, or go on without it.');
     mark('PowerShell', cmd); const r = await shell(cmd, root, secs, o.born); on.result?.(o.call, r.ok, r.out); return (r.ok ? '' : 'It failed.\n') + cut(r.out, part);
   }
+  if (name === 'web_search') mark('Web search', a.query); if (name === 'open_page') mark(a.save ? 'Download file' : 'Open a page', a.url);
   if (o.tool && o.tools?.some(t => t.function.name === name)) return o.tool(name, a);
   throw new Error('That tool is not available here.');
 }
-module.exports = { inside, glance, readText, readAny, pdf, useTool, shell, FILES, LOOK, RUN, WRITES, CALM, PART, PICTURE };
+module.exports = { inside, glance, readText, readAny, pdf, useTool, shell, FILES, LOOK, RUN, CHECK, PLAN, WRITES, CALM, PART, PICTURE };

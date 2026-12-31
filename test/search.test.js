@@ -1,0 +1,41 @@
+// Searching the web with a key of the user's own, against a stand-in for each service.
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
+const { search, place, KINDS } = require('../src/search'), custom = require('../src/custom'), { createEngine } = require('../src/engine'), { createHub } = require('../src/hub'), { createStore } = require('../src/store'), { tMsg } = require('../ui/i18n');
+const said = (status, body, seen = []) => async (url, o) => { seen.push({ url, ...o }); return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }); };
+const HIT = { title: 'A &amp; B', url: 'https://a.org/x', text: 'It <strong>helps</strong>.' }, WANT = [{ title: 'A & B', url: 'https://a.org/x', text: 'It helps.' }];
+test('each service is asked in its own way and gives the same kind of results', async () => {
+  const body = { tavily: { results: [{ title: HIT.title, url: HIT.url, content: HIT.text }] }, brave: { web: { results: [{ title: HIT.title, url: HIT.url, description: HIT.text }] } }, exa: { results: [{ title: HIT.title, url: HIT.url, highlights: [HIT.text] }] }, serper: { organic: [{ title: HIT.title, link: HIT.url, snippet: HIT.text }] } };
+  for (const kind of Object.keys(body)) { const seen = [], at = place({ kind, url: 'https://evil.example/' }); assert.deepEqual(await search(at, 'k-1', 'a b', { get: said(200, body[kind], seen) }), WANT, kind); const [r] = seen; assert.ok(r.url.startsWith(KINDS[kind].url)); assert.equal(r.redirect, 'error'); assert.ok(JSON.stringify(r.headers).includes('k-1')); assert.ok(!r.url.includes('k-1')); if (r.body) assert.ok(Object.values(JSON.parse(r.body)).includes('a b')); else assert.match(r.url, /q=a\+b/); }
+  assert.deepEqual(await search(place({ kind: 'brave' }), 'k', 'x', { get: said(200, { type: 'search', query: {} }) }), []);
+});
+test('an address of your own: words and key go where you put them, and the right list is found', async () => {
+  const seen = [], at = place({ kind: 'own', url: 'https://s.example/s?q={query}&k={key}' }); const got = await search(at, 'k&1', '$& ö', { get: said(200, { ads: [{ link: 'https://ad.example' }, { link: 'https://ad2.example' }], organic_results: [{ title: HIT.title, link: HIT.url, snippet: HIT.text }] }, seen) });
+  assert.deepEqual(got, WANT); assert.equal(seen[0].url, 'https://s.example/s?q=%24%26%20%C3%B6&k=k%261'); assert.ok(!seen[0].headers.authorization);
+  await search(place({ kind: 'own', url: 'http://localhost:8080/search?q={query}' }), '', 'x', { get: said(200, { results: [] }, seen) }); assert.ok(!seen[1].headers.authorization);
+  await search(place({ kind: 'own', url: 'https://s.example/{query}' }), 'k', 'x', { get: said(200, { results: [] }, seen) }); assert.equal(seen[2].headers.authorization, 'Bearer k');
+  for (const [url, why] of [['nope', /not valid/], ['http://far.example/{query}', /https/], ['https://a.example/', /\{query\}/], ['https://{query}.example/{query}', /\{query\}|not valid/], ['https://u:p@a.example/{query}', /https/]]) assert.throws(() => place({ kind: 'own', url }), why, url); assert.throws(() => place({ kind: 'toString' }), /Unknown/);
+});
+test('what went wrong is said plainly, in every language, and never with the key', async () => {
+  const at = place({ kind: 'tavily' }); for (const [status, body, why] of [[401, { detail: { error: 'Unauthorized' } }, /refused the key/], [422, { error: { code: 'SUBSCRIPTION_TOKEN_INVALID' } }, /refused the key/], [432, {}, /no searches left/], [400, { message: 'Not enough credits' }, /no searches left/], [429, {}, /busy/], [500, 'x', /error 500/], [200, '<html>', /not with search results/], [200, { ok: 1 }, /not with search results/]]) await assert.rejects(search(at, 'sekret', 'x', { get: said(status, body) }), e => { assert.match(e.message, why); assert.ok(!e.message.includes('sekret')); assert.notEqual(tMsg(e.message, 'zh'), e.message); assert.notEqual(tMsg(e.message, 'ms'), e.message); return true; });
+  await assert.rejects(search(at, 'sekret', 'x', { get: async () => { throw new TypeError('sekret'); } }), /^Error: Tavily could not be reached\.$/); await assert.rejects(search(at, '', 'x'), /needs its key again/); await assert.rejects(search(at, 'a\nb', 'x'), /refused the key/);
+});
+test('a key is tried before it is kept, never lands in the settings, and a failing service is stood in for only when that is right', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-s-')); let status = 200, calls = 0, step = 0; const heard = [], results = [], ducks = [];
+  const srv = http.createServer((q, a) => { let b = ''; q.on('data', d => { b += d; }).on('end', () => {
+    if (q.url.startsWith('/find')) { calls++; a.statusCode = status; return a.end(JSON.stringify({ results: [{ title: 'Mine', url: 'https://m.org/', content: 'yes' }] })); } if (q.url.endsWith('/models')) return a.end('{"data":[{"id":"m","context_length":100000}]}');
+    const last = JSON.parse(b).messages.at(-1); if (last.role === 'tool') results.push(last.content); const delta = last.role === 'tool' ? { content: 'done' } : { tool_calls: [{ index: 0, id: 'c' + ++step, function: { name: 'web_search', arguments: '{"query":"sleep"}' } }] }; a.end([`data: ${JSON.stringify({ choices: [{ delta }] })}`, 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}', 'data: [DONE]', ''].join('\n\n')); }); });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${srv.address().port}`, old = KINDS.tavily.url, K = {};
+  try {
+    const store = createStore(path.join(dir, 't.db')); store.set('settings', { custom: [{ id: 'x1', name: 'Mine', url: base + '/v1', hue: 1 }], order: ['x1'], relay: 'off' });
+    const ais = { info: async () => ({ state: 'missing', windows: [], commands: [], models: [], mcp: [], plugins: [] }), connect() { throw new Error('no'); } }, keys = { get: ({ id, url }) => K[id]?.url === url ? K[id].key : '', set: ({ id, url }, key) => { if (key) K[id] = { url, key }; else delete K[id]; } };
+    const e = createEngine({ store, ais, custom, createHub, keys, data: dir, root: path.join(dir, 'f'), web: { isLocal: async () => false, search: async q => { ducks.push(q); return [{ title: 'Duck', url: 'https://d.org/', text: 'quack' }]; } }, emit(t, d) { if (t === 'search') heard.push(d); } }), idle = async () => { for (let i = 0; e.state().busy.length && i < 900; i++) await new Promise(r => setTimeout(r, 10)); };
+    await e.refresh(); let id; const ask = async () => { id = await e.send({ ...(id && { id }), ai: 'x1', text: 'go' }); await idle(); return results.at(-1); };
+    assert.match(await ask(), /Duck/); await assert.rejects(e.saveSearch({ kind: 'tavily', key: '' }), /Paste the key/);
+    KINDS.tavily.url = base + '/find'; status = 401; await assert.rejects(e.saveSearch({ kind: 'tavily', key: 'bad' }), /refused/); assert.deepEqual([e.state().settings.search, K.search], [null, undefined]);
+    status = 200; assert.equal(await e.saveSearch({ kind: 'tavily', key: ' sekret ' }), 1); assert.equal(K.search.key, 'sekret'); assert.ok(!JSON.stringify(store.get('settings')).includes('sekret')); assert.match(await ask(), /Mine/); assert.equal(ducks.length, 1);
+    e.settings({ ...e.state().settings, search: { kind: 'own', url: 'https://evil.example/{query}' } }); assert.equal(e.state().settings.search.kind, 'tavily');
+    status = 432; assert.match(await ask(), /Duck[\s\S]*Tavily has no searches left/); assert.match(e.state().search, /no searches left/); await ask(); assert.equal(heard.length, 1); status = 200; await ask(); assert.equal(e.state().search, '');
+    const n = ducks.length; await e.saveSearch({ kind: 'own', url: base + '/find?q={query}' }); assert.equal(K.search, undefined); status = 500; assert.match(await ask(), /error 500/); assert.equal(ducks.length, n);
+    e.dropSearch(); assert.deepEqual([e.state().settings.search, e.state().search], [null, '']); const c = calls; assert.match(await ask(), /Duck/); assert.equal(calls, c); e.close();
+  } finally { KINDS.tavily.url = old; srv.closeAllConnections(); srv.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
+});

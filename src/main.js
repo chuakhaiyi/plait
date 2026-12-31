@@ -54,7 +54,7 @@ app.whenReady().then(() => {
   fs.mkdirSync(dir, { recursive: true });
   let store; try {
     restore.swapIn(dir); store = createStore(path.join(dir, 'plait.db'));
-    engine = createEngine({ store, ais, custom, createHub, createSync, createVault, keys: createKeys(path.join(home, 'keys.json'), safeStorage), data: dir, root, programs, web: { open: web, page: browser.page, fetch: browser.fetchFile, pdfText: browser.extractPdfBuffer, netFetch: (u, o) => net.fetch(u, o), isLocal: browser.isLocal, see: () => browser.see(win), pdf: viewer.toPdf },
+    engine = createEngine({ store, ais, custom, createHub, createSync, createVault, keys: createKeys(path.join(home, 'keys.json'), safeStorage), data: dir, root, programs, web: { open: web, page: browser.page, search: browser.search, fetch: browser.fetchFile, pdfText: browser.extractPdfBuffer, netFetch: (u, o) => net.fetch(u, o), isLocal: browser.isLocal, see: () => browser.see(win), pdf: viewer.toPdf },
       emit: (type, d) => {
         if (type === 'hands') { d?.on ? overlay?.show(d) : overlay?.hide(d?.delay || 0); return; }
         tell(type, d);
@@ -101,7 +101,7 @@ app.whenReady().then(() => {
   on('state', () => ({ ...engine.state(), update: updater.now, programs: upkeep.now() }));
   on('checkUpdate', () => updater.check());
   on('installUpdate', () => { if (updater.install()) app.quit(); });
-  for (const f of ['open', 'send', 'takeBack', 'tell', 'toMain', 'endThread', 'putAway', 'doingNow', 'usageOf', 'routes', 'stop', 'answer', 'edit', 'remove', 'restore', 'purge', 'preview', 'context', 'compact', 'refresh', 'look', 'addProvider', 'dropProvider', 'saveServer', 'dropServer', 'checkServer', 'checkToolUpdates', 'updateTool', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff', 'memory', 'dropNote', 'addNote', 'board', 'front', 'connectApp', 'dropApp', 'cancelApp', 'addApp', 'setHands']) on(f, (...a) => engine[f](...a));
+  for (const f of ['open', 'send', 'takeBack', 'tell', 'toMain', 'endThread', 'putAway', 'doingNow', 'usageOf', 'routes', 'stop', 'stopProc', 'answer', 'edit', 'remove', 'restore', 'purge', 'preview', 'context', 'compact', 'refresh', 'look', 'addProvider', 'dropProvider', 'saveSearch', 'dropSearch', 'saveServer', 'dropServer', 'checkServer', 'checkToolUpdates', 'updateTool', 'serverText', 'spots', 'whole', 'changed', 'undo', 'shelve', 'saveAuto', 'dropAuto', 'runAuto', 'forget', 'pageEdit', 'pageDiff', 'memory', 'dropNote', 'addNote', 'board', 'front', 'connectApp', 'dropApp', 'cancelApp', 'addApp', 'setHands']) on(f, (...a) => engine[f](...a));
   on('find', q => engine.find(String(q)));
   on('settings', s => { engine.settings(s); look(settings()); engine.startSync(); });
   // Signing in to an AI, or installing its program. One at a time for each, and it can be stopped.

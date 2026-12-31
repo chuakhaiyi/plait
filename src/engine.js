@@ -1,14 +1,15 @@
 // Runs pieces of work: who is speaking, what is saved, what needs your yes.
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const { AIS, NAME, register, slug, flat, line, compose, brief, command, title, clip, cut: shorten, estimate, LEVELS, levelOf, pickModel } = require('./lib');
-const { tools: hubTools, PAGE, SEND_TO_MAIN, RECALL } = require('./hub'), skillsMod = require('./skills'), { builtIn, part: skillPart } = skillsMod, servers = require('./mcp'), { diff } = require('./diff'), changes = require('./changes'), check = require('./check'), { SERVICES, service, useOwn } = require('./connect'), { HANDS, entry, renew, bumpArgs, checkToolUpdates: checkTools } = require('./hands'), bgHands = require('./hands-bg'), { createApps } = require('./apps'), { createLive } = require('./live');
+const { tools: hubTools, PAGE, SEARCH, SEND_TO_MAIN, RECALL } = require('./hub'), skillsMod = require('./skills'), { builtIn, part: skillPart } = skillsMod, servers = require('./mcp'), { diff } = require('./diff'), changes = require('./changes'), check = require('./check'), { SERVICES, service, useOwn } = require('./connect'), { HANDS, entry, renew, bumpArgs, checkToolUpdates: checkTools } = require('./hands'), bgHands = require('./hands-bg'), { createApps } = require('./apps'), { createLive } = require('./live');
+const { createBackground } = require('./background'), seek = require('./search');
 const { SHAPE, NEXT, PICTURES, THREADS } = require('./style'), pages = require('./pages'), { teamwork, counted, MOST } = require('./lib'), os = require('node:os'), plan = require('./autos'), { catchUp } = require('./handoff'), fold = require('./fold'), { createMeasure } = require('./measure'), route = require('./route'), limits = require('./limits'), i18n = require('../ui/i18n'), { toolKind } = require('../ui/doing'), { spark, chain } = require('./spark'), shotsMod = require('./shots'), crew = require('./crew'), { createBoards, RULES, TOOL, JOBS, TOOL2, OWN, loose, conf: coordOf } = require('./board'), routes = require('./routes'), { usageOf } = require('./usage'), skillful = require('./meant'), debate = require('./debate'), { createDelegation } = require('./delegate'), readers = require('./readers');
 
 const today = () => new Date().toLocaleDateString('sv'); // local date, YYYY-MM-DD
 const EMPTY = { state: 'checking', windows: [], commands: [], models: [], mcp: [], plugins: [] };
 const HISTORY = { short: 8000, normal: 16000, long: 48000 }, WARM = 4 * 60000;
 const OLD = ['Research this question. Have at least two different AIs researc', 'Teach me this. Start from what a beginner knows, build up in ', 'Quiz me on this. Ask one question at a time and wait for my a'].map(s => s.slice(0, 60));
-const DEFAULTS = { lang: 'en', theme: 'system', slim: false, group: 'label', labels: ['Assignment', 'Research', 'Coding', 'Study'], spaces: [], order: ['claude', 'chatgpt', 'gemini'], models: {}, effort: {}, load: { claude: 'light', chatgpt: 'light', gemini: 'light' }, off: {}, custom: [], skills: [], paths: [], tiers: {}, mcp: [], web: 'allow', screen: false, keep: [], tint: 240, tintc: '1', accent: 195, depth: '1', hues: {}, marks: {}, about: '', relay: 'ask', history: 'normal', compact: 'auto', compactOf: {}, threads: 'auto', jobs: 'auto', review: 'off', skillself: true, readers: true, programs: true, edits: 'ask', enter: 'enter', suggest: true, notify: true, notifyDone: true, notifyWin: true, notifySound: true, zoom: '1', still: false, startup: false, tray: true, trayed: false, update: true, lean: true, sync: { claude: true, chatgpt: true, gemini: true }, root: '' };
+const DEFAULTS = { lang: 'en', theme: 'system', slim: false, group: 'label', labels: ['Assignment', 'Research', 'Coding', 'Study'], spaces: [], order: ['claude', 'chatgpt', 'gemini'], models: {}, effort: {}, load: { claude: 'light', chatgpt: 'light', gemini: 'light' }, off: {}, custom: [], skills: [], paths: [], tiers: {}, mcp: [], web: 'allow', search: null, screen: false, keep: [], tint: 240, tintc: '1', accent: 195, depth: '1', hues: {}, marks: {}, about: '', relay: 'ask', history: 'normal', compact: 'auto', compactOf: {}, threads: 'auto', jobs: 'auto', review: 'off', skillself: true, readers: true, programs: true, edits: 'ask', enter: 'enter', suggest: true, notify: true, notifyDone: true, notifyWin: true, notifySound: true, zoom: '1', still: false, startup: false, tray: true, trayed: false, update: true, lean: true, sync: { claude: true, chatgpt: true, gemini: true }, root: '' };
 
 // keys: { get(id), set(id, key) }, kept by main.js so that no key is ever in the settings or a backup.
 // web: { page(url, { look, local }), see(), isLocal(url) }, from browser.js, and open(url) for the user's own browser.
@@ -27,18 +28,22 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
   const inLang = s => i18n.t(s, null, settings.lang);
   const running = new Map(), asks = new Map(), always = new Map(), warm = new Map(), spent = () => store.get('tokens:' + today(), {});
   const models = a => { const [l, s, h] = LEVELS.map(x => modelFor(a, x) || 'its default model'); return l === s && s === h ? s : `light ${l}, standard ${s}, heavy ${h}`; };
+  // Claude, ChatGPT and Gemini search by themselves. One at an address uses Plait's own search. OpenCode has neither as a helper.
+  const webOn = () => !!web && settings.web !== 'off', canSearch = a => !provider(a) || (!!online(a) && webOn() && !!web.search);
   // What an AI is told about the others: only those connected, on, and not out.
-  const others = ({ ai }) => settings.relay === 'off' ? [] : AIS.filter(a => a !== ai && ready(a)).map(a => ({ id: slug(NAME[a]), about: [NAME[a], info[a].local ? 'runs on this computer' : '', provider(a) ? 'cannot search the web' : '', models(a), info[a].windows?.some(w => w.left < 10) ? 'plan almost used up' : ''].filter(Boolean).join(', ') }));
+  const others = ({ ai }) => settings.relay === 'off' ? [] : AIS.filter(a => a !== ai && ready(a)).map(a => ({ id: slug(NAME[a]), about: [NAME[a], info[a].local ? 'runs on this computer' : '', canSearch(a) ? '' : 'cannot search the web', models(a), info[a].windows?.some(w => w.left < 10) ? 'plan almost used up' : ''].filter(Boolean).join(', ') }));
   const ready = a => info[a]?.state === 'ready' && !settings.off?.[a] && !(info[a].limit && (info[a].limit.resets || (info[a].limit.at || 0) + 15 * 60000) > Date.now()); // without a time given, try again after a quarter of an hour
   const apps = web?.open && programs ? createApps({ keys, open: web.open, programs, sign, changed: x => { if (!closed) emit('signing', x); } }) : null;
   const mcp = servers.createServers({ secret: s => { if (s.app) return anew => apps ? apps.auth(s.app, anew) : Promise.reject(new Error('Not connected.')); if (s.hands) return HANDS[s.hands].env || {}; try { return JSON.parse(keys.get({ id: 'mcp:' + s.id, url: servers.line(s) }) || '{}'); } catch { return {}; } }, cwd: data });
+  const back = createBackground({ changed: L => { if (!closed) emit('procs', L); } });
   const bg = bgHands.createBackgroundHands(), hasWindowsHands = () => settings.mcp.some(s => s.on && s.hands === 'windows');
   const known = s => store.get('mcp:' + s.id, {}), serverStates = () => Object.fromEntries(settings.mcp.map(s => { const k = known(s); return [s.id, { state: k.state || 'checking', error: k.error || '', tools: (k.tools || []).map(t => t.name) }]; }));
   // Each tool of your servers gets the server's name in front, because two servers may use the same name.
   const extra = () => settings.mcp.filter(s => s.on && !s.app).flatMap(s => (known(s).tools || []).map(t => ({ s, t, name: `${slug(s.name).replace(/[^\w-]/g, '_').slice(0, 20)}__${t.name.replace(/[^\w-]/g, '_')}`.slice(0, 60) })));
   // The skills an AI may take up by itself. Those that need other AIs only when there are some, and none while nobody is there to answer.
   const skillsFor = (w, ai) => { if (!settings.skillself || !w || w.job || w.lead || running.get(w.id)?.auto) return []; const team = others({ ai }).length > 0, own = settings.skills.slice(0, 40); return [...own, ...builtIn.filter(s => !own.some(o => o.name === s.name)).map(s => ({ ...s, builtIn: true }))].filter(s => !s.team || team || (s.builtIn && TEAMS[s.name] && settings.relay !== 'off')).map(s => ({ ...s, about: clip(s.about || '', 160) })); };
-  const offer = ({ work, ai, thread, aside, look }) => aside ? [...(look ? [RECALL] : []), ...(thread ? [SEND_TO_MAIN] : [])] : hubTools(others({ ai }), { read: settings.readers, ask: ai !== 'claude', mind: !!mindOf(full.get(work) || heads.get(work)), web: !!web && settings.web !== 'off', screen: !!web && settings.screen, skill: !!running.get(work)?.skill?.dir || (settings.skillself && settings.skills.some(s => s.dir)), installSkill: true, auto: !running.get(work)?.auto && new Date().toLocaleDateString('en', { weekday: 'long' }) + ', ' + today(), check: checkOf(work), skills: skillsFor(full.get(work) || heads.get(work), ai), apps: apps && { on: settings.mcp.filter(s => s.app && s.on).map(s => s.name), can: SERVICES.filter(s => s.url && !settings.mcp.some(m => m.app === s.id)).map(s => s.name) }, more: [...(boards.lead(full.get(work) || heads.get(work)) ? [TOOL(['self', ...others({ ai }).map(o => o.id)], Object.keys(route.KINDS), coordOf(spaceOf(full.get(work) || heads.get(work))).look)] : mayJobs(full.get(work) || heads.get(work)) ? [TOOL2(['self', ...others({ ai }).map(o => o.id)], Object.keys(route.KINDS), coordOf(spaceOf(full.get(work) || heads.get(work))).look)] : []), ...(hasWindowsHands() ? [bgHands.TOOL] : []), ...extra().map(x => ({ name: x.name, description: x.t.description, inputSchema: x.t.inputSchema }))] });
+  // Claude, ChatGPT, Gemini and OpenCode have a harness of their own, so they get only what no harness has: the other AIs, the memory, pages, apps. Tools that a harness brings itself, such as files, commands, a plan and searching, go only to an AI at an address.
+  const offer = ({ work, ai, thread, aside, look }) => aside ? [...(look ? [RECALL] : []), ...(thread ? [SEND_TO_MAIN] : [])] : hubTools(others({ ai }), { read: settings.readers, ask: ai !== 'claude', mind: !!mindOf(full.get(work) || heads.get(work)), web: webOn(), search: !!online(ai) && webOn() && !!web.search, screen: !!web && settings.screen, skill: !!running.get(work)?.skill?.dir || (settings.skillself && settings.skills.some(s => s.dir)), installSkill: true, auto: !running.get(work)?.auto && new Date().toLocaleDateString('en', { weekday: 'long' }) + ', ' + today(), check: checkOf(work), skills: skillsFor(full.get(work) || heads.get(work), ai), apps: apps && { on: settings.mcp.filter(s => s.app && s.on).map(s => s.name), can: SERVICES.filter(s => s.url && !settings.mcp.some(m => m.app === s.id)).map(s => s.name) }, more: [...(boards.lead(full.get(work) || heads.get(work)) ? [TOOL(['self', ...others({ ai }).map(o => o.id)], Object.keys(route.KINDS), coordOf(spaceOf(full.get(work) || heads.get(work))).look)] : mayJobs(full.get(work) || heads.get(work)) ? [TOOL2(['self', ...others({ ai }).map(o => o.id)], Object.keys(route.KINDS), coordOf(spaceOf(full.get(work) || heads.get(work))).look)] : []), ...(hasWindowsHands() ? [bgHands.TOOL] : []), ...extra().map(x => ({ name: x.name, description: x.t.description, inputSchema: x.t.inputSchema }))] });
   // A chat moved while an AI works in it: that answer is finished with the space and folder it began in.
   const spaceOf = w => settings.spaces.find(s => s.id === (running.get(w?.id)?.sp ?? w?.sp)), checkOf = id => spaceOf(full.get(id) || heads.get(id))?.check || '';
   const hub = createHub(callTool, offer);
@@ -86,7 +91,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
   /* ---------- the board of a space, and the chat that holds its goal ---------- */
   // Whatever hands work on asks this, so that all of it follows the same rules and learns from the same results.
   const delegation = createDelegation({ store, pool: a => poolOf(a), model: (a, l, k) => modelFor(a, l, k), ready: a => ready(a), open: () => !closed }), inOrder = () => settings.order.filter(ready);
-  const poolOf = can => can.map(a => ({ ai: a, left: info[a].windows?.length ? Math.min(...info[a].windows.map(y => y.left ?? 100)) : undefined, web: !provider(a), pays: info[a].models.find(m => m.id === modelFor(a))?.cost === 'paid', model: (l, k) => modelFor(a, l, k) || '' }));
+  const poolOf = can => can.map(a => ({ ai: a, left: info[a].windows?.length ? Math.min(...info[a].windows.map(y => y.left ?? 100)) : undefined, web: canSearch(a), pays: info[a].models.find(m => m.id === modelFor(a))?.cost === 'paid', model: (l, k) => modelFor(a, l, k) || '' }));
   // Jobs that started by themselves stay with the AI of the chat while you want to be asked before AIs work with each other.
   const jobFor = w => w?.job && boards.of(w.job.sp)?.jobs.find(j => j.id === w.job.id), lonely = w => { const j = jobFor(w); return !!j && mineOnly(j); };
   const mineOnly = j => settings.relay === 'off' || (settings.relay === 'ask' && !!j.alone);
@@ -242,15 +247,18 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     const old = w.files.find(f => f.path === p);
     if (old) { if (by) old.by = by; } else w.files.push({ name: path.basename(p), path: p, by });
   }
+  const pasted = src => path.dirname(path.resolve(src)).toLowerCase() === path.resolve(data, 'pastes').toLowerCase() && /\.(png|jpe?g|gif|webp)$/i.test(src);
   // Copied next to the work so that every AI can open the same file. Never replaces one that is there.
   function attach(w, cwd, sources) {
     return sources.map(src => {
       let st; try { st = fs.statSync(src); } catch { throw new Error(`${path.basename(src)} is not there any more.`); }
       if (st.isDirectory()) throw new Error(`${path.basename(src)} is a folder. Attach files, or choose that folder for a space.`);
       if (path.dirname(src) === cwd) { addFile(w, src); return src; }
-      const { name, ext } = path.parse(src);
+      const { name, ext } = path.parse(src); let into = cwd;
+      // A picture you pasted is only for the AIs, so it stays out of your own files, and out of Git.
+      if (w.id && pasted(src)) { into = path.join(cwd, '.plait', 'pictures'); fs.mkdirSync(into, { recursive: true }); try { fs.writeFileSync(path.join(cwd, '.plait', '.gitignore'), '*\n', { flag: 'wx' }); } catch { /* it is there */ } }
       for (let n = 1; ; n++) {
-        const to = path.join(cwd, n === 1 ? name + ext : `${name} (${n})${ext}`);
+        const to = path.join(into, n === 1 ? name + ext : `${name} (${n})${ext}`);
         try { fs.copyFileSync(src, to, fs.constants.COPYFILE_EXCL); addFile(w, to); return to; } catch (e) { if (e.code !== 'EEXIST') throw e; }
       }
     });
@@ -314,13 +322,13 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
   }
   const given = w => { const cwd = folderFor(w); return [...new Set([...(spaceOf(w)?.shelf || []), ...w.files.filter(f => !f.by).map(f => path.relative(cwd, f.path))])].filter(f => !f.startsWith('..') && fs.existsSync(path.join(cwd, f))).slice(-10); };
   async function connect(w, ai, { consult, session, model, level, may, thread }) {
-    const light = !!consult || mode(w, ai) === 'light', cwd = folderFor(w), o = { cwd, model, light, consult, may, web: settings.web, run: !consult && !!running.get(w.id)?.run, effort: level === 'light' ? 'low' : settings.effort[ai], system: about(ai, light, w, consult), edits: settings.edits, session: session?.id, fork: session?.fork, files: online(ai) ? given(w) : [], room: info[ai].models.find(m => m.id === model)?.room, sees: online(ai) && info[ai].models.find(m => m.id === model)?.sees };
+    const light = !!consult || mode(w, ai) === 'light', cwd = folderFor(w), o = { cwd, model, ...(online(ai) && { no: info[ai].refused }), light, consult, may, web: settings.web, run: !consult && !!running.get(w.id)?.run, effort: level === 'light' ? 'low' : settings.effort[ai], system: about(ai, light, w, consult), edits: settings.edits, session: session?.id, fork: session?.fork, files: online(ai) ? given(w) : [], room: info[ai].models.find(m => m.id === model)?.room, sees: online(ai) && info[ai].models.find(m => m.id === model)?.sees };
     const sig = JSON.stringify([w.id, ai, cwd, model, light, o.effort, o.system, o.edits, o.web, o.run, consult ? 0 : offer({ work: w.id, ai })]), old = warm.get(ai);
     if (old && !consult) { clearTimeout(old.timer); warm.delete(ai); if (old.sig === sig && !old.dead && session?.id) return old; old.close(); }
     const p = online(ai), who = { work: w.id, ai, ...(consult && { aside: true, look: consult === 'agent' && !!mindOf(w), ...(thread && { thread }) }) };
     if (p) {
-      const tools = [...(consult && web && settings.web !== 'off' ? [PAGE] : []), ...offer(who)].map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } })); let job;
-      return { sig, dead: true, turn: (text, on) => { job = custom.run({ ...o, provider: { ...p, key: keys.get(p) }, text, tools, tool: (name, a) => callTool(who, name, a) }, on); return job.done; }, steer: async (text, heard, id) => !!await job?.steer(text, heard, id), unsteer: async id => !!await job?.unsteer(id), close: () => job?.stop() };
+      const tools = [...(consult && webOn() ? [PAGE, ...(web.search ? [SEARCH] : [])] : []), ...offer(who)].map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } })); let job;
+      return { sig, dead: true, turn: (text, on) => { job = custom.run({ ...o, ...(!consult && { jobs: back.of(w.id, ai) }), provider: { ...p, key: keys.get(p) }, text, tools, tool: (name, a) => callTool(who, name, a) }, on); return job.done; }, steer: async (text, heard, id) => !!await job?.steer(text, heard, id), unsteer: async id => !!await job?.unsteer(id), close: () => job?.stop() };
     }
     await programs?.updating?.(provider(ai)?.kind || ai); const pass = !consult || who.look || thread ? await hub.open(who) : null;
     const c = ais.connect(provider(ai)?.kind || ai, { ...o, hub: pass, light: light && ai === 'gemini' ? path.join(data, 'gemini-light') : light }), close = c.close;
@@ -404,20 +412,21 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       if (stale() || [...asks.values()].some(a => a.show.work === w.id) || (!into && h?.last > last)) { last = Date.now(); return; }
       const still = Date.now() - last; if (consult === 'agent') { if (still > STUCK && cur?.live) { stuck = true; open?.close(); } } else if (!consult && still > QUIET && !quiet && !h?.within) { quiet = true; emit('quiet', { id: w.id, at: last }); }
     }, 5000); watch.unref?.(); let open;
-    async function once(session) {
-      const model = into?.use && !info[ai].refused?.includes(into.use) ? into.use : modelFor(ai, level, into?.th ? into.kind : sort);
-      if (model === undefined) { r = { ok: false, error: online(ai) ? `${NAME[ai]} offers no model that can chat. Choose one in Settings, under Your AIs.` : `${NAME[ai]} refused every model it offers. Its plan may have ended.` }; return; }
+    const NOFREE = `${NAME[ai]} lets this key use none of its models for free. Turn on billing there, or use another key.`; let unpaid = false; async function once(session) {
+      const tried = into?.use && !info[ai].refused?.includes(into.use) ? into.use : modelFor(ai, level, into?.th ? into.kind : sort);
+      if (tried === undefined) { r = { ok: false, error: unpaid ? NOFREE : online(ai) ? `${NAME[ai]} offers no model that can chat. Choose one in Settings, under Your AIs.` : `${NAME[ai]} refused every model it offers. Its plan may have ended.` }; return; }
       let c;
-      try { c = await connect(w, ai, { consult, session, model, level, may, thread }); open = c; helper.add(c); if (!consult) helper.main = c; if (into?.th) lines.set(into.ref, c); await running.get(w.id)?.ready; /* the files as they were, before anything can change them */ const prompt = helper.stopped || into?.stopped ? null : await text(session); r = prompt === null || helper.stopped || into?.stopped ? { ok: false, error: 'Stopped.' } : await c.turn(prompt, on); } catch (e) { r = { ok: false, error: e.message, missing: e.missing }; }
+      try { c = await connect(w, ai, { consult, session, model: tried, level, may, thread }); open = c; helper.add(c); if (!consult) helper.main = c; if (into?.th) lines.set(into.ref, c); await running.get(w.id)?.ready; /* the files as they were, before anything can change them */ const prompt = helper.stopped || into?.stopped ? null : await text(session); r = prompt === null || helper.stopped || into?.stopped ? { ok: false, error: 'Stopped.' } : await c.turn(prompt, on); } catch (e) { r = { ok: false, error: e.message, missing: e.missing }; }
       r = outOf(ai, r); if (!consult) helper.main = null;
       helper.delete(c); if (into?.th) lines.delete(into.ref); count(ai, r.tokens); if (stuck) r = { ...r, ok: false, error: `${NAME[ai]} gave no sign for ten minutes.` };
       if (r.ok && !consult) keep(ai, c); else if (c) setTimeout(c.close, r.ok ? 5000 : 0);
-      if (r.refused && !any && !helper.stopped) { // the company decides this, so find one the plan does include
-        const name = info[ai].models.find(m => m.id === model)?.name || model; note ||= online(ai) ? `${name} cannot be used for chat here, so another model answered.` : model ? `Your plan does not include ${name}.` : `Your plan does not include ${NAME[ai]}’s usual model.`;
+      if (unpaid && !r.ok && / has no model yet\./.test(r.error)) r.error = NOFREE;
+      if (r.refused && !any && !helper.stopped) { const model = online(ai) && r.model || tried; // the company decides this, so find one the plan does include
+        const name = info[ai].models.find(m => m.id === model)?.name || String(model).replace(/^models\//, ''); unpaid ||= !!r.unpaid; note ||= r.unpaid ? `${name} is not in the free plan of this key, so another model answered.` : online(ai) ? `${name} cannot be used for chat here, so another model answered.` : model ? `Your plan does not include ${name}.` : `Your plan does not include ${NAME[ai]}’s usual model.`;
         setInfo(ai, { refused: [...new Set([...(info[ai].refused || []), model])] });
         return once(session);
       }
-      if (r.ok && info[ai].refused?.length && !into?.th && info[ai].fits !== model && (!level || level === 'standard')) setInfo(ai, { fits: model });
+      if (r.ok && info[ai].refused?.length && !into?.th && info[ai].fits !== tried && (!level || level === 'standard')) setInfo(ai, { fits: tried });
     }
     const old = consult ? undefined : w.sessions[at];
     const failed = () => !r.ok && !r.limit && !r.refused && !r.missing && !any && !helper.stopped;
@@ -719,7 +728,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       save(w);
       return 'Sent to the main chat. The main AI will pick it up right after you finish your reply. Briefly confirm to the user what you sent.';
     }
-    if (aside && name !== 'open_page' && !(look && name === 'recall')) throw new Error('Unknown tool');
+    if (aside && !['open_page', 'web_search'].includes(name) && !(look && name === 'recall')) throw new Error('Unknown tool');
     if (name === 'run_agents') {
       const can = settings.relay === 'off' ? [ai] : [ai, ...AIS.filter(x => x !== ai && ready(x))];
       if (a.tasks?.length > 8) throw new Error(`${a.tasks.length} parts are too many. Give at most 8, and send the rest when these are done.`);
@@ -801,7 +810,8 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     }
     if (name === 'automation') return automation(w, ai, a);
     if (name === 'apps' && apps) return useApp(w, ai, a);
-    if (name === 'open_page' && web && settings.web !== 'off') return openPage(w, ai, a, signal);
+    if (name === 'open_page' && webOn()) return openPage(w, ai, a, signal);
+    if (name === 'web_search' && webOn() && web.search) return searchWeb(w, ai, a);
     if (name === 'read_files' && settings.readers) return readFiles(w, ai, a, signal);
     if (name === 'see_screen' && web && settings.screen) {
       if (settings.edits !== 'full' && !(await approve(w, ai, { kind: 'tool', name: 'See your screen', detail: clip(String(a.why || ''), 200), full: `A picture of your main screen goes to ${NAME[ai]}, with everything that is visible on it. Plait’s own window is left out. Close anything private first.` }, null)).ok) throw new Error('The user said no.');
@@ -884,13 +894,32 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     const x = await pages.save(p, a.as, web?.pdf), at = path.join(cwd, f); addFile(w, at, ai); wrote(w, at); fs.writeFileSync(to, x); save(w);
     return `Saved in the working folder as ${f}. The user can open it from the chat. Do not repeat its text.`;
   }
+  // Your own search service, if you chose one. When a known one fails, DuckDuckGo steps in. An address of your own is never swapped, as it may be there to keep searches private.
+  let searchFault = ''; const searchKey = s => keys.get({ id: 'search', url: s.url }), faultOf = f => { if (f !== searchFault) { searchFault = f; emit('search', f); } };
+  async function searchBy(q) {
+    const s = settings.search, same = () => settings.search?.url === s.url; if (!s) return { L: await web.search(q) };
+    try { const L = await seek.search(s, searchKey(s), q); if (same()) faultOf(''); return { L }; }
+    catch (e) { if (same()) faultOf(e.message); if (s.kind === 'own') throw e; return { L: await web.search(q), note: `\n\n(${e.message} These results are from DuckDuckGo. The user can fix this in Settings, Web search.)` }; }
+  }
+  // Tried once before it is kept, so a wrong key shows at once.
+  async function saveSearch({ kind, url, key }) {
+    const at = seek.place({ kind, url }); key = String(key || '').trim() || searchKey(at) || ''; if (!key && kind !== 'own') throw new Error('Paste the key from its website first.');
+    const L = await seek.search(at, key, 'weather', { most: 3 }); if (closed) return 0;
+    keys.set({ id: 'search', url: at.url }, key); setSettings({ ...settings, search: at }); faultOf(''); return L.length;
+  }
+  function dropSearch() { keys.set({ id: 'search' }, ''); faultOf(''); setSettings({ ...settings, search: null }); }
+  async function searchWeb(w, ai, a) {
+    const q = String(a.query || '').replace(/\s+/g, ' ').trim().slice(0, 300); if (!q) throw new Error('Give words to search for.');
+    if (settings.edits !== 'full' && settings.web === 'ask' && !(await approve(w, ai, { kind: 'tool', name: 'Search the web', detail: '', full: q }, `${ai}|search`)).ok) throw new Error('The user said no.');
+    let L, note = ''; try { ({ L, note = '' } = await searchBy(q)); } catch (e) { const who = settings.relay === 'off' ? [] : AIS.filter(x => x !== ai && !provider(x) && ready(x)).map(x => slug(NAME[x])); throw new Error(`${e.message} Do not repeat it at once.${who.length ? ` If you have ask_ai, ask ${who.join(' or ')} to search for it instead.` : ''} Otherwise open a page you know with open_page, or tell the user that you could not search.`); }
+    return L.length ? L.map((x, i) => `${i + 1}. ${x.title}\n${x.url}\n${x.text}`).join('\n\n') + note : 'Nothing was found. Try fewer or other words.' + note;
+  }
   async function openPage(w, ai, a, signal) {
     let url; try { url = new URL(String(a.url)); } catch { throw new Error('That is not a full link.'); } if (!/^https?:$/.test(url.protocol) || url.username) throw new Error('Only web links can be opened.');
     const local = await web.isLocal(url.href); // this computer or the home network: a page there may show private things
     const at = Math.max(0, Math.floor(Number(a.start)) || 0);
     if (a.save && web.fetch) {
       if (settings.edits !== 'full' && !(await approve(w, ai, { kind: 'tool', name: 'Download file', detail: clip(String(a.filename || path.posix.basename(url.pathname) || url.hostname), 80), full: url.href }, local ? null : `${ai}|page|${url.host}`)).ok) throw new Error('The user said no.');
-      if (online(ai)) { w.segs.at(-1).m.push({ r: 'tool', name: 'Download file', t: url.href, at: Date.now() }); save(w); }
       const f = await web.fetch(url.href, { local });
       if (f.status >= 400) throw new Error(`The site answered with error ${f.status}.`);
       const cwd = folderFor(w), clean = s => String(s || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/^\.+|\.+$/g, '').trim().slice(0, 120);
@@ -907,7 +936,6 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       return note;
     }
     if (settings.edits !== 'full' && (local || settings.web === 'ask') && !(await approve(w, ai, { kind: 'tool', name: 'Open a page', detail: local ? 'This address is on your computer or home network.' : '', full: url.href }, `${ai}|page|${local ? url.href : url.host}`)).ok) throw new Error('The user said no.');
-    if (online(ai)) { w.segs.at(-1).m.push({ r: 'tool', name: 'Open a page', t: url.href, at: Date.now() }); save(w); }
     const p = await web.page(url.href, { look: !!a.look, local });
     const long = p.status >= 400 ? '' : await readPage(w, ai, a, { name: clip(p.title || url.hostname, 80), text: p.text, unit: p.pdf ? 'page' : 'text' }, signal);
     if (long) return `${p.title}\n${p.url}\n\n${long}\n(For its own text call open_page again with start 0 or any place up to ${p.text.length}, in characters.)${(p.links || []).length ? `\n\nLinks:\n${p.links.join('\n')}` : ''}`;
@@ -1397,17 +1425,17 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
   }
 
   return {
-    state: () => ({ settings, builtIn, services: SERVICES.map(({ url, gh, ...s }) => ({ ...s, can: !!url })), signing: apps?.now() || {}, servers: serverStates(), toolUpdates, works: [...heads.values()], boards: boards.list(), bin: binList(), info, spent: spent(), busy: [...running.keys()], asks: [...asks.values()].map(a => a.show), autos, chats: { claude: chats('claude'), chatgpt: chats('chatgpt'), gemini: chats('gemini') } }),
-    refresh, look, send: ({ thread, from, job, name, cwd, ...x }) => send(x), board: (sp, what, id, text) => boards.hand(String(sp), String(what), id, text), takeBack, tell, toMain, endThread, putAway,
+    state: () => ({ settings, search: searchFault, builtIn, services: SERVICES.map(({ url, gh, ...s }) => ({ ...s, can: !!url })), signing: apps?.now() || {}, servers: serverStates(), toolUpdates, works: [...heads.values()], boards: boards.list(), bin: binList(), info, spent: spent(), procs: back.list(), busy: [...running.keys()], asks: [...asks.values()].map(a => a.show), autos, chats: { claude: chats('claude'), chatgpt: chats('chatgpt'), gemini: chats('gemini') } }),
+    refresh, look, send: ({ thread, from, job, name, cwd, ...x }) => send(x), board: (sp, what, id, text) => boards.hand(String(sp), String(what), id, text), takeBack, tell, toMain, endThread, putAway, stopProc: id => back.stop(String(id)),
     // What every AI at work is doing at this moment, for the page that shows all of them.
     doingNow: () => [...running].map(([id, h]) => { const w = full.get(id); if (!w) return null; const L = w.segs.flatMap((s, i) => i < h.at[0] ? [] : i === h.at[0] ? s.m.slice(h.at[1]) : s.m), th = w.segs.flatMap(s => s.m).filter(m => m.th && (m.live || m.wait)), t = L.findLast(m => m.r === 'tool' && !m.kid), p = L.findLast(m => m.r === 'plan')?.list; return { id, ai: h.look?.ai || h.ai, at: h.since, last: h.last || h.since, tool: h.look ? th[0]?.step || null : t ? { name: t.name, t: clip(String(t.t || ''), 200) } : null, threads: h.look ? 0 : th.length, plan: p?.length ? [p.filter(x => x.state === 'done').length, p.length] : null }; }).filter(Boolean),
-    usageOf: days => usageOf({ store, heads: heads.values(), get, days }), routes: () => routes.BUILT.map(({ id, name, icon, ask, steps }) => ({ id, name, icon, ask, steps: steps.map(({ t, kind, review }) => ({ t, kind, review: !!review })) })), saveAuto, dropAuto, runAuto: id => runAuto(id), tick, forget(id) { const a = autos.find(x => x.id === id); if (a) { delete a.always; sayAutos(); } }, addProvider, saveServer, dropServer, checkServer, checkToolUpdates, updateTool, dropApp, addApp, setHands, async connectApp(id, install) { try { await connectApp(id, install === true); return { ok: true }; } catch (e) { if (e.need || e.no) return { need: e.need, no: e.no }; throw e; } }, cancelApp(id) { apps?.cancel(id); },
+    usageOf: days => usageOf({ store, heads: heads.values(), get, days }), routes: () => routes.BUILT.map(({ id, name, icon, ask, steps }) => ({ id, name, icon, ask, steps: steps.map(({ t, kind, review }) => ({ t, kind, review: !!review })) })), saveAuto, dropAuto, runAuto: id => runAuto(id), tick, saveSearch, dropSearch, forget(id) { const a = autos.find(x => x.id === id); if (a) { delete a.always; sayAutos(); } }, addProvider, saveServer, dropServer, checkServer, checkToolUpdates, updateTool, dropApp, addApp, setHands, async connectApp(id, install) { try { await connectApp(id, install === true); return { ok: true }; } catch (e) { if (e.need || e.no) return { need: e.need, no: e.no }; throw e; } }, cancelApp(id) { apps?.cancel(id); },
     serverText(id) { const s = settings.mcp.find(x => x.id === id); return s ? servers.line(s) : ''; },
     dropProvider(id) { const p = provider(id); if (!p) return; keys.set(p, ''); const list = settings.custom.map(c => c.id === id ? { id, name: c.name, hue: c.hue, gone: true } : c), { [id]: _c, ...compactOf } = settings.compactOf || {}; register(list); setSettings({ ...settings, custom: list, order: settings.order.filter(a => a !== id), spaces: settings.spaces.map(s => s.ai === id ? { ...s, ai: '' } : s), compactOf }); },
     async open(id) { viewing = id; if (isChat(id)) return showChat(id); emit('open', get(id)); },
     find: q => q.split(/\s+/).filter(x => /[\p{L}\p{N}]/u.test(x)).map(store.find),
     settings(s) {
-      const { custom: _, mcp: on, apps: _own, handVers: _hv, ...rest } = s, was = settings; // other AIs and tool versions are changed only through their own safe handlers
+      const { custom: _, mcp: on, apps: _own, handVers: _hv, search: _s, ...rest } = s, was = settings; // other AIs and tool versions are changed only through their own safe handlers
       if (rest.compact !== undefined && !fold.okMode(rest.compact)) rest.compact = settings.compact;
       if (rest.compactOf !== undefined) rest.compactOf = rest.compactOf && typeof rest.compactOf === 'object' && !Array.isArray(rest.compactOf) ? Object.fromEntries(Object.entries(rest.compactOf).filter(([, v]) => fold.okMode(v))) : {};
       settings = { ...settings, ...rest }; if (on) settings.mcp = settings.mcp.map(m => ({ ...m, on: on.find(x => x.id === m.id)?.on ?? m.on })); store.set('settings', settings); // a server's command is changed only through saveServer
@@ -1419,6 +1447,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       if (binMoved) sayBin();
       if (was.keep !== settings.keep) for (const s of settings.spaces) { const had = was.keep.filter(k => k.sp === s.id), has = settings.keep.filter(k => k.sp === s.id); if (had.length !== has.length || has.some((k, i) => k.id !== had[i].id)) learn(s.id); }
       for (const a of AIS) if ((was.models[a] || '') !== (settings.models[a] || '') && info[a].refused?.length) setInfo(a, { refused: info[a].refused.filter(m => m !== (settings.models[a] || '')) }); // chosen again: worth another try
+      for (const a of AIS) if (online(a) && (was.models[a] || '') !== (settings.models[a] || '') && info[a].limit) setInfo(a, { limit: null }); // there each model has a limit of its own
       if (settings.edits === 'full') for (const a of [...asks.values()]) if (!['question', 'auto', 'connect'].includes(a.show.kind) && !a.show.here) a.resolve({ ok: true }); // jobs for a normal chat always need a yes of their own
       boards.tick();
     },
@@ -1428,7 +1457,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     async edit(id, x) { if (isChat(id)) id = await adopt(id); const w = get(id), was = w.sp; for (const k of ['t', 'label', 'sp', 'due', 'statement']) if (typeof x[k] === 'string') w[k] = x[k]; if (typeof x.t === 'string') w.named = true; if (typeof x.pin === 'boolean') w.pin = x.pin; if (x.limit === null) { w.limit = null; delete w.resume; } if (typeof x.resume === 'boolean') { x.resume ? w.resume = true : delete w.resume; } if (Array.isArray(x.queue)) w.queue = (w.queue || []).filter((_, i) => x.queue.includes(i)); if (x.error === null) delete w.error; if (typeof x.sp === 'string') { learn(was); learn(w.sp); } save(w); if ((w.lead || (w.job && !loose(w.job.sp))) && was !== w.sp) { boards.gone(id, 'Its chat was moved to another place.'); boards.back(w); } if (was !== w.sp) { boards.left(id); boards.tick(); } return id; },
     remove(id) {
       const w = get(id), h = running.get(id);
-      gone.add(id); dead.add(w); heads.delete(id); stop(id);
+      gone.add(id); dead.add(w); heads.delete(id); stop(id); back.drop(id);
       if (h) { running.delete(id); emit('busy', [...running.keys()]); }
       full.delete(id);
       for (const s of w.segs) for (const m of s.m) if (m.live) { delete m.live; m.cut = true; }
@@ -1498,7 +1527,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       emit('works', [...heads.values()]); if (purged) sayBin(); return { added, updated };
     },
     wipe() {
-      for (const id of heads.keys()) { gone.add(id); measure.drop(id); }
+      for (const id of heads.keys()) { gone.add(id); measure.drop(id); back.drop(id); }
       for (const w of full.values()) dead.add(w);
       const had = running.size > 0;
       for (const id of [...running.keys()]) stop(id);
@@ -1554,7 +1583,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     async memory(sp, look) { if (!mindOf({ sp })) return null; if (look) learn(sp, 0); const m = await vault.map(sp); for (const n of m.nodes) if (n.kind === 'chat') n.ref.ais = [...new Set(heads.get(n.ref.work)?.segs.map(s => s.ai))]; return m; },
     async dropNote(sp, id) { const n = (await vault.notes(sp)).find(x => x.id === id); if (!n) return null; await vault.dropNote(sp, id); await notesOf(sp); return n; },
     async addNote(sp, n) { if (!mindOf({ sp })) return; await vault.note(sp, { text: String(n.text || ''), by: String(n.by || ''), about: String(n.about || ''), work: String(n.work || ''), ...(n.kind && { kind: n.kind }), ...(n.supersedes && { supersedes: String(n.supersedes) }) }); await notesOf(sp); },
-    close() { if (closed) return; clearInterval(clock); running.forEach(h => { h.stopped = true; h.aborts?.forEach(a => a.abort()); h.wake?.(); }); for (const w of full.values()) if (heads.has(w.id)) store.set('work:' + w.id, w); closed = true; boards.close(); bg.close(); live?.close(); apps?.close(); mcp.close(); learning.forEach(clearTimeout); vault?.close(); warm.forEach(c => { clearTimeout(c.timer); c.close(); }); sync?.close(); ais.killAll?.(); hub.close(); store.close(); },
+    close() { if (closed) return; clearInterval(clock); running.forEach(h => { h.stopped = true; h.aborts?.forEach(a => a.abort()); h.wake?.(); }); for (const w of full.values()) if (heads.has(w.id)) store.set('work:' + w.id, w); closed = true; boards.close(); back.close(); bg.close(); live?.close(); apps?.close(); mcp.close(); learning.forEach(clearTimeout); vault?.close(); warm.forEach(c => { clearTimeout(c.timer); c.close(); }); sync?.close(); ais.killAll?.(); hub.close(); store.close(); },
   };
 }
 module.exports = { createEngine, DEFAULTS };

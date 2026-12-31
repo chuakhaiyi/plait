@@ -139,14 +139,14 @@ function today() {
   return `<button class="today w" data-a="today" title="${esc(t('Tokens your AIs used through Plait today'))}"><span>${esc(t('Used today'))}</span><b>${esc(t('{n} tokens', { n: k(all) }))}</b>${strand(L.map(([a, n]) => [a, at, at += n / all * 100]))}</button>`;
 }
 // What is left on the plans. Wound up it is one line: each AI's mark, its percent and a short strand. Unwound it has names and today's tokens.
-let plansOpen = localStorage.plans === 'open'; const PEEK = 6;
-function peek(a, bare) {
+let plansOpen = localStorage.plans === 'open'; const PEEK = 3;
+function peek(a) {
   const x = info(a), l = outUntil(a), n = l ? 0 : tight(a)?.left, bad = l || ['missing', 'signin', 'error'].includes(x.state), word = l ? t('Out') : n !== undefined ? n + '%' : bad ? '!' : '';
-  return `<button class="pk ${a}${bad || n <= 15 ? ' low' : ''}${n === undefined || l ? ' none' : ''}" data-a="usage" data-v="${a}" title="${esc(meterSays(a))}" aria-label="${esc(meterSays(a))}"><span class="ai">${ic(a)}${bare || !word ? '' : `<b>${word}</b>`}</span>${strand(n ? [[a, 0, n]] : [])}</button>`;
+  return `<button class="pk ${a}${bad || n <= 15 ? ' low' : ''}${n === undefined || l ? ' none' : ''}" data-a="usage" data-v="${a}" title="${esc(meterSays(a))}" aria-label="${esc(meterSays(a))}"><span class="ai">${ic(a)}${!word ? '' : `<b>${word}</b>`}</span>${strand(n ? [[a, 0, n]] : [])}</button>`;
 }
 function plans() {
-  const all = order(), low = a => outUntil(a) || tight(a)?.left <= 15, L = plansOpen ? all : [...all.filter(low), ...all.filter(a => !low(a))], few = L.length > PEEK ? L.slice(0, PEEK - 1) : L, more = L.length - few.length, tip = plansOpen ? t('Show less') : t('Show names and today’s tokens');
-  return `<div class="left${plansOpen ? ' open' : ''}" id="left"><div class="ph1"><p class="cap w">${esc(t('Left on your plans'))}</p><div class="peek" ${plansOpen ? 'inert' : ''}>${few.map(a => peek(a, few.filter(b => outUntil(b) || tight(b)).length > 3)).join('')}${more ? `<button class="pk" data-a="plans" title="${esc(t('{n} more', { n: more }))}">+${more}</button>` : ''}</div><button class="b ico" data-a="plans" aria-expanded="${plansOpen}" aria-label="${esc(t('Left on your plans'))}" title="${esc(tip)}">${ic('chev')}</button></div><div class="pfull"${plansOpen ? '' : ' inert'}><div><div class="plans">${all.map(meter).join('')}</div>${today()}</div></div></div>`;
+  const all = order(), low = a => outUntil(a) || tight(a)?.left <= 15, rank = a => low(a) ? 0 : tight(a) ? 1 : 2, L = plansOpen ? all : [...all].sort((a, b) => rank(a) - rank(b)), few = L.slice(0, PEEK), more = L.length - few.length, tip = plansOpen ? t('Show less') : t('Show names and today’s tokens');
+  return `<div class="left${plansOpen ? ' open' : ''}" id="left"><div class="ph1"><p class="cap w">${esc(t('Left on your plans'))}</p><div class="peek" ${plansOpen ? 'inert' : ''}>${few.map(peek).join('')}${more ? `<button class="pk more" data-a="plans" title="${esc(t('{n} more', { n: more }))}">+${more}</button>` : ''}</div><button class="b ico" data-a="plans" aria-expanded="${plansOpen}" aria-label="${esc(t('Left on your plans'))}" title="${esc(tip)}">${ic('chev')}</button></div><div class="pfull"${plansOpen ? '' : ' inert'}><div><div class="plans">${all.map(meter).join('')}</div>${today()}</div></div></div>`;
 }
 // The chats of a space, unfolded below it. Which ones are open is kept for next time.
 let unfolded = new Set(); try { unfolded = new Set(JSON.parse(localStorage.unfolded || '[]')); } catch { /* all closed */ } let justOpened = '';
@@ -249,6 +249,7 @@ function stepsText(L) {
     read: () => own === 1 ? t('Read 1 file') : t('Read {n} files', { n: own }),
     look: () => own === 1 ? t('Looked at 1 picture') : t('Looked at {n} pictures', { n: own }),
     write: () => own === 1 ? t('Changed 1 file') : t('Changed {n} files', { n: own }),
+    watch: () => t('Checked on a command'), halt: () => t('Stopped a command'),
     run: () => L.length === 1 ? t('Ran 1 command') : t('Ran {n} commands', { n: L.length }),
     find: () => t('Searched the files'),
     web: () => t('Searched the web'),
@@ -327,8 +328,8 @@ function askCard(a) {
       : a.tasks.some(task => task.files?.length)
         ? t('They can write only the files shown, and run no commands.')
         : t('None of them can change your files.');
-    const canRead = !a.jobs && a.tasks.some(task => BUILT.includes(task.ai))
-      ? ' ' + t('{ais} can read this work’s folder and search the web.', { ais: [...new Set(a.tasks.map(task => task.ai).filter(x => BUILT.includes(x)))].map(x => AI[x]).join(', ') })
+    const webs = x => BUILT.includes(x) || (S.settings.web !== 'off' && S.settings.custom.some(c => c.id === x && !c.kind)), canRead = !a.jobs && a.tasks.some(task => webs(task.ai))
+      ? ' ' + t('{ais} can read this work’s folder and search the web.', { ais: [...new Set(a.tasks.map(task => task.ai).filter(webs))].map(x => AI[x]).join(', ') })
       : '';
     const startLabel = a.here ? (a.tasks.length === 1 ? t('Start this job') : t('Start these jobs')) : t('Start');
     return `<section class="hand ${a.ai}" aria-label="${esc(t('Permission'))}"><h2>${esc(head)}</h2><ul class="team">${a.tasks.map(task => `<li><details><summary>${task.any ? `<span class="soft">${ic('coord')} ${esc(t('Plait picks'))}</span>` : nm(task.ai)}<span>${esc(task.title)}<small>${[task.model ? esc(task.model) : task.level === 'light' ? esc(t('Small model')) : task.level === 'heavy' ? esc(t('Strong model')) : '', task.files?.length ? esc(t('writes {files}', { files: task.files.join(', ') })) : esc(t('only reads')), task.after?.length ? esc(t('after {jobs}', { jobs: task.after.join(', ') })) : '', task.review ? esc(t('then reviewed by another AI')) : ''].filter(Boolean).join(' · ')}</small></span>${ic('chev', 'chev')}</summary><p>${esc(task.brief)}</p></details></li>`).join('')}</ul><p class="soft">${esc([lead, more].filter(Boolean).join(' '))}${esc(canRead)}</p><div class="acts"><button class="b go" data-a="yes" data-v="${a.id}">${esc(startLabel)}</button>${a.canAlways ? `<button class="b up" data-a="always" data-v="${a.id}" title="${esc(t('For threads that only read'))}">${esc(t('Always in this chat'))}</button>` : ''}<button class="b" data-a="no" data-v="${a.id}">${esc(a.here ? t('Do it here') : a.jobs ? t('Not now') : t('Do it without them'))}</button></div></section>`;
@@ -343,10 +344,11 @@ function askCard(a) {
   return `<section class="hand ${a.to || a.ai}" aria-label="${esc(t('Permission'))}"><h2>${relay ? esc(t('{ai} wants to ask {to}', { ai: AI[a.ai], to: AI[a.to] })) : esc(t('{ai} wants to use: {name}', { ai: AI[a.ai], name: tMsg(a.name) }))}</h2>${a.detail && a.detail !== a.full ? `<p class="soft">${esc(tMsg(a.detail))}</p>` : ''}${a.diff?.length ? `${a.diff.map(diffView).join('')}<details class="raw"><summary class="soft">${esc(t('Exactly what it sends'))}${ic('chev', 'chev')}</summary><pre>${esc(a.full)}</pre></details>` : `<pre>${esc(a.full)}</pre>`}${relay ? `<p class="soft">${esc(t('This text goes to {to} and uses that plan.', { to: AI[a.to] }))}</p>` : ''}<div class="acts"><button class="b go" data-a="yes" data-v="${a.id}" title="${esc(t('Allow once'))}" data-key="Alt Y">${esc(t('Allow once'))}</button>${a.canAlways ? `<button class="b up" data-a="always" data-v="${a.id}">${esc(scopeLabel)}</button>` : ''}<button class="b" data-a="no" data-v="${a.id}" title="${esc(t("Don't allow"))}" data-key="Alt N">${esc(t("Don't allow"))}</button></div></section>`;
 }
 function limitCard(w) {
-  const next = order().filter(a => a !== w.limit.ai && usable(a)), n = pick.next || next[0];
-  const selfB = w => w.limit.resets ? `<button class="b ${w.resume ? '' : 'up'}" data-a="later" aria-pressed="${!!w.resume}">${ic('sync')}${esc(t(w.resume ? 'Will continue by itself. Cancel' : 'Continue by itself then'))}</button>` : '';
-  if (!n) return `<section class="hand"><h2>${esc(t('{ai} has reached its limit {until}', { ai: AI[w.limit.ai], until: until(w.limit) }))}</h2><p class="soft">${esc(t('No other AI is ready. Connect one in the sidebar, or wait.'))}</p><div class="acts">${selfB(w)}<button class="b up" data-a="wait">${ic('clock')}${esc(t('Wait'))}</button></div></section>`;
-  return `<section class="hand ${n}" aria-label="${esc(t('Continue with another AI'))}"><h2>${esc(t('{ai} is out {until}. Continue with {next}?', { ai: AI[w.limit.ai], until: until(w.limit), next: AI[n] }))}</h2><p class="soft">${esc(tight(n) ? t('Next in your order, {n}% of its plan left. It can open the same files.', { n: tight(n).left }) : t('Next in your order. It can open the same files.'))}</p><textarea id="brief" aria-label="${esc(t('Brief for the next AI'))}"></textarea><p class="soft" id="briefN"></p><div class="acts"><button class="b go" data-a="cont" data-v="${n}">${ic(n)}${esc(t('Continue with {ai}', { ai: AI[n] }))}</button>${selfB(w)}<button class="b up" data-a="wait">${ic('clock')}${esc(t('Wait for {ai}', { ai: AI[w.limit.ai] }))}</button>${next.filter(a => a !== n).map(a => `<button class="b" data-a="nextai" data-v="${a}">${esc(t('Use {ai} instead', { ai: AI[a] }))}</button>`).join('')}</div></section>`;
+  const next = order().filter(a => a !== w.limit.ai && usable(a)), n = next.includes(pick.next) ? pick.next : next[0], rest = next.filter(a => a !== n);
+  const selfB = w => w.limit.resets ? `<button class="b ${w.resume ? '' : 'up'}" data-a="later" aria-pressed="${!!w.resume}" title="${esc(t(w.resume ? 'Will continue by itself. Cancel' : 'Continue by itself then'))}">${ic('sync')}<span>${esc(t(w.resume ? 'Will continue by itself. Cancel' : 'Continue by itself then'))}</span></button>` : '';
+  const said = w.limit.said ? `<details class="raw said"><summary class="soft">${esc(t('What {ai} answered', { ai: AI[w.limit.ai] }))}${ic('chev', 'chev')}</summary><pre>${esc(w.limit.said)}</pre></details>` : '';
+  if (!n) return `<section class="hand"><h2>${esc(t('{ai} has reached its limit {until}', { ai: AI[w.limit.ai], until: until(w.limit) }))}</h2><p class="soft">${esc(t('No other AI is ready. Connect one in the sidebar, or wait.'))}</p>${said}<div class="acts one">${selfB(w)}<button class="b up" data-a="wait" title="${esc(t('Wait'))}">${ic('clock')}<span>${esc(t('Wait'))}</span></button></div></section>`;
+  return `<section class="hand ${n}" aria-label="${esc(t('Continue with another AI'))}"><h2>${esc(t('{ai} is out {until}. Continue with {next}?', { ai: AI[w.limit.ai], until: until(w.limit), next: AI[n] }))}</h2><p class="soft">${esc(n !== next[0] ? (tight(n) ? t('{n}% of its plan left', { n: tight(n).left }) : '') : tight(n) ? t('Next in your order, {n}% of its plan left. It can open the same files.', { n: tight(n).left }) : t('Next in your order. It can open the same files.'))}</p><textarea id="brief" aria-label="${esc(t('Brief for the next AI'))}"></textarea><p class="soft" id="briefN"></p>${said}<div class="acts one"><span class="split"><button class="b go" data-a="cont" data-v="${n}" title="${esc(t('Continue with {ai}', { ai: AI[n] }))}">${ic(n)}<span>${esc(t('Continue with {ai}', { ai: AI[n] }))}</span></button>${rest.length ? `<button class="b go" data-a="otherAi" aria-haspopup="true" aria-label="${esc(t('Choose another AI'))}" title="${esc(t('Choose another AI'))}">${rest.slice(0, 3).map(a => ic(a)).join('')}${ic('chev', 'chev')}</button>` : ''}</span>${selfB(w)}<button class="b up" data-a="wait" title="${esc(t('Wait for {ai}', { ai: AI[w.limit.ai] }))}">${ic('clock')}<span>${esc(t('Wait for {ai}', { ai: AI[w.limit.ai] }))}</span></button></div></section>`;
 }
 async function fillBrief(w, ai) { const c = await plait.preview(w.id, ai); if (!$('brief')) return; $('brief').value = c.brief; $('briefN').textContent = c.older ? (c.count === 1 ? t('Sent with the last message and notes on {older} older ones, about {tokens} tokens.', { older: c.older, tokens: k(c.tokens) }) : t('Sent with the last {count} messages and notes on {older} older ones, about {tokens} tokens.', { count: c.count, older: c.older, tokens: k(c.tokens) })) : (c.count === 1 ? t('Sent with the last message, about {tokens} tokens.', { tokens: k(c.tokens) }) : t('Sent with the last {count} messages, about {tokens} tokens.', { count: c.count, tokens: k(c.tokens) })); }
 
@@ -354,7 +356,7 @@ async function fillBrief(w, ai) { const c = await plait.preview(w.id, ai); if (!
 let shell = '';
 function draw(enter) {
   const seats = enter ? null : seatsNow(); nav(); const m = $('main'), st = $('stage'), was = $('ask') && draw.page, at = $('ask')?.selectionStart, had = document.activeElement?.id === 'ask', y = m.scrollTop, low = m.scrollHeight - m.scrollTop - m.clientHeight < 90;
-  const oldBrief = !enter && $('brief')?.value;
+  const oldBrief = !enter && $('brief')?.value, oldN = $('briefN')?.textContent;
   if (R.v === 'work' && !work()) R = { v: 'home' };
   if (R.v === 'vault' && !memory.has(space(R.id))) R = space(R.id) ? { v: 'space', id: R.id } : { v: 'home' };
   if (R.v !== 'work') { side.leave(); shell = ''; } memory.leave();
@@ -393,7 +395,7 @@ function draw(enter) {
     const atNow = $('now') && !thought[w.id] ? stepNow(w) : [];
     w.segs.forEach((s, i) => { sync(says[i], body(s, i, skip, i === lySeg ? lyIdx : -1, atNow)); skip -= s.m.length; }); coord.fill(); teams.paint(); // after the messages are there, because the frames for jobs are in them
     if (early) requestIdleCallback(() => { if (R.v !== 'work' || R.id !== w.id) return; const up = m.scrollHeight - m.scrollTop, end = up - m.clientHeight < 90; draw(); m.scrollTop = end ? 1e7 : m.scrollHeight - up; if (end) requestAnimationFrame(() => { m.scrollTop = 1e7; }); }, { timeout: 500 });
-    longs.keep(); threads.paint(); paintNow(); side.draw(); if (out && !oldBrief) fillBrief(w, pick.next || document.querySelector('[data-a=cont]')?.dataset.v || w.limit.ai);
+    longs.keep(); threads.paint(); paintNow(); side.draw(); if (oldBrief && oldN && $('briefN') && !$('briefN').textContent) $('briefN').textContent = oldN; if (out && !oldBrief) fillBrief(w, pick.next || document.querySelector('[data-a=cont]')?.dataset.v || w.limit.ai);
   }
   const box = $('ask'); if (box && (was !== page() || !box.value)) box.value = draft().t; draw.page = page();
   if (enter) { unfind(); $('slash').classList.remove('open'); m.firstElementChild.classList.add('in'); m.scrollTop = R.v === 'work' ? 1e7 : 0; if (R.v === 'work') { requestAnimationFrame(() => { m.scrollTop = 1e7; }); $('ask')?.focus({ preventScroll: true }); } }
@@ -580,7 +582,8 @@ const act = {
   },
   unrecall() { const r = redoing(); if (r) putDraft({ t: r.t, f: r.f }); },
   async unwait(v) { const w = work(), q = w.queue[+v]; try { await plait.edit(w.id, { queue: w.queue.map((_, i) => i).filter(i => i !== +v), error: null }); await plait.send({ id: w.id, ai: q.ai, text: q.text, files: q.files }); dropAi(w.id); } catch (e) { oops(e); } },
-  nextai(v) { pick.next = v; draw(); }, wait() { plait.edit(R.id, { limit: null }); }, clearErr() { plait.edit(R.id, { error: null }); },
+  // Every other AI that could go on, in a list of its own, so the card keeps its size however many there are.
+  otherAi(v, el) { const w = work(), now = el.previousElementSibling.dataset.v; pop(el, `<p class="lbl">${esc(t('Who goes on?'))}</p>${order().filter(a => a !== w.limit?.ai && a !== now && usable(a)).map(a => op(a, `<span class="ai ${a}">${ic(a)}</span>`, esc(AI[a]), tight(a) ? t('{n}% of its plan left', { n: tight(a).left }) : '')).join('')}`, a => { shut(); pick.next = a; draw(); }); }, wait() { plait.edit(R.id, { limit: null }); }, clearErr() { plait.edit(R.id, { error: null }); },
   async cont(v) { const id = R.id, text = $('brief').value, was = keptAi(id); pick = {}; dropAi(id); fresh = true; try { await plait.send({ id, ai: v, text: t('Continue this work.') + '\n\n' + text }); } catch (e) { if (was) keepAi(id, was); oops(e); } },
   async retry() { const w = work(), m = w.segs.at(-1).m.findLast(m => m.r === 'you' && !m.btw); try { await plait.send({ id: w.id, ai: plan().ai, text: cutOff(w) ? 'Your answer broke off. Continue exactly where you stopped. Check the files first if you were changing any.' : m.t }); dropAi(w.id); } catch (e) { oops(e); } },
   undo() { $('toast').classList.remove('on'); toast.undo?.(); toast.undo = null; },
@@ -716,10 +719,12 @@ plait.on((type, d) => {
     } else if (R.v === 'bin') nav();
     return;
   }
+  if (type === 'procs') { const n = L => (L || []).filter(p => p.work === R.id).length, was = n(S.procs); S.procs = d; if (R.v === 'work' && n(d) !== was) draw(); else side.soon(); return; }
   if (type === 'bin') { S.bin = d; if (R.v === 'bin') draw(); else { nav(); if (R.v === 'settings') part('data'); } return; }
   if (type === 'chats') { S.chats[d.ai] = d.list; if (R.v === 'chats' || (R.v === 'home' && !$('ask')?.value)) draw(); else nav(); return; }
   if (type === 'works') { works = new Map(d.map(w => [w.id, w])); if (!d.length) clearAis(); else pruneAis(); stale(); if (fixed()) nav(); else draw(); return; }
   if (type === 'settings') { S.settings = d; applyLook(); stale(); if (R.v === 'settings') { nav(); part('ais'); } else draw(); return; }
+  if (type === 'search') { S.search = d; if (R.v === 'settings') part('ais'); if (d) toast(tMsg(d)); return; }
   if (type === 'update') { S.update = d; if (R.v === 'settings') part('about'); if (d.state === 'ready') toast(t('Plait {version} is ready.', { version: d.version }), () => plait.installUpdate(), t('Restart now')); return; }
   if (type === 'joining') return joinNews(d);
   if (type === 'context') return gauge.news(d.id);

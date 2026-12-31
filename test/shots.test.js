@@ -22,6 +22,12 @@ test('only pictures are served', async t => {
   const d = tmp(t); fs.writeFileSync(path.join(d, 'a.png'), png(4, 4)); fs.writeFileSync(path.join(d, 'a.txt'), 'x'); const go = serve((w, x) => path.join(d, x.f || x.s)), ask = q => go({ url: `plait-pic://p/?w=1&${q}` });
   const r = ask('f=a.png'); assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'image/png'); assert.equal(ask('f=a.txt').status, 404); assert.equal(ask('f=none.png').status, 404);
 });
+test('a pasted picture stays out of the folder of the user, and a chosen one is copied as before', async t => {
+  const dir = tmp(t), root = path.join(dir, 'files'), store = createStore(path.join(dir, 't.db')), src = path.join(dir, 'pastes', 'Pasted picture.png'), own = path.join(dir, 'mine.png'); fs.mkdirSync(path.dirname(src)); for (const f of [src, own]) fs.writeFileSync(f, png(4, 4));
+  const ais = { info: async () => ({ state: 'ready', windows: [], commands: [], models: [], mcp: [], plugins: [] }), connect: () => ({ dead: true, async turn(text, on) { on.session('s'); on.text('ok'); return { ok: true, tokens: { in: 1, cached: 0, out: 1 } }; }, close() {} }) };
+  const engine = createEngine({ store, ais, custom, createHub, keys: { get: () => '', set() {} }, data: dir, root, emit() {} }), id = await engine.send({ ai: 'claude', text: 'look', files: [src, own] }); for (let i = 0; engine.state().busy.length && i < 400; i++) await new Promise(r => setTimeout(r, 10));
+  const w = store.get('work:' + id), at = path.dirname(w.files.find(f => f.name === 'mine.png').path); assert.deepEqual(fs.readdirSync(at).filter(f => /png$/.test(f)), ['mine.png']); assert.ok(fs.existsSync(path.join(at, '.plait', 'pictures', 'Pasted picture.png'))); assert.equal(fs.readFileSync(path.join(at, '.plait', '.gitignore'), 'utf8'), '*\n'); assert.ok(!w.segs[0].m.some(m => m.r === 'files'), 'it is not a change of the AI'); engine.close();
+});
 test('an answer keeps the pictures of its tools, its text and its folder, each once', async t => {
   const dir = tmp(t), store = createStore(path.join(dir, 't.db')), root = path.join(dir, 'files'), one = png(8, 6, 10), two = png(8, 6, 20), three = png(8, 6, 30);
   const ais = { info: async () => ({ state: 'ready', windows: [], commands: [], models: [], mcp: [], plugins: [] }), connect: (ai, o) => ({ dead: true, async turn(text, on) {

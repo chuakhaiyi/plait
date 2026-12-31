@@ -1,4 +1,4 @@
-/* global join, PROG, modelName, kindOf, BUILT, HUE, sure, $, esc, S, plait, AI, I, ic, nm, info, tight, k, clip, connectText, skillList, saveSettings, todayTokens, outUntil, until, clock, draw, nav, toast, oops, reduced, applyLook, works, t, tMsg, locale, LANGS */
+/* global rule, MARKS, join, PROG, modelName, kindOf, BUILT, HUE, sure, $, esc, S, plait, AI, I, ic, nm, info, tight, k, clip, connectText, skillList, saveSettings, todayTokens, outUntil, until, clock, draw, nav, toast, oops, reduced, applyLook, works, t, tMsg, locale, LANGS */
 // The settings page. Every control is named by its place in S.settings, for example "load.claude".
 const SECTIONS = [['ais', 'Your AIs'], ['together', 'Working together'], ['skills', 'Skills'], ['ask', 'Permissions'], ['write', 'Writing messages'], ['alerts', 'Notifications'], ['look', 'Look'], ['sync', 'Chat sync'], ['data', 'Your data'], ['keys', 'Shortcuts'], ['about', 'About']];
 let spot = 'ais', openAi = '', facts = null;
@@ -88,7 +88,7 @@ const CREDITS = [
   ['graphify', 'The idea of a memory for each space. By Safi Shamsi and contributors, open source under the Apache-2.0 licence.', 'https://github.com/Graphify-Labs/graphify'],
 ];
 const PARTS = {
-  ais: () => `<p class="lead">${esc(t('The first one answers new work. When it is out or turned off, the next one is offered. Drag to reorder.'))}</p><ul id="ais" class="sort">${S.settings.order.map(aiCard).join('')}</ul><button class="b up addai" data-a="provider">${ic('plus')}${esc(t('Add another AI'))}</button>
+  ais: () => `<p class="lead">${esc(t('The first one answers new work. When it is out or turned off, the next one is offered. Drag to reorder.'))}</p><ul id="ais" class="sort">${S.settings.order.map(aiCard).join('')}</ul><button class="b up addai" data-a="provider">${ic('plus')}${esc(t('Add another AI'))}</button>${searchLine()}
     <div class="set tall"><div><b>${esc(t('What every AI should know about you'))}</b><p>${esc(t('Added to every AI’s instructions, so keep it short.'))}</p></div><textarea class="fld" data-text="about" rows="3" maxlength="2000" placeholder="${esc(t('For example: I study biology. Keep answers short and show your sources.'))}" aria-label="${esc(t('What every AI should know about you'))}">${esc(S.settings.about)}</textarea></div>`,
   together: () => line(esc(t('AIs asking each other')), esc(t('One AI can put a question to another. It uses both plans.')), seg('relay', [['ask', t('Ask me')], ['allow', t('Always allow')], ['off', t('Off')]]))
     + line(esc(t('How much the next AI gets')), esc(t('When you switch, it gets the newest messages whole and short notes on the older ones. It can look up the rest.')), seg('history', [['short', t('Short')], ['normal', t('Normal')], ['long', t('Long')]]))
@@ -176,7 +176,7 @@ const setAct = {
   jump(v) { mark(v); spy.hold = Date.now() + 700; $('set-' + v).scrollIntoView({ behavior: reduced.matches || S.settings.still ? 'auto' : 'smooth', block: 'start' }); },
   windowsAlerts() { plait.windowsAlerts(); }, installUpdate() { plait.installUpdate(); }, checkUpdate() { plait.checkUpdate().catch(oops); },
   async dropai(v) { if (await sure(t('Remove {ai}?', { ai: AI[v] }), t('Its key is deleted. Your old conversations with it are kept.'), t('Remove'), true)) plait.dropProvider(v); },
-  provider,
+  provider, searchWith,
   plainLook() { Object.assign(S.settings, { tint: 240, tintc: '1', accent: 195, depth: '1', hues: {} }); changed('theme'); },
   mark(a, el) {
     const now = Object.keys(MARKS).find(k => MARKS[k] === I[a]), by = k => S.settings.order.find(x => x !== a && AI[x] && I[x] === MARKS[k]), i = BUILT.includes(a) ? a : SPARE[S.settings.custom.findIndex(c => c.id === a) % SPARE.length];
@@ -228,7 +228,7 @@ function provider(id) {
     <label class="lbl" for="pn">${esc(t('Name'))}</label><input class="fld" id="pn" maxlength="30" value="${esc(p.name)}" required>
     <div class="lbl">${esc(t('Colour'))}</div><div class="grid" id="ph">${dots()}</div><p class="note" id="pe" role="alert"></p>
     <div class="acts"><button class="b go acc" value="yes">${esc(id ? t('Save') : t('Add'))}</button>${id ? '' : `<button type="button" class="b" data-back>${esc(t('Back'))}</button>`}<button type="button" class="b" data-close>${esc(t('Cancel'))}</button></div></form>`; d.querySelector('.go').focus(); };
-  const list = () => { const i = x => PRESET.indexOf(x); d.innerHTML = `<h2>${esc(t('Add another AI'))}</h2><div class="lbl">${esc(t('Free'))}</div><div class="frees">${PRESET.filter(x => x[2]).map(x => `<button type="button" class="op" data-pre="${i(x)}"><span>${esc(x[0])}<small>${esc(t(x[2]))}</small></span>${ic('chev', 'chev')}</button>`).join('')}</div><div class="lbl">${esc(t('With your own key'))}</div><div class="pre">${PRESET.filter(x => !x[2]).map(x => `<button type="button" class="b up" data-pre="${i(x)}">${esc(x[0] === 'Something else' ? t(x[0]) : x[0])}</button>`).join('')}</div><p class="soft hintx">${esc(t('These charge your account with them, separate from any chat subscription.'))}</p><div class="acts"><button type="button" class="b" data-close>${esc(t('Cancel'))}</button></div>`; };
+  const list = () => { const i = x => PRESET.indexOf(x); d.innerHTML = `<h2 class="threadh">${esc(t('Add another AI'))}${rule}</h2><div class="lbl">${esc(t('Free'))}</div><div class="frees">${PRESET.filter(x => x[2]).map(x => `<button type="button" class="op" data-pre="${i(x)}"><span>${esc(x[0])}<small>${esc(t(x[2]))}</small></span>${ic('chev', 'chev')}</button>`).join('')}</div><div class="lbl">${esc(t('With your own key'))}</div><div class="pre">${PRESET.filter(x => !x[2]).map(x => `<button type="button" class="b up" data-pre="${i(x)}">${esc(x[0] === 'Something else' ? t(x[0]) : x[0])}</button>`).join('')}</div><p class="soft hintx">${esc(t('These charge your account with them, separate from any chat subscription.'))}</p><div class="acts"><button type="button" class="b" data-close>${esc(t('Cancel'))}</button></div>`; };
   d.onclick = e => {
     const b = e.target.closest('button'); if (e.target === d || b?.hasAttribute('data-close')) return d.close(); if (!b) return;
     if (b.dataset.pre) { const x = PRESET[b.dataset.pre]; p.name = x[0] === 'Something else' ? '' : x[0]; p.url = x[1]; p.kind = x[0] === 'OpenCode' ? 'opencode' : undefined; p.kind ? own() : form(); } else if (b.hasAttribute('data-back')) list(); else if (b.dataset.h) { hue = +b.dataset.h; $('ph').innerHTML = dots(); }
@@ -237,7 +237,34 @@ function provider(id) {
     e.preventDefault(); e.stopPropagation();
     try { const n = await plait.addProvider({ id: id || undefined, name: $('pn').value, hue, ...(p.kind ? { kind: p.kind } : { url: $('pu').value, key: $('pk').value, model: $('pm').value }) }); d.close(); openAi = n; part('ais'); if (p.kind && !id) { await plait.refresh(n); if (info(n).state === 'missing') join(n, 'install'); } } catch (x) { $('pe').textContent = tMsg(String(x.message).replace(/^Error invoking remote method '\w+': (Error: )?/, '')); }
   };
-  id ? p.kind ? own() : form() : list(); d.showModal();
+  id ? p.kind ? own() : form() : list(); d.tabIndex = -1; d.showModal(); if (!id) d.focus();
+}
+/* ---------- searching the web, for AIs at an address ---------- */
+// name, what it costs, where its key is made. Amounts checked on 31 December 2026.
+const SEEK = { tavily: ['Tavily', '1,000 free searches a month. No card needed.', 'https://app.tavily.com'], brave: ['Brave Search', '$5 of free searches a month, about 1,000. Needs a card.', 'https://api-dashboard.search.brave.com/app/keys'], exa: ['Exa', '$10 of free searches a month. It may ask for a card.', 'https://dashboard.exa.ai/api-keys'], serper: ['Serper', 'Results from Google. 2,500 free searches, no card needed.', 'https://serper.dev/api-key'], own: ['Another service', 'Your own address, such as SearXNG or SerpApi.'] };
+const SEEKMARK = { '': ['feather', 45], tavily: ['comet', 265], brave: ['flame', 30], exa: ['spiral', 235], serper: ['eye', 150], own: ['planet', 310] }; // a strand and a colour for each, as the AIs have
+const seekTag = (k, name) => `<span class="ai sk" style="--h:${SEEKMARK[k][1]}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${MARKS[SEEKMARK[k][0]]}"/></svg><span class="w">${esc(name)}</span></span>`;
+const seekName = s => !s ? 'DuckDuckGo' : s.kind === 'own' ? s.url.replace(/^https?:\/\//, '').split(/[/?]/)[0] : SEEK[s.kind][0];
+const searchLine = () => { const s = S.settings.search; return `<div class="set"><div><b>${esc(t('Web search'))}</b><p>${esc(t('For the AIs you add with an address or key. Claude, ChatGPT, Gemini and OpenCode search with their own tools.'))}</p>${s && S.search ? `<p class="seekbad" role="status">${ic('warn')}<span>${esc(tMsg(S.search))}${s.kind === 'own' ? '' : ' ' + esc(t('DuckDuckGo is used until it works again.'))}</span></p>` : ''}</div><div class="ctl"><span class="seekn" title="${esc(seekName(s))}">${seekTag(s?.kind || '', seekName(s))}</span><button class="b up" data-a="searchWith" aria-label="${esc(t('Change web search'))}">${esc(t('Change'))}</button></div></div>`; };
+function searchWith() {
+  const d = $('prov'), now = S.settings.search; let kind;
+  const row = (k, name, about) => `<button type="button" class="op" data-seek="${k}"${(now?.kind || '') === k ? ' aria-current="true"' : ''}><span>${seekTag(k, name)}<small>${esc(about)}</small></span>${(now?.kind || '') === k ? `<b class="inuse">${ic('ok')}${esc(t('In use'))}</b>` : k ? ic('chev', 'chev') : ''}</button>`;
+  const list = () => { d.innerHTML = `<h2 class="threadh">${esc(t('Web search'))}${rule}</h2><p class="soft">${esc(t('DuckDuckGo works without a key, but sometimes turns automatic searches away. A key of your own is steadier.'))}</p><div class="frees seeks">${row('', 'DuckDuckGo', t('No key needed'))}</div><div class="lbl">${esc(t('With your own key'))}</div><div class="frees seeks">${Object.entries(SEEK).map(([k, x]) => row(k, k === 'own' ? t(x[0]) : x[0], t(x[1]))).join('')}</div><p class="soft hintx">${esc(t('Each service sets its own free amounts and can change them.'))}</p><p class="note" id="pe" role="alert"></p><div class="acts"><button type="button" class="b" data-close>${esc(t('Cancel'))}</button></div>`; };
+  const form = () => { const x = SEEK[kind], own = kind === 'own', kept = now?.kind === kind; d.innerHTML = `<form method="dialog"><h2 class="threadh sk" style="--h:${SEEKMARK[kind][1]}">${seekTag(kind, own ? t(x[0]) : x[0])}${rule}</h2>${own ? `<label class="lbl" for="pu">${esc(t('Address'))}</label><input class="fld" id="pu" value="${esc(kept ? now.url : '')}" placeholder="http://localhost:8080/search?format=json&q={query}" spellcheck="false" required><p class="soft hintx">${esc(t('Put {query} where the words to search for go. If the key belongs in the address, put {key} there. The service must answer in JSON.'))}</p>` : ''}
+    <label class="lbl" for="pk">${esc(own ? t('Key, if it needs one') : t('Key'))}</label><input class="fld" id="pk" type="password" autocomplete="off" placeholder="${esc(kept ? t('Leave empty to keep the current key') : own ? '' : t('Paste the key from its website'))}"><p class="soft hintx">${esc(own ? t('Encrypted by Windows on this computer. It is sent only to the address above.') : t('Encrypted by Windows on this computer. It is sent only to {name}.', { name: x[0] }))}</p>${x[2] ? `<p class="soft hintx">${esc(t(x[1]))} <a href="${x[2]}">${esc(t('Get a key'))}</a></p>` : ''}
+    <p class="soft hintx">${esc(own ? t('Plait does one test search first. If this service fails later, Plait does not search elsewhere.') : t('Plait does one test search first. If this service fails later, DuckDuckGo steps in.'))}</p><p class="note" id="pe" role="alert"></p>
+    <div class="acts"><button class="b go acc" value="yes">${esc(t('Test and save'))}</button><button type="button" class="b" data-back>${esc(t('Back'))}</button><button type="button" class="b" data-close>${esc(t('Cancel'))}</button></div></form>`; (own ? $('pu') : $('pk')).focus(); };
+  const wrong = x => { if ($('pe')) $('pe').textContent = tMsg(String(x.message).replace(/^Error invoking remote method '\w+': (Error: )?/, '')); };
+  d.onclick = async e => {
+    const b = e.target.closest('button'); if (e.target === d || b?.hasAttribute('data-close')) return d.close(); if (!b) return; if (b.hasAttribute('data-back')) return list();
+    if (b.dataset.seek) { kind = b.dataset.seek; form(); } else if (b.dataset.seek === '') try { if (now) await plait.dropSearch(); d.close(); } catch (x) { wrong(x); }
+  };
+  d.onsubmit = async e => {
+    e.preventDefault(); e.stopPropagation(); const go = d.querySelector('.go'), f = go.form; if (go.disabled) return; go.disabled = true; go.textContent = t('Testing…'); $('pe').textContent = '';
+    try { const n = await plait.saveSearch({ kind, url: $('pu')?.value, key: $('pk').value }); if (d.open && f.isConnected) d.close(); toast(n ? t('Web search now uses {name}.', { name: seekName(S.settings.search) }) : t('Saved, but the test search found nothing. Check the address if that keeps happening.')); }
+    catch (x) { if (f.isConnected) { wrong(x); go.disabled = false; go.textContent = t('Test and save'); } }
+  };
+  list(); d.tabIndex = -1; d.showModal(); d.focus();
 }
 document.addEventListener('input', e => { const k = e.target.dataset.range; if (k) { put(k, +e.target.value); applyLook(); } });
 document.addEventListener('change', e => {

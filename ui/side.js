@@ -1,4 +1,4 @@
-/* global blend, S, R, $, I, ic, AI, esc, clip, nm, k, used, sum, work, works, space, threads, view, coord, sources, bib, paper, logo, memory, act, order, last, statement, toast, reduced, plait, oops, t, tMsg, locale */
+/* global blend, S, R, $, I, ic, AI, esc, clip, clock, nm, k, used, sum, work, works, space, threads, view, coord, sources, bib, paper, logo, memory, act, order, last, statement, toast, reduced, plait, oops, t, tMsg, locale */
 // The panel beside a chat: who is working now, the plan, what was made, the sources, and the record of who did what. Nothing in it is only for code.
 Object.assign(I, { panel: 'M6.500 5h11A2.500 2.500 0 0 1 20 7.500v9a2.500 2.500 0 0 1-2.500 2.500h-11A2.500 2.500 0 0 1 4 16.500v-9A2.500 2.500 0 0 1 6.500 5M14 5v14M16.500 9h1M16.500 12h1', unwind: 'M8.500 5.500C7.500 7.500 6 9 4 10c2 1 3.500 2.500 4.500 4.500M4.500 10H14a5 5 0 0 1 0 9.500h-3' });
 const side = (() => {
@@ -10,7 +10,7 @@ const side = (() => {
   function button() {
     const w = work(), L = threads.out(), old = met.get(w.id), refs = threads.all().map(m => m.ref); met.set(w.id, new Set(refs));
     if (L.some(m => !old?.has(m.ref)) && !closed.has(w.id) && stage.clientWidth > 860) auto.add(w.id);
-    return `<button class="b up sdb ${L.length ? L[0].ai : ''}" data-a="side" aria-pressed="${wanted()}" title="${wanted() ? t('Close the overview') : t('Threads, plan, files, sources and who did what')}">${L.length ? '<i class="sdl"></i>' : ic('panel')}${L.length ? (L.length === 1 ? t('1 at work') : t('{n} at work', { n: L.length })) : t('Overview')}</button>`;
+    return `<button class="b up sdb ${L.length ? L[0].ai : procs()[0]?.ai || ''}" data-a="side" aria-pressed="${wanted()}" title="${wanted() ? t('Close the overview') : t('Threads, plan, files, sources and who did what')}">${L.length || procs().length ? '<i class="sdl"></i>' : ic('panel')}${L.length ? (L.length === 1 ? t('1 at work') : t('{n} at work', { n: L.length })) : procs().length ? (procs().length === 1 ? t('1 running') : t('{n} running', { n: procs().length })) : t('Overview')}</button>`;
   }
 
   /* ---------- the parts ---------- */
@@ -44,7 +44,13 @@ const side = (() => {
     try { await plait.putAway(id, L.map(m => m.ref), on); } catch (e) { set(!on); return oops(e); }
     if (!quiet) toast(on ? L.length > 1 ? t('{n} threads put away.', { n: L.length }) : t('Thread put away.') : L.length > 1 ? t('{n} threads are back.', { n: L.length }) : t('The thread is back.'), () => { if (R.v === 'work' && R.id === id) put(L.map(m => m.ref), !on, true); else plait.putAway(id, L.map(m => m.ref), !on).catch(oops); });
   }
+  const seen = new Set, procs = () => (S.procs || []).filter(p => p.work === R.id);
   const PART = {
+    // Commands an AI left running, such as a server. Each can be opened to see what it says, and stopped.
+    running() {
+      const L = procs(); if (!L.length) return null;
+      return [t('Running in the background'), L.length, L.map(p => `<div class="sdx" data-id="${esc(p.id)}"><button class="sdr" data-a="proc" data-v="${esc(p.id)}" aria-expanded="${seen.has(p.id)}" title="${esc(p.cmd)}">${ic('code')}<span><b>${esc(p.cmd)}</b><small>${esc(t('Started {time}', { time: clock(p.at) }))}</small></span></button><button class="b ico sdp on" data-a="procStop" data-v="${esc(p.id)}" aria-label="${esc(t('Stop {title}', { title: p.cmd }))}" title="${esc(t('Stop'))}">${ic('hold')}</button>${seen.has(p.id) ? `<pre class="sdo">${esc(p.tail || t('Nothing printed yet.'))}</pre>` : ''}</div>`).join('')];
+    },
     // The board, beside the chat that holds the goal. A chat that does a job shows only that job.
     jobs(w) { const s = space(w.sp); if (coord.lead(w)) return [t('Jobs'), esc(coord.says(s)), coord.list(s.id, true) || `<p class="soft sdn" style="padding:0 10px">${t('None yet.')}</p>`]; if (coord.asked(w)) return [t('Jobs'), t('from this chat'), coord.list(coord.key(w), true, w.id)]; const j = coord.jobOf(w), by = j && coord.chief(j, w.job.sp); return j ? [t('Job'), '', `<p style="margin:2px 10px 8px">${esc(j.want ? t('Done when: {want}', { want: tMsg(j.want) }) : j.t)}</p>${coord.line(j)}${by ? `<button class="b up sda" data-a="work" data-v="${esc(by)}">${ic('coord')}${by === coord.chat(w.job.sp) ? t('The goal of this space') : t('The chat that asked')}</button>` : ''}`] : null; },
     threads(w) {
@@ -88,6 +94,7 @@ const side = (() => {
   return {
     button, fit, soon, put, leave() { stage.classList.remove('who'); box.inert = true; }, draw: fit,
     act: {
+      proc(v) { if (!seen.delete(v)) seen.add(v); fill(); }, async procStop(v) { try { await plait.stopProc(v); } catch (e) { oops(e); } },
       side() { if (wanted()) { mem.on = false; auto.delete(R.id); closed.add(R.id); } else { view.close(); mem.on = true; closed.delete(R.id); } keep(); fit(); },
       unwind() { if (!unwound.delete(R.id)) unwound.add(R.id); fill(); if (unwound.has(R.id)) box.querySelector('.spool')?.scrollIntoView({ block: 'nearest' }); }, putOne(v) { put([v], true); }, bringOne(v) { put([v], false); },
       putAll() { put(threads.all().filter(m => threads.state(m) === 'done' && !threads.away(m)).map(m => m.ref), true); }, bringAll() { put(threads.all().filter(threads.away).map(m => m.ref), false); },
