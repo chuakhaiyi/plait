@@ -207,7 +207,7 @@ test('review: others look, then every finding is checked', async () => {
 });
 test('your own server: its tools reach every AI, each use is asked, and its keys stay out of the settings', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait mcp-')), file = path.join(dir, 'server.js');
-  fs.writeFileSync(file, `require('fs').writeFileSync(__dirname+'/pid',''+process.pid);require('readline').createInterface({input:process.stdin}).on('line',l=>{const j=JSON.parse(l);if(j.id===undefined)return;const r=j.method==='initialize'?{capabilities:{}}:j.method==='tools/list'?{tools:[{name:'say.it',description:'d',inputSchema:{type:'object'}}]}:{content:[{type:'text',text:process.env.WORD+j.params.arguments.x}]};console.log(JSON.stringify({jsonrpc:'2.0',id:j.id,result:r}))})`);
+  fs.writeFileSync(file, `require('fs').writeFileSync(__dirname+'/pid',''+process.pid);console.log('null');require('readline').createInterface({input:process.stdin}).on('line',l=>{const j=JSON.parse(l);if(j.id===undefined)return;const r=j.method==='initialize'?{capabilities:{}}:j.method==='tools/list'?{tools:[{name:'say.it',description:'d',inputSchema:{type:'object'}}]}:{content:[{type:'text',text:process.env.WORD+j.params.arguments.x}]};console.log(JSON.stringify({jsonrpc:'2.0',id:j.id,result:r}))})`);
   let out; const s = setup(async (r, on) => { out = await callHub(r, 'my-words__say_it', { x: '!' }); on.text('x'); return ok; });
   s.engine.saveServer({ name: 'my words', text: `node "${file}"`, keys: 'WORD=SECRET' }); const [m] = s.engine.state().settings.mcp; for (let i = 0; s.engine.state().servers[m.id].state === 'checking'; i++) { assert.ok(i < 500); await new Promise(r => setTimeout(r, 20)); }
   assert.deepEqual(s.engine.state().servers[m.id], { state: 'ready', error: '', tools: ['say.it'] }); let asked = 0; setup.onAsk = (e, a) => { asked++; e.answer(a.id, { ok: true, always: true }); };
@@ -637,7 +637,7 @@ test('Claude reports modelUsage contextWindow before turn resolves without await
   conn.close();
 });
 test('Plait’s own server answers over a real connection', async () => { // the other tests reach it without one, see local.js
-  const hub = require('../src/hub').createHub(async () => 'x', () => [{ name: 'a' }]), { url, token } = await hub.open({}), ask = auth => new Promise((ok, no) => { const q = require('node:http').request(url, { method: 'POST', headers: { authorization: 'Bearer ' + auth } }, r => { let t = ''; r.on('data', d => { t += d; }).on('end', () => ok([r.statusCode, t])); }); q.on('error', no).end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })); });
-  assert.deepEqual(JSON.parse((await ask(token))[1]).result.tools, [{ name: 'a' }]); assert.equal((await ask('wrong'))[0], 401); hub.close();
+  const hub = require('../src/hub').createHub(async () => 'x', () => [{ name: 'a' }]), { url, token } = await hub.open({}), ask = (auth, body) => new Promise((ok, no) => { const q = require('node:http').request(url, { method: 'POST', headers: { authorization: 'Bearer ' + auth } }, r => { let t = ''; r.on('data', d => { t += d; }).on('end', () => ok([r.statusCode, t])); }); q.on('error', no).end(body || JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })); });
+  assert.deepEqual(JSON.parse((await ask(token))[1]).result.tools, [{ name: 'a' }]); assert.equal((await ask('wrong'))[0], 401); assert.equal((await ask(token, 'null'))[0], 400); hub.close();
 });
 test.after(() => new Promise(r => setTimeout(r, 300))); // see viewer.test.js

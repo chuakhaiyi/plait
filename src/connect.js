@@ -101,6 +101,7 @@ function createConnect({ open, get = reach, wait = 5 * 60000 }) {
     try {
       const back = new Promise((ok, no) => {
         server = http.createServer((req, res) => {
+          if (!URL.canParse(req.url, 'http://127.0.0.1')) return res.writeHead(400).end();
           const u = new URL(req.url, 'http://127.0.0.1'), q = u.searchParams, say = (n, ...t) => res.writeHead(n, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', connection: 'close' }).end(PAGE(...t));
           if (u.pathname !== '/callback' || q.get('state') !== state) return say(404, 'Nothing here', 'Go back to Plait.'); // not the answer to our question
           if (q.get('iss') && d.meta.issuer && q.get('iss') !== d.meta.issuer) { say(400, 'That did not work', 'The answer came from somewhere else. Go back to Plait and try again.'); return no(new Error('The answer came from a different service, so it was not used.')); }

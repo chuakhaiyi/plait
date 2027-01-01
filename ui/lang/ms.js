@@ -2122,7 +2122,7 @@
   "Results from Google. 2,500 free searches, no card needed.": "Hasil daripada Google. 2,500 carian percuma, tidak perlu kad.",
   "Another service": "Perkhidmatan lain",
   "Your own address, such as SearXNG or SerpApi.": "Alamat anda sendiri, seperti SearXNG atau SerpApi.",
-  "For the AIs you add with an address or key. Claude, ChatGPT, Gemini and OpenCode search with their own tools.": "Untuk AI yang anda tambah dengan alamat atau kunci. Claude, ChatGPT, Gemini dan OpenCode mencari dengan alat mereka sendiri.",
+  "For AIs you add with an address or key. AIs connected through their own program (CLI) already have their own search.": "Untuk AI yang anda tambah dengan alamat atau kunci. AI yang disambung melalui programnya sendiri (CLI) sudah ada carian sendiri.",
   "DuckDuckGo is used until it works again.": "DuckDuckGo digunakan sehingga ia berfungsi semula.",
   "Change web search": "Tukar carian web",
   "DuckDuckGo works without a key, but sometimes turns automatic searches away. A key of your own is steadier.": "DuckDuckGo berfungsi tanpa kunci, tetapi kadangkala menolak carian automatik. Kunci anda sendiri lebih stabil.",

@@ -33,7 +33,7 @@ test('signing in to a service: allowed, refused, a wrong answer, and stopped', a
   const s = await fake(t); let last;
   const x = await createConnect({ open: u => { last = u; s.browser(u); } }).signIn(s.at + '/mcp'); assert.deepEqual([x.access, x.refresh, x.client], ['a1', 'r1', 'c1']); assert.ok(x.until > Date.now());
   assert.match(last, /code_challenge_method=S256/); await assert.rejects(createConnect({ open: u => s.browser(u, false) }).signIn(s.at + '/mcp'), /did not allow/);
-  const stop = new AbortController(); let answered; await assert.rejects(createConnect({ open: async u => { const b = new URL(new URL(u).searchParams.get('redirect_uri')); b.searchParams.set('code', 'stolen'); b.searchParams.set('state', 'other'); answered = (await fetch(b)).status; stop.abort(); } }).signIn(s.at + '/mcp', stop.signal), /Stopped/); assert.equal(answered, 404);
+  const stop = new AbortController(); let answered; await assert.rejects(createConnect({ open: async u => { const b = new URL(new URL(u).searchParams.get('redirect_uri')); await new Promise(ok => http.get({ host: b.hostname, port: b.port, path: '//' }, r => { assert.equal(r.statusCode, 400); r.resume(); ok(); })); b.searchParams.set('code', 'stolen'); b.searchParams.set('state', 'other'); answered = (await fetch(b)).status; stop.abort(); } }).signIn(s.at + '/mcp', stop.signal), /Stopped/); assert.equal(answered, 404);
 });
 test('every app has a mark and an address, and nobody reaches one that is closed', () => {
   const marks = fs.readFileSync(path.join(__dirname, '../ui/logos.js'), 'utf8'); assert.equal(new Set(SERVICES.map(s => s.id)).size, SERVICES.length);

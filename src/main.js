@@ -18,7 +18,7 @@ let win, engine, updater, overlay, quitting = false; const HIDDEN = '--hidden'; 
 // Electron points the Start menu shortcut at whichever copy shows a notification, so a test run stays silent.
 const notify = (o, click) => { if (process.env.PLAIT_DATA) return; const n = new Notification({ silent: true, icon: path.join(__dirname, '../ui/icon.png'), ...o }); n.on('click', click); n.show(); };
 const show = () => { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); };
-const web = url => { if (/^(https?|mailto):/i.test(url)) shell.openExternal(url); };
+const web = url => { if (/^(https?|mailto):/i.test(url)) shell.openExternal(url).catch(() => {}); };
 const tell = (type, data) => { if (win && !win.isDestroyed()) win.webContents.send('event', type, data); };
 
 function createWindow() {
@@ -51,9 +51,8 @@ app.whenReady().then(() => {
   // Setup may have put the conversations elsewhere. Keys stay here, because Windows ties them to this account.
   const home = app.getPath('userData'), chose = where.read(home), dir = chose.data || home, root = process.env.PLAIT_FILES || chose.files || path.join(app.getPath('documents'), 'Plait');
   if (chose.data && !fs.existsSync(path.parse(dir).root)) return setup.problem('Plait cannot find your conversations', `They are in ${dir}, and that drive is not connected. Connect it, then open Plait again.`, home);
-  fs.mkdirSync(dir, { recursive: true });
   let store; try {
-    restore.swapIn(dir); store = createStore(path.join(dir, 'plait.db'));
+    fs.mkdirSync(dir, { recursive: true }); restore.swapIn(dir); store = createStore(path.join(dir, 'plait.db'));
     engine = createEngine({ store, ais, custom, createHub, createSync, createVault, keys: createKeys(path.join(home, 'keys.json'), safeStorage), data: dir, root, programs, web: { open: web, page: browser.page, search: browser.search, fetch: browser.fetchFile, pdfText: browser.extractPdfBuffer, netFetch: (u, o) => net.fetch(u, o), isLocal: browser.isLocal, see: () => browser.see(win), pdf: viewer.toPdf },
       emit: (type, d) => {
         if (type === 'hands') { d?.on ? overlay?.show(d) : overlay?.hide(d?.delay || 0); return; }
@@ -120,7 +119,7 @@ app.whenReady().then(() => {
   on('keepPaste', x => pastes.save(x)); on('peekPaste', p => pastes.peek(p)); on('readPaste', p => pastes.read(p)); on('cleanPastes', L => pastes.clean([...L, ...[...engine.state().works, ...engine.state().bin].flatMap(w => (w.queue || []).flatMap(q => q.files || []))]));
   on('wipe', () => { engine.wipe(); pastes.clean([], 0); return true; });
   on('openLink', u => { if (/^https?:/i.test(u)) web(String(u)); });
-  on('windowsAlerts', () => { shell.openExternal('ms-settings:notifications'); });
+  on('windowsAlerts', () => { shell.openExternal('ms-settings:notifications').catch(() => {}); });
   on('pickFiles', async () => (await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'] })).filePaths);
   on('pickFolder', async () => (await dialog.showOpenDialog(win, { title: tr('Choose a folder you trust. AIs can read it, and may run setup files inside it.'), properties: ['openDirectory', 'createDirectory'] })).filePaths[0]);
   on('openFolder', id => { const f = engine.folder(id); if (f && fs.statSync(f).isDirectory()) shell.openPath(f); });

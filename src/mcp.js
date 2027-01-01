@@ -39,7 +39,7 @@ function local(s, secret, cwd) {
   const fail = e => { wait.forEach(w => w.no(e)); wait.clear(); }; let dead = false;
   child.stdin.on('error', () => {}); child.stderr.setEncoding('utf8').on('data', d => { err = (err + d).slice(-600); });
   child.on('error', e => { dead = true; fail(e); }).on('close', () => { dead = true; fail(new Error(`${s.name} stopped. ${err.trim().split('\n').at(-1) || ''}`.trim())); });
-  child.stdout.setEncoding('utf8').on('data', d => { buf += d; for (let i; (i = buf.indexOf('\n')) >= 0;) { const l = buf.slice(0, i); buf = buf.slice(i + 1); let j; try { j = JSON.parse(l); } catch { continue; }
+  child.stdout.setEncoding('utf8').on('data', d => { buf += d; for (let i; (i = buf.indexOf('\n')) >= 0;) { const l = buf.slice(0, i); buf = buf.slice(i + 1); let j; try { j = JSON.parse(l); } catch { continue; } if (!j || typeof j !== 'object') continue;
     if (j.method && j.id !== undefined) child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: j.id, ...(j.method === 'ping' ? { result: {} } : { error: { code: -32601, message: 'Not supported' } }) }) + '\n');
     else { const w = wait.get(j.id); wait.delete(j.id); j.error ? w?.no(new Error(j.error.message)) : w?.ok(j.result); } } });
   return { get dead() { return dead; }, tell: method => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method }) + '\n'),

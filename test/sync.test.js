@@ -44,5 +44,6 @@ test('updates: compares versions, refuses a download with the wrong fingerprint,
   await u.check(); assert.equal(u.now.state, 'error'); assert.match(u.now.error, /fingerprint/); assert.deepEqual(fs.readdirSync(dir), []); assert.equal(u.install(), false);
   digest = good; await u.check(); assert.equal(u.now.state, 'ready'); fs.writeFileSync(path.join(dir, 'Plait-Setup-1.1.0.exe'), 'bad'); assert.equal(u.install(), false);
   assert.deepEqual(asked.slice(-2), ['https://api.github.com/repos/a/b/releases/latest', 'https://github.com/a/b/releases/download/v1.1.0/Plait-Setup-1.1.0.exe']); assert.deepEqual(fs.readdirSync(dir), ['Plait-Setup-1.1.0.exe']);
+  await u.check(); assert.equal(u.now.state, 'ready'); fs.rmSync(path.join(dir, 'Plait-Setup-1.1.0.exe')); assert.equal(u.install(true), false); // removed by an antivirus before the update ran
   const none = createUpdater({ version: '1.0.0', dir, tell() {}, get: async () => new Response('', { status: 429 }) }); await none.check(); assert.match(none.now.error, /limiting/); await none.check(true); assert.deepEqual(none.now, {}); fs.rmSync(dir, { recursive: true });
 });

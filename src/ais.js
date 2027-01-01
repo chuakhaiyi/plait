@@ -33,7 +33,7 @@ function eachLine(child, fn) {
     for (let i; (i = buf.indexOf('\n')) >= 0;) {
       const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
       if (!l) continue;
-      let j; try { j = JSON.parse(l); } catch { continue; } // programs print stray notices
+      let j; try { j = JSON.parse(l); } catch { continue; } if (!j || typeof j !== 'object') continue; // programs print stray notices
       fn(j);
     }
   });

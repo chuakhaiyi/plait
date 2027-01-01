@@ -85,7 +85,7 @@ async function install(o, step) {
   app.releaseSingleInstanceLock(); step(100);
   try { clear(old); } catch { /* the next update removes it */ }
 }
-const launch = () => { log('started app'); spawn(exe, [], { detached: true, stdio: 'ignore', cwd: target }).unref(); };
+const launch = () => { log('started app'); spawn(exe, [], { detached: true, stdio: 'ignore', cwd: target }).on('error', e => log('not started', e.message)).unref(); };
 
 async function uninstall({ data }) {
   // Only ever removes the folder Plait installs to, so running this from another copy cannot delete that copy's folder.

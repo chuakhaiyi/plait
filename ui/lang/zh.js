@@ -2122,7 +2122,7 @@
   "Results from Google. 2,500 free searches, no card needed.": "来自 Google 的结果。2,500 次免费搜索，无需银行卡。",
   "Another service": "其他服务",
   "Your own address, such as SearXNG or SerpApi.": "使用你自己的地址，例如 SearXNG 或 SerpApi。",
-  "For the AIs you add with an address or key. Claude, ChatGPT, Gemini and OpenCode search with their own tools.": "用于你通过地址或密钥添加的 AI。Claude、ChatGPT、Gemini 和 OpenCode 使用各自的搜索工具。",
+  "For AIs you add with an address or key. AIs connected through their own program (CLI) already have their own search.": "用于你通过地址或密钥添加的 AI。通过自带程序（CLI）连接的 AI 已有自己的搜索功能。",
   "DuckDuckGo is used until it works again.": "在它恢复之前将使用 DuckDuckGo。",
   "Change web search": "更改网络搜索",
   "DuckDuckGo works without a key, but sometimes turns automatic searches away. A key of your own is steadier.": "DuckDuckGo 无需密钥，但有时会拒绝自动搜索。使用你自己的密钥更稳定。",

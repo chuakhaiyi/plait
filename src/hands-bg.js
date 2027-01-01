@@ -264,7 +264,7 @@ function createBackgroundHands() {
     ready = new Promise((ok, no) => {
       const encoded = Buffer.from(SCRIPT, 'utf16le').toString('base64');
       child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-MTA', '-EncodedCommand', encoded], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-      let err = '';
+      let err = ''; child.stdin.on('error', () => {}); // it closed; 'close' below tells it
       child.stderr.setEncoding('utf8').on('data', d => { err = (err + d).slice(-600); });
       child.on('error', e => { stop(); no(e); });
       child.on('close', () => { const msg = err.trim().split('\n').at(-1) || 'Background window helper exited.'; stop(); no(new Error(msg)); });

@@ -54,6 +54,7 @@ function createHub(callTool, offer) {
     let body = '';
     req.setEncoding('utf8').on('data', d => { body += d; if (body.length > 5e6) req.destroy(); }).on('end', async () => {
       let j; try { j = JSON.parse(body); } catch { return res.writeHead(400).end(); }
+      if (!j || typeof j !== 'object') return res.writeHead(400).end();
       if (j.id === undefined) return res.writeHead(202).end();
       const reply = o => JSON.stringify({ jsonrpc: '2.0', id: j.id, ...o });
       const now = o => res.writeHead(200, { 'content-type': 'application/json' }).end(reply(o));
@@ -75,7 +76,7 @@ function createHub(callTool, offer) {
       res.end(`event: message\ndata: ${reply({ result })}\n\n`);
     });
   });
-  const ready = new Promise((ok, no) => server.once('error', no).listen(0, '127.0.0.1', () => ok(`http://127.0.0.1:${server.address().port}/mcp`)));
+  const ready = new Promise((ok, no) => server.once('error', no).listen(0, '127.0.0.1', () => ok(`http://127.0.0.1:${server.address().port}/mcp`))); ready.catch(() => {}); // open() tells it
   return {
     async open(turn) { const token = crypto.randomBytes(24).toString('hex'); turns.set(token, turn); return { url: await ready, token, close: () => turns.delete(token) }; },
     close: () => { server.closeAllConnections(); server.close(); },

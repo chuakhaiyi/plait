@@ -35,13 +35,14 @@ function createUpdater({ repo, version, dir, tell, get = fetch }) {
           if (await hash(part) !== a.digest) throw new Error('digest'); fs.renameSync(part, to);
         }
         file = to; digest = a.digest; say({ state: 'ready', version: v });
-      } catch (e) { say(auto ? {} : { state: 'error', error: why(e) }); } finally { if (part) fs.rmSync(part, { force: true }); busy = false; }
+      } catch (e) { say(auto ? {} : { state: 'error', error: why(e) }); } finally { busy = false; try { if (part) fs.rmSync(part, { force: true }); } catch { /* an antivirus may still hold it; the next download writes over it */ } }
     },
     // Checked again right before it runs, because time has passed since the download.
     install(quiet) {
       if (now.state !== 'ready') return false;
-      if ('sha256:' + crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') !== digest) { say({ state: 'error', error: why(new Error('digest')) }); return false; }
-      spawn(file, ['--update', ...(quiet ? ['--quiet'] : [])], { detached: true, stdio: 'ignore', cwd: dir }).unref(); now = {}; return true;
+      let is = ''; try { is = 'sha256:' + crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'); } catch { /* gone, or held by an antivirus */ }
+      if (is !== digest) { say({ state: 'error', error: why(new Error('digest')) }); return false; }
+      spawn(file, ['--update', ...(quiet ? ['--quiet'] : [])], { detached: true, stdio: 'ignore', cwd: dir }).on('error', () => {}).unref(); now = {}; return true;
     },
   };
 }
