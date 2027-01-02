@@ -6,7 +6,7 @@
 .tmw{position:absolute;right:38px;top:0;fill:none;stroke-linecap:round;pointer-events:none;overflow:visible}.tmw path{stroke:var(--ai);stroke-width:3}
 .tmw .gap{stroke:var(--sheet);stroke-width:7;stroke-linecap:butt}.tmw .rest{stroke:color-mix(in oklch,var(--soft) 32%,var(--sheet));stroke-width:1.6}
 .tmw .on{stroke-dasharray:1 2;stroke-dashoffset:calc(1 - var(--p,0));transition:stroke-dashoffset 1s var(--out)}.tmw [data-h="1"] .on{transition-delay:.25s}.tmw g[style*="--p: 0;"] .on{opacity:0}
-.tmw .run{opacity:0;stroke:var(--ai);stroke-width:2;stroke-dasharray:2 12}.tmw .flow .run{opacity:.75;animation:tmrun 1s linear infinite}@keyframes tmrun{to{stroke-dashoffset:-14}}.tmw .is-bad{opacity:.45}.tmw .is-bad .on{opacity:0}
+.tmw .run{opacity:0;stroke:var(--ai);stroke-width:2;--gap:14px;stroke-dasharray:2 12}.tmw .flow .lit0{opacity:.75}.tmw .flow .run{animation:lit 1.2s linear infinite}.tmw .flow .lit1{animation-delay:-.8s}.tmw .flow .lit2{animation-delay:-.4s}.tmw .is-bad{opacity:.45}.tmw .is-bad .on{opacity:0}
 .tmj{position:absolute;right:2px;top:50%;translate:0 -50%;display:block}.tmj .thn{width:36px;height:36px;transition:color .4s,background .4s,box-shadow .4s}.tmj .thn .i{width:20px;height:20px}
 .tmp{display:grid;gap:0 30px}.tmp:not(.n0){margin-top:10px;padding:14px 0 4px;border-top:1px solid color-mix(in oklch,var(--soft) 20%,transparent)}
 .tmp.n2{grid-template-columns:1fr 1fr;grid-template-rows:repeat(3,auto)}.tmp.n2>section{display:grid;grid-row:span 3;grid-template-rows:subgrid;align-content:start}.tmp>section,.tmp>section>*{min-width:0}

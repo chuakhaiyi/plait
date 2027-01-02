@@ -59,7 +59,7 @@ function takeUp(row, from, now) {
 }
 
 // Rows glide to their new place when a list changes, and new ones fade in.
-const seatsNow = () => new Map([...document.querySelectorAll('#main .row')].slice(0, 80).map(r => [r.dataset.v, r.getBoundingClientRect().top]));
+const seatsNow = () => R.v === 'work' ? new Map : new Map([...document.querySelectorAll('#main .row')].slice(0, 80).map(r => [r.dataset.v, r.getBoundingClientRect().top]));
 function settle(was) {
   if (!was.size || still()) return;
   const L = [...document.querySelectorAll('#main .row')].slice(0, 80).map(r => [r, r.getBoundingClientRect().top]); // read everything first, then move

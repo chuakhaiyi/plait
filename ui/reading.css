@@ -10,7 +10,7 @@
  --k-key:oklch(.79 .12 300);--k-str:oklch(.81 .1 148);--k-num:oklch(.83 .09 122);--k-fn:oklch(.79 .1 255);--k-type:oklch(.82 .06 225);--k-tag:oklch(.77 .11 20);--k-attr:oklch(.8 .08 275)}
 
 /* rhythm: words stay near 70 letters a line, wide things may use the whole column */
-.md{line-height:1.62}.md.msg{max-width:none}.says>.md.msg{margin-left:-26px;padding-left:26px}
+.md{line-height:1.62}.md.msg{max-width:none}.bunch>.md.msg{margin-left:-26px;padding-left:26px}
 .md>*,.rd-fold>*{margin:0 0 .85em;max-width:62ch}.md>:is(.cb,.rd-tab,.sum,.rd-fold),.rd-fold>:is(.cb,.rd-tab,.sum){max-width:none}.md>:last-child{margin-bottom:0}
 .md :is(strong,b){font-weight:640}
 .md>.rd-lead:first-child:has(+*+*){-webkit-text-stroke:var(--rd-st) currentColor} /* a stroke makes it stronger without moving a letter, so it can come while the answer is written */
@@ -61,7 +61,7 @@
 /* tables */
 @property --rd-l{syntax:"<length>";inherits:false;initial-value:0px}@property --rd-r{syntax:"<length>";inherits:false;initial-value:0px}
 @keyframes rd-edge{0%{--rd-l:0px;--rd-r:30px}12%{--rd-l:30px}88%{--rd-r:30px}100%{--rd-l:30px;--rd-r:0px}}
-.rd-tab{position:relative;width:fit-content;max-width:100%!important}.rd-scroll{overflow:auto;-webkit-mask:linear-gradient(90deg,transparent,#000 var(--rd-l),#000 calc(100% - var(--rd-r)),transparent);mask:linear-gradient(90deg,transparent,#000 var(--rd-l),#000 calc(100% - var(--rd-r)),transparent);animation:rd-edge linear both;animation-timeline:scroll(self inline)}
+.rd-tab{position:relative;width:fit-content;max-width:100%!important}.rd-scroll{overflow:auto;-webkit-mask:linear-gradient(90deg,transparent,#000 var(--rd-l),#000 calc(100% - var(--rd-r)),transparent);mask:linear-gradient(90deg,transparent,#000 var(--rd-l),#000 calc(100% - var(--rd-r)),transparent);animation:rd-edge linear both;animation-timeline:scroll(self inline)}.rd-scroll.fits{animation:none;-webkit-mask:none;mask:none}
 .rd-tall .rd-scroll{max-height:min(68vh,620px)}
 .md table{display:table;border-collapse:separate;border-spacing:0;font-size:14.500px;line-height:1.5}
 .md :is(th,td){text-align:left;padding:7px 22px 7px 0;border-bottom:1px solid var(--rd-line);vertical-align:top;min-width:56px;max-width:320px;overflow-wrap:break-word;font-variant-numeric:tabular-nums}.md :is(th,td):first-child{padding-left:8px}

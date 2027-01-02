@@ -1,4 +1,4 @@
-/* global threads, S, ic, AI, esc, md, t, tMsg, work, clip, usageLine, locale */
+/* global lights, threads, S, ic, AI, esc, md, t, tMsg, work, clip, usageLine, locale */
 // AIs that answer the same thing beside each other: a debate, a comparison, a review. In a debate the strands are woven, because there the AIs answer each other.
 // In a comparison and a review nobody sees the others, so they part and are tied together at the end, as threads do (threads.js). Any two can be read side by side.
 // The frame is made once and then only what changed is filled in, so that the strands grow and nothing jumps.
@@ -27,7 +27,7 @@ const teams = (() => {
   // Two halves for each strand. The second crossing is laid the other way round, so that they go over and under like a plait.
   function weave(x) {
     const n = x.S.length, h = n * H, y = i => i * H + H / 2, mid = h / 2, to = i => { const odd = n % 2 && i >= n - 3; return odd ? y(n - 3 + (i - n + 4) % 3) : y(i ^ 1); }; // neighbours cross in twos, and the last three as a plait of three
-    const one = (i, d, half) => `<g class="${x.S[i].ai}" data-k="${esc(x.S[i].k)}" data-h="${half}"><path class="gap" d="${d}"/><path class="rest" d="${d}"/><path class="on" pathLength="1" d="${d}"/><path class="run" d="${d}"/></g>`;
+    const one = (i, d, half) => `<g class="${x.S[i].ai}" data-k="${esc(x.S[i].k)}" data-h="${half}"><path class="gap" d="${d}"/><path class="rest" d="${d}"/><path class="on" pathLength="1" d="${d}"/>${lights(d)}</g>`;
     const a = i => `M2 ${y(i)}H20C42 ${y(i)} 40 ${to(i)} 62 ${to(i)}`, b = i => `M62 ${to(i)}C84 ${to(i)} 82 ${y(i)} 104 ${y(i)}C128 ${y(i)} 126 ${mid} ${W} ${mid}`, I0 = x.S.map((_, i) => i);
     return `<svg class="tmw" width="${W}" height="${h}" viewBox="0 0 ${W} ${h}" aria-hidden="true">${I0.map(i => one(i, a(i), 0)).join('')}${I0.toReversed().map(i => one(i, b(i), 1)).join('')}</svg>`;
   }

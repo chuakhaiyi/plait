@@ -1,4 +1,4 @@
-/* global $, I, ic, marked, toast, reduced, codeHtml, langName, t, locale */
+/* global bunchesOf, $, I, ic, marked, toast, reduced, codeHtml, langName, t, locale */
 // How an answer looks. This gives shape to the words and never changes, removes or moves one. Anything the app itself says here is drawn from an
 // attribute, so that finding in a conversation and copying an answer see only the answer. An AI cannot write a class, an id or a button: md() takes them out first.
 const reading = (() => {
@@ -179,7 +179,8 @@ const reading = (() => {
   const name = h => h.textContent.trim();
   function place() {
     queued = false; const m = $('main'), stage = $('stage'); if (!m || !stage) return; const r = m.getBoundingClientRect(), y = r.top + Math.min(r.height * .35, 240); let el = null;
-    for (const e of m.querySelectorAll('.says>.msg.md:not(.wait)')) { const b = e.getBoundingClientRect(); if (b.top > y) break; if (b.bottom > y) { el = b.height > r.height * 1.2 ? e : null; break; } }
+    const at = bunchesOf(m).find(b => b.getBoundingClientRect().bottom > y); // only the bunch you read in is looked through
+    for (const e of at?.querySelectorAll(':scope>.msg.md:not(.wait)') || []) { const b = e.getBoundingClientRect(); if (b.top > y) break; if (b.bottom > y) { el = b.height > r.height * 1.2 ? e : null; break; } }
     if (el !== of || (el && !heads[0]?.isConnected)) {
       of = el; heads = el ? [...el.querySelectorAll(HEADS)].filter(h => !h.closest('li,blockquote,td,.rd-call')) : []; if (heads.length > 14) { const top = [...new Set(heads.map(level))].sort().slice(0, 2); heads = heads.filter(h => top.includes(level(h))); } if (heads.length < 3) heads = [];
       if (heads.length) {
@@ -190,10 +191,12 @@ const reading = (() => {
     }
     if (!toc) return; toc.classList.toggle('on', heads.length > 0); if (!heads.length) return;
     const s = stage.getBoundingClientRect(), talk = of.closest('.talk').getBoundingClientRect(), free = r.right - talk.right + 28; toc.style.right = `${s.right - r.right + 16}px`; toc.classList.toggle('open', free > 200); toc.style.setProperty('--w', `${Math.min(230, free - 36)}px`);
-    let at = 0; heads.forEach((h, i) => { const b = h.getBoundingClientRect(); if (b.height && b.top <= y) at = i; }); [...toc.children].forEach((b, i) => { if (i === at) { if (!b.hasAttribute('aria-current')) { b.setAttribute('aria-current', 'true'); if (toc.scrollHeight > toc.clientHeight) toc.scrollTop = b.offsetTop - toc.clientHeight / 2; } } else b.removeAttribute('aria-current'); });
+    let part = 0; heads.forEach((h, i) => { const b = h.getBoundingClientRect(); if (b.height && b.top <= y) part = i; }); [...toc.children].forEach((b, i) => { if (i === part) { if (!b.hasAttribute('aria-current')) { b.setAttribute('aria-current', 'true'); if (toc.scrollHeight > toc.clientHeight) toc.scrollTop = b.offsetTop - toc.clientHeight / 2; } } else b.removeAttribute('aria-current'); });
   }
   const soon = () => { if (!queued) { queued = true; requestAnimationFrame(place); } };
-  $('main').addEventListener('scroll', soon, { passive: true }); let still; new ResizeObserver(() => { soon(); clearTimeout(still); still = setTimeout(() => { for (const x of $('main').querySelectorAll('.rd-scroll')) x.style.animationName = x.scrollWidth > x.clientWidth ? '' : 'none'; }, 200); }).observe($('main')); // a table that fits again would keep its last soft edge
-  new MutationObserver(soon).observe($('main'), { childList: true, subtree: true });
+  $('main').addEventListener('scroll', soon, { passive: true }); new ResizeObserver(soon).observe($('main'));
+  // The soft edges of a wide table follow its scrolling. In a table that fits they would only cost time, and a long chat has hundreds.
+  const fits = new ResizeObserver(L => { for (const { target: x } of L) x.classList.toggle('fits', x.scrollWidth <= x.clientWidth); });
+  new MutationObserver(L => { soon(); for (const r of L) for (const n of r.addedNodes) if (n.nodeType === 1) { if (n.matches('.rd-scroll')) fits.observe(n); for (const x of n.querySelectorAll('.rd-scroll')) fits.observe(x); } }).observe($('main'), { childList: true, subtree: true });
   return reading;
 })();

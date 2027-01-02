@@ -86,7 +86,7 @@ function bootApp({ storage = makeStorage(), worksList, settingsOverride = {} } =
     memory: { has: () => false, load() {}, on() {}, act: {}, tab: () => '', leave() {}, peek: () => '' },
     view: { on() {}, draw() {}, tick() {}, close: () => false, thread() {}, file() {} },
     teams: { paint() {}, run: () => [], frame: () => '', reveal() {}, act: {} }, threads: { paint() {}, soon() {} },
-    side: { soon() {}, act: {}, draw() {}, leave() {}, button: () => '' }, knots: { act: {}, draw() {} }, tail: { act: {}, draw() {} },
+    side: { soon() {}, act: {}, draw() {}, leave() {}, button: () => '' }, toEnd() {}, sizeBunches() {}, bunches() {}, knots: { act: {}, draw() {} }, tail: { act: {}, draw() {} },
     settingsPage() {}, toolsPage() {}, autosPage() {}, webChats: { news() {}, page: () => '' },
     syncPage() {}, binPage() {}, blend(el, h) { el.innerHTML = h; }, cord: () => '', ribbon: () => '', bend: () => '', lanes: () => '', rule: '',
     setAct: {}, toolAct: {}, appAct: {}, handsAct: {}, moreAct: {}, autoAct: {}, reading: { act: {}, mend: x => x, grow() {}, clean() {} },

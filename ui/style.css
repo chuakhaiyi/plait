@@ -346,7 +346,7 @@ option::checkmark{order:2;margin-left:auto;content:"";width:6px;height:11px;bord
 .cald button[aria-pressed=true]{background:var(--ink);color:var(--sheet);font-weight:620}
 
 /* messages off screen are not laid out or painted */
-.says>.msg{content-visibility:auto;contain-intrinsic-size:auto 160px}
+.bunch{content-visibility:auto;contain-intrinsic-size:auto 4000px;margin:-4px -12px -4px -26px;padding:4px 12px 4px 26px} /* the room at the edges is for rings and shadows, which are cut off there */
 
 /* sliders: a cord with a bead */
 .rng{appearance:none;width:240px;height:28px;background:none;cursor:pointer}
@@ -403,7 +403,7 @@ pre.diff{font:13px/1.55 "Cascadia Code",Consolas,monospace;background:var(--well
 .ln{position:absolute;left:50px;top:11px;width:calc(100% - 54px);height:24px;fill:none;stroke-linecap:round;overflow:visible;transition:opacity .3s}
 .ln path{vector-effect:non-scaling-stroke}.ln .thin{stroke-width:1.6;opacity:.5}.ln .thick{stroke-width:4.5}
 .off .ln,.off .nd{opacity:.5}.autos .row{grid-template-columns:minmax(0,1fr) 148px}
-.on .thick{stroke-dasharray:10 9;animation:run 1s linear infinite}@keyframes run{to{stroke-dashoffset:-19}}
+.ln .run{--gap:24px;stroke:var(--sheet);stroke-width:1.6;stroke-dasharray:6 18;opacity:0}.on .ln .run{animation:lit 1.2s linear infinite}.on .ln .lit1{animation-delay:-.8s}.on .ln .lit2{animation-delay:-.4s}
 .days{display:flex;gap:4px;padding:10px 4px 2px}.days button{width:36px;height:36px;border-radius:50%;text-align:center;color:var(--soft);background:var(--well);transition:background .16s,transform .45s var(--spring)}.days button:active{transform:scale(.9)}.days button[aria-pressed=true]{background:var(--accent);color:var(--on);font-weight:600}
 textarea.tellx{resize:none;min-height:96px;max-height:260px;field-sizing:content;line-height:1.5}p.tellx{white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 0;max-width:66ch}p.tellx b{display:block;font-weight:600}
 .wrapx{flex-wrap:wrap}#pop:has(#ast){width:350px}#pop .acts{padding:0 4px 4px}a.b{text-decoration:none;color:inherit}
@@ -500,11 +500,14 @@ button.aim,.aim>.nl{background:var(--lift);box-shadow:var(--edge),var(--s2);tran
 .slim .nl .weave{display:flex;position:absolute;left:50%;bottom:2px;margin:0;width:22px;height:8px;transform:translateX(-50%)}
 .slim .nl .weave svg{width:22px;height:8px}
 
+/* light that runs along a line, see lights() in shared.js. --gap is the length of a dash and the space after it. */
+.lit1{stroke-dashoffset:calc(var(--gap)/-3)}.lit2{stroke-dashoffset:calc(var(--gap)/-1.5)}path.lit1,path.lit2{opacity:0}
+@keyframes lit{0%,68%,to{opacity:0}34%{opacity:.95}}
+
 /* living cord on a running chat row */
 .row.running small{color:var(--ai);font-weight:550}
-.row.running .cord .flow{stroke:var(--sheet);stroke-width:1.5;opacity:.75;stroke-dasharray:9 31;animation:cordFlow 1.6s linear infinite}
+.row.running .cord .flow{stroke:var(--sheet);stroke-width:1.5;opacity:.75;--gap:40px;stroke-dasharray:9 31;animation:lit 1.6s linear infinite}.row.running .cord .lit1{animation-delay:-1.07s}.row.running .cord .lit2{animation-delay:-.53s}
 .row.running .cord>svg path{transform-box:fill-box;transform-origin:center;animation:knotBreathe 2s ease-in-out infinite}
-@keyframes cordFlow{to{stroke-dashoffset:-40}}
 @keyframes knotBreathe{50%{transform:scale(1.13)}}
 
 /* recall & edit on the last sent message, and messages handed off from a thread */
@@ -552,7 +555,7 @@ button.aim,.aim>.nl{background:var(--lift);box-shadow:var(--edge),var(--s2);tran
 #redo:empty{display:none}
 #redo{display:flex;align-items:center;gap:10px;margin:-4px 0 12px -4px;padding-bottom:10px;border-bottom:1px solid var(--hover);font-size:14px;line-height:1.4;color:var(--soft)}
 #redo b{font-weight:600;color:var(--ink)}#redo>span{flex:1;min-width:0}#redo .i{width:17px;height:17px;flex:none;color:var(--ai)}#redo .b{flex:none;font-size:14px}
-.says>.redo,.says>.redo~*,.seg:has(.redo)~.seg,.seg:has(.redo)~.cross{opacity:.42;transition:opacity .25s var(--out)}.says>.redo~*:hover,.says>.redo~*:focus-within{opacity:1}
+.bunch>.redo,.bunch>.redo~*,.bunch:has(>.redo)~.bunch>*,.seg:has(.redo)~.seg,.seg:has(.redo)~.cross{opacity:.42;transition:opacity .25s var(--out)}.bunch>.redo~*:is(:hover,:focus-within),.bunch:has(>.redo)~.bunch>:is(:hover,:focus-within){opacity:1}
 .comp{container-type:inline-size}
 @container(max-width:470px){#permB>span{display:none}}
 
@@ -571,3 +574,4 @@ select.fld selectedcontent{white-space:nowrap;overflow:hidden;text-overflow:elli
 .slim .kids,.slim .fold{display:none}.still .kids{animation:none}@media(prefers-reduced-motion:reduce){.kids{animation:none!important}}
 .tfind{display:flex;align-items:center;gap:10px;margin:4px 0 14px;padding:0 6px 0 16px;min-height:46px;max-width:560px}.tfind .i{color:var(--soft)}.tfind input{flex:1;min-width:0}
 .seekn{align-self:center;display:flex;max-width:200px;margin-right:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.seekbad{display:flex;gap:7px;margin-top:6px}.seekbad .i{flex:none;width:18px;height:18px;margin-top:2px}#prov:focus{outline:none}.sk{--ai:oklch(.5 .12 var(--h))}:root[data-theme=dark] .sk{--ai:oklch(.78 .11 var(--h))}.threadh{display:flex;align-items:center;gap:16px}.threadh>.rule{height:10px}#prov .threadh .ai .i{width:22px;height:22px}.threadh .ai{gap:8px;font-weight:640}.seekn .ai{max-width:100%}.seekn .i{flex:none}.seekn .w{min-width:0;overflow:hidden;text-overflow:ellipsis}.seeks:first-of-type{margin-top:12px}.seeks .op small{margin-top:2px;padding-left:24px}.frees .op[aria-current]{background:color-mix(in oklch,var(--accent) 9%,transparent)}.inuse{display:inline-flex;align-items:center;gap:5px;flex:none;color:var(--accent);font-size:13.5px;font-weight:600}.inuse .i{width:17px;height:17px}
+.still :is(.lit0,.lit1,.lit2){animation:none!important}@media(prefers-reduced-motion:reduce){.lit0,.lit1,.lit2{animation:none!important}}

@@ -1,4 +1,4 @@
-/* global shots, stepRow, compactSteps, atWork, nowText, $, I, ic, AI, esc, md, S, R, work, doing, plait, view, oops, clip, usageLine, sync, act, elapsed, rich, toast, reduced, side, t, tMsg, locale */
+/* global lights, shots, stepRow, compactSteps, atWork, nowText, $, I, ic, AI, esc, md, S, R, work, doing, plait, view, oops, clip, usageLine, sync, act, elapsed, rich, toast, reduced, side, t, tMsg, locale */
 // Threads: helpers that work beside the chat. In the chat they part from its cord and are tied back in when they are done.
 // The card is made once and then only its rows change, so that nothing jumps or starts again while they work.
 Object.assign(I, { spark: 'M12 4c.600 4.500 3 7.200 7.500 8-4.500.800-6.900 3.500-7.500 8-.600-4.500-3-7.200-7.500-8C9 11.200 11.400 8.500 12 4', hold: 'M7.500 7.500h9v9h-9z', spool: 'M6 4.500h12M6 19.500h12M9 4.500v15M15 4.500v15M9 8.500l6 2M9 12l6 2M9 15.500l6 2' });
@@ -21,7 +21,7 @@ const threads = (() => {
     return `<svg class="ths" viewBox="0 0 ${W} 14" aria-hidden="true"><path class="rest" d="${wave(W - 2)}"/>${to > 5 ? `<path class="on" d="${wave(to)}"/>` : ''}<g>${knots}</g></svg>`;
   }
   const OUT = 'M-30 0C-30 20 -22 30 3 30', BACK = 'M3 30C-22 30 -30 42 -30 62';
-  const row = m => `<svg class="thb" viewBox="0 0 34 62" aria-hidden="true"><path d="${OUT}"/><path class="back" d="${BACK}"/><path class="run" d="${OUT}"/></svg><span class="thn">${ic(m.ai)}</span><span class="tht"><b></b><small></small></span><span class="thr"><span></span><em></em></span>`;
+  const row = m => `<svg class="thb" viewBox="0 0 34 62" aria-hidden="true"><path d="${OUT}"/><path class="back" d="${BACK}"/>${lights(OUT)}</svg><span class="thn">${ic(m.ai)}</span><span class="tht"><b></b><small></small></span><span class="thr"><span></span><em></em></span>`;
   const label = m => { const s = ({ wait: 'waits', live: 'works', off: 'stopped', bad: 'not finished', done: 'done' })[state(m)]; return t(s); };
   function fill(b, m) {
     const cls = `th ${m.ai} is-${state(m)}${m.up ? ' in' : ''}${view.showing?.(m.ref) ? ' here' : ''}${isAway(m) ? ' is-away' : ''}`; if (b.className !== cls) b.className = cls;
@@ -101,7 +101,7 @@ const threads = (() => {
     let was = '', soon, away = false, had = 0, tq = false;
     const host = box.parentElement, tb = document.createElement('button');
     tb.className = 'tail thtail'; tb.type = 'button'; tb.inert = true;
-    tb.innerHTML = '<svg viewBox="0 0 20 24" aria-hidden="true"><path d="M10 1.500C15 5 5 9 10 14V21"/><path class="tip" d="M4.500 15.800 10 21.300 15.500 15.800"/></svg><span></span>';
+    tb.innerHTML = '<svg viewBox="0 0 20 24" aria-hidden="true"><path d="M10 1.500C15 5 5 9 10 14V21"/>' + lights('M10 1.500C15 5 5 9 10 14V21') + '<path class="tip" d="M4.500 15.800 10 21.300 15.500 15.800"/></svg><span></span>';
     host.append(tb);
     const sizeOf = m => (m.t?.length || 0) + (m.say || []).reduce((n, x) => n + (x.t?.length || 0) + 1, 0);
     const placeTail = () => {

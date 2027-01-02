@@ -1,4 +1,4 @@
-/* global $, esc, ic, op, pop, shut, toast, oops, plait, act, S, R:writable, I, AI, LOGO, works, work, space, draw, clip, nm, spIcon, sync, askCard, cord, order, usable, outUntil, info, clock, all, last, calendar, saveSettings, sayWhen, DAYS, dateOf, keepDraft, cleanWhen, calHtml, calMonth, calKeys, dial, dialHtml, names, t, tMsg, locale */
+/* global lights, $, esc, ic, op, pop, shut, toast, oops, plait, act, S, R:writable, I, AI, LOGO, works, work, space, draw, clip, nm, spIcon, sync, askCard, cord, order, usable, outUntil, info, clock, all, last, calendar, saveSettings, sayWhen, DAYS, dateOf, keepDraft, cleanWhen, calHtml, calMonth, calKeys, dial, dialHtml, names, t, tMsg, locale */
 // Automations. Each one is a line you read from left to right: when, who does what, and where the answer lands. Every stop on it can be pressed.
 I.auto = 'M4 17.500c4.500 0 4.500-9 9-9a4.500 4.500 0 1 1-3.200 7.700M4 8.500c1.700 0 2.800 1.200 3.700 2.700M13 6v2.500l2.500-1';
 I.hand = 'M8 14.500V6.200c0-1 1.500-1.400 2.200-.7L18 11c.9.600.9 1.600 0 2.200l-7.800 5.300c-.8.500-2.200.2-2.200-.8';
@@ -16,7 +16,7 @@ const soon = ms => {
 
 /* ---------- the line ---------- */
 // Two strands cross between stops, like the cord in a conversation. The thick one belongs to the AI that hands its work on.
-const link = (a, b) => `<svg class="ln" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><path class="thin" stroke="${b}" d="M0 12C28 0 72 24 100 12"/><path class="thick" stroke="${a}" d="M0 12C28 24 72 0 100 12"/></svg>`;
+const link = (a, b) => `<svg class="ln" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><path class="thin" stroke="${b}" d="M0 12C28 0 72 24 100 12"/><path class="thick" stroke="${a}" d="M0 12C28 24 72 0 100 12"/>${lights('M0 12C28 24 72 0 100 12')}</svg>`;
 const ink = ai => AI[ai] ? `var(--${ai})` : 'var(--soft)';
 function whenParts(w) {
   if (!w.at) return [sayWhen(w), w.every_hours ? t('While Plait is open') : ''];

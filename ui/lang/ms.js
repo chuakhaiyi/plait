@@ -2345,7 +2345,9 @@
   "Rename the label {name}": "Namakan semula label {name}",
   "Name of the label, in every space": "Nama label, dalam setiap ruang",
   "Label {name} is now {to}.": "Label {name} kini {to}.",
-  "Label {name} is now part of {to}.": "Label {name} kini sebahagian daripada {to}."
+  "Label {name} is now part of {to}.": "Label {name} kini sebahagian daripada {to}.",
+  "Asked by the thread “{title}”": "Diminta oleh bebenang “{title}”",
+  "Allow this tool in this thread": "Benarkan alat ini dalam bebenang ini"
 };
   if (typeof module !== "undefined" && module.exports) module.exports = MS;
   else (root.PLAIT_LANGS ||= {}).ms = MS;

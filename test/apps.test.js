@@ -95,3 +95,23 @@ test('the memory of the space in front follows its files without being asked', a
   fs.writeFileSync(path.join(dir, 'three.md'), '# Three\n\nMore photosynthesis and chlorophyll b.\n'); await a.engine.send({ ai: 'claude', text: 'hi', sp: 's1' }); await a.idle(); assert.match(text, /three\.md/);
   await till(async () => (await a.engine.memory('s1')).nodes.some(n => n.kind === 'chat'));
 });
+test('a helper uses the apps that are connected, and each thread asks by itself. It connects none, and who only looks gets none', async t => {
+  const s = await fake(t), n = service('notion'), was = n.url; n.url = s.at + '/mcp'; t.after(() => { n.url = was; }); const got = {}, run = (r, name, args) => fetch(r.hub.url, { method: 'POST', headers: { authorization: 'Bearer ' + r.hub.token }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) }).then(x => x.text());
+  const list = async r => JSON.parse(await (await fetch(r.hub.url, { method: 'POST', headers: { authorization: 'Bearer ' + r.hub.token }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })).text()).result.tools;
+  const use = (r, q) => callHub(r, { do: 'use', app: 'Notion', tool: 'find_page', input: { q } });
+  const a = app(t, async (r, on) => {
+    if (r.consult) {
+      if (/side question/.test(r.text)) { got.side = r.hub; on.text('x'); return done; }
+      const k = /part (one|two)/.exec(r.text)[1]; got[k] = { tool: (await list(r)).find(x => x.name === 'apps'), system: r.system, look: await callHub(r, { do: 'look', app: 'notion' }), first: await use(r, k), again: await use(r, k), other: await callHub(r, { do: 'use', app: 'Canva' }), connect: await callHub(r, { do: 'connect', app: 'Notion' }) }; on.text('Report\nDONE'); return done;
+    }
+    if (/helpers/.test(r.text)) await run(r, 'run_agents', { tasks: [{ title: 'Plan reader', brief: 'part one', kind: 'find', ai: 'self' }, { title: 'Plan writer', brief: 'part two', kind: 'write', ai: 'self' }] }); on.text('x'); return done;
+  });
+  a.open = u => s.browser(u); await a.engine.connectApp('notion'); const asked = [], seen = new Set();
+  a.onAsk = x => { if (seen.has(x.id)) return; seen.add(x.id); asked.push(x); a.engine.answer(x.id, x.part === 'Plan writer' ? { ok: false } : { ok: true, always: true }); };
+  await a.engine.send({ ai: 'claude', text: 'use helpers' }); await till(() => got.one?.connect && got.two?.connect, 'the helpers did not finish'); await a.idle();
+  assert.deepEqual(got.one.tool.inputSchema.properties.do.enum, ['look', 'use']); assert.match(got.one.tool.description, /Notion/); assert.match(got.one.system, /apps \(Notion\)/); assert.match(got.one.look.content[0].text, /find_page/);
+  assert.equal(got.one.first.content[0].text, 'Page about one'); assert.equal(got.one.again.content[0].text, 'Page about one'); assert.match(got.two.first.content[0].text, /said no/); assert.ok(got.two.first.isError);
+  const tools = asked.filter(x => x.kind === 'tool'); assert.equal(tools.filter(x => x.part === 'Plan reader').length, 1, 'always counts for that thread'); assert.equal(tools.filter(x => x.part === 'Plan writer').length, 2, 'and not for the other one');
+  for (const x of [got.one, got.two]) { assert.match(x.other.content[0].text, /only the main chat/); assert.match(x.connect.content[0].text, /connected already/); } assert.ok(!asked.some(x => x.kind === 'connect'));
+  const id = a.engine.state().works[0].id; await a.engine.send({ id, ai: 'claude', text: '/btw side question' }); await till(() => 'side' in got, 'no side answer'); await a.idle(); assert.ok(!got.side, 'a question on the side gets no tools');
+});

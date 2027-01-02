@@ -69,7 +69,7 @@ function bootApp({ storage = makeStorage(), sendImpl } = {}) {
   };
 
   const sandbox = {
-    console, Date, Math, JSON, Object, Array, Map, Set, Number, String, Boolean, RegExp, Promise, Error, URL, crypto: globalThis.crypto,
+    lights: () => '', console, Date, Math, JSON, Object, Array, Map, Set, Number, String, Boolean, RegExp, Promise, Error, URL, crypto: globalThis.crypto,
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {}, requestAnimationFrame: fn => fn(),
     localStorage: storage,
     matchMedia: () => ({ matches: false, addEventListener() {}, onchange: null }),
@@ -99,7 +99,7 @@ function bootApp({ storage = makeStorage(), sendImpl } = {}) {
     memory: { has: () => false, load() {}, on() {}, act: {}, tab: () => '', leave() {}, peek: () => '' },
     view: { on() {}, draw() {}, tick() {}, close: () => false, thread() {}, file() {}, card: () => '', files: () => '' },
     teams: { paint() {}, run: () => [], frame: () => '', reveal() {}, act: {} }, threads: { paint() {}, soon() {}, out: () => [], card: () => '', back: () => '', plan: () => '' },
-    side: { soon() {}, act: {}, draw() {}, leave() {}, button: () => '' }, knots: { act: {}, draw() {} }, tail: { act: {}, draw() {} },
+    side: { soon() {}, act: {}, draw() {}, leave() {}, button: () => '' }, toEnd() {}, sizeBunches() {}, bunches() {}, knots: { act: {}, draw() {} }, tail: { act: {}, draw() {} },
     settingsPage() {}, toolsPage() {}, autosPage() {}, webChats: { news() {}, page: () => '' },
     blend(el, h) { el.innerHTML = h; }, cord: () => '', ribbon: () => '', bend: () => '', lanes: segs => segs.map(s => ({ [s.ai]: 0 })),
     setAct: {}, toolAct: {}, appAct: {}, handsAct: {}, moreAct: {}, autoAct: {}, reading: { act: {}, mend: x => x, grow() {}, clean() {} },
@@ -256,7 +256,7 @@ test('gauge.js keyboard move saves for the captured AI after switching chats', a
     };
   };
   const sandbox = {
-    console, Date, Math, JSON, Object, Array, Map, Set, Number, String, Boolean, RegExp, Promise, Error, Infinity,
+    lights: () => '', console, Date, Math, JSON, Object, Array, Map, Set, Number, String, Boolean, RegExp, Promise, Error, Infinity,
     setTimeout(fn) { const id = nextTimer++; timers.set(id, fn); return id; },
     clearTimeout(id) { timers.delete(id); },
     innerHeight: 800,
@@ -325,14 +325,14 @@ test('threads.js stops Alt+End at thread bottom and does not overwrite newer tex
   };
   const m = { r: 'aside', th: true, ref: 't1', ai: 'claude', part: 'Check', q: 'check', t: 'Done.', at: 100, end: 200 };
   const sandbox = {
-    console, Date, Math, JSON, Object, Array, Map, Set, Number, String, Boolean, RegExp, Promise, Error,
+    lights: () => '', console, Date, Math, JSON, Object, Array, Map, Set, Number, String, Boolean, RegExp, Promise, Error,
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {}, requestAnimationFrame: fn => fn(),
     ResizeObserver: class { observe() {} disconnect() {} },
     CSS: { escape: x => x },
     I: {}, AI: { claude: 'Claude' }, S: { settings: { enter: 'enter', still: true } }, R: { v: 'work', id: 'w1' },
     work: () => ({ id: 'w1', segs: [{ ai: 'claude', m: [m] }] }),
     esc: s => String(s ?? ''), ic: () => '', md: s => s, clip: s => s, usageLine: () => '', sync() {},
-    doing: () => ({ icon: 'x', now: '', what: '' }), stepRow: () => '',
+    doing: () => ({ icon: 'x', now: '', what: '' }), stepRow: () => '', lights: () => '',
     shots: { strip: () => '' }, view: { showing: () => true, refresh() {}, thread() {} },
     act: {}, elapsed: () => '', rich() {}, toast() {}, reduced: { matches: true },
     oops() { errSeen++; },
@@ -392,10 +392,12 @@ test('threads.js stops Alt+End at thread bottom and does not overwrite newer tex
 test('knots.js skips Alt+Up/Down and Alt+End inside .thv but keeps them working in #ask', () => {
   const docKey = [], mainScroll = [], brought = [];
   const makeBtn = () => ({ style: { setProperty() {}, getPropertyValue: () => '0' }, setAttribute() {}, removeAttribute() {}, tabIndex: -1, getBoundingClientRect: () => ({ top: 0 }) });
-  const nav = { id: '', classList: makeClassList(), style: { setProperty() {} }, children: [makeBtn(), makeBtn()], setAttribute() {}, addEventListener() {}, contains: () => false, set innerHTML(_) {} };
+  const line = () => ({ style: {}, firstElementChild: { setAttribute() {} }, getAttribute: () => '', setAttribute() {} }), lines = [line(), line()], beads = Array.from({ length: 10 }, () => ({ style: {}, className: '' }));
+  const rail = { ...makeBtn(), classList: makeClassList(), firstElementChild: lines[0], children: [...lines, ...beads], addEventListener() {} };
+  const nav = { id: '', classList: makeClassList(), style: { setProperty() {} }, children: [rail, { style: {}, children: [] }], setAttribute() {}, addEventListener() {}, contains: () => false, set innerHTML(_) {} };
   const tailBtn = { id: '', type: '', dataset: {}, className: '', inert: false, innerHTML: '', style: {}, classList: makeClassList(), lastChild: { textContent: '' }, offsetWidth: 40, setAttribute() {} };
-  const m0 = { getBoundingClientRect: () => ({ top: 100 }), style: { setProperty() {} }, offsetWidth: 10, classList: makeClassList() };
-  const m2 = { getBoundingClientRect: () => ({ top: 400 }), style: { setProperty() {} }, offsetWidth: 10, classList: makeClassList() };
+  const m0 = { getBoundingClientRect: () => ({ top: 100 }), closest: () => null, style: { setProperty() {} }, offsetWidth: 10, classList: makeClassList() };
+  const m2 = { getBoundingClientRect: () => ({ top: 400 }), closest: () => null, style: { setProperty() {} }, offsetWidth: 10, classList: makeClassList() };
   const askEl = { id: 'ask', focus() {}, closest: () => null };
   const stage = { append() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 500, bottom: 500 }) };
   const main = {
@@ -406,7 +408,7 @@ test('knots.js skips Alt+Up/Down and Alt+End inside .thv but keeps them working 
   };
   const w = { id: 'w1', full: true, segs: [{ ai: 'claude', m: [{ r: 'you', t: 'one' }, { r: 'ai', t: 'a1' }, { r: 'you', t: 'two' }, { r: 'ai', t: 'a2' }] }] };
   const sandbox = {
-    console, Date, Math, JSON, Object, Array, Map, Set, Number, String, Boolean, RegExp,
+    lights: () => '', dockOf: () => null, toEnd: m => { m.scrollTop = 1e7; }, console, Date, Math, JSON, Object, Array, Map, Set, Number, String, Boolean, RegExp,
     setTimeout: () => 1, clearTimeout() {}, requestAnimationFrame: fn => fn(),
     ResizeObserver: class { observe() {} }, MutationObserver: class { observe() {} },
     S: { settings: { still: true }, busy: [], asks: [] }, R: { v: 'work', id: 'w1' },
@@ -424,6 +426,9 @@ test('knots.js skips Alt+Up/Down and Alt+End inside .thv but keeps them working 
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../ui/knots.js'), 'utf8'), sandbox, { filename: 'ui/knots.js' });
   mainScroll.forEach(fn => fn());
+
+  // Two messages are two beads, and the one you read at has the colour of its AI.
+  assert.deepEqual(beads.filter(b => +b.style.opacity > 0).map(b => b.className), ['claude', 'claude']);
 
   const inThreadEl = { closest: s => s.includes('.thv') ? {} : null };
   // Inside thread view: Alt+ArrowDown and Alt+End are skipped.
@@ -472,7 +477,7 @@ test('composer.js failed long paste inserts at original spot if unchanged, or at
   }
   let AskCls = null;
   const sandbox = {
-    console, Date, Math, JSON, Object, Array, Map, Set, Number, String, Boolean, RegExp, Promise, Error, URL,
+    lights: () => '', console, Date, Math, JSON, Object, Array, Map, Set, Number, String, Boolean, RegExp, Promise, Error, URL,
     HTMLElement: FakeHTMLElement,
     InputEvent: class InputEvent { constructor(t, o) { this.type = t; Object.assign(this, o); } },
     customElements: { define(n, cls) { if (n === 'plait-ask') AskCls = cls; } },
@@ -519,7 +524,7 @@ test('a thread with steps can be drawn: the real step functions of app.js fit ho
   let drawn; const el = () => ({ className: '', style: {}, classList: makeClassList(), firstChild: null, lastChild: { textContent: '' }, setAttribute() {}, addEventListener() {}, remove() {}, append() {}, animate() {}, getBoundingClientRect: () => ({}) });
   const m = { r: 'aside', th: true, ref: 't1', ai: 'claude', part: 'P', q: 'q', t: 'Done.', at: 1, end: 2, log: [{ name: 'recall', t: 'sleep' }, { name: 'recall', t: 'memory' }, { say: 'Now I look closer.' }, { name: 'Read', t: 'a.md' }] };
   const form = { ...el(), firstChild: { ...el(), value: '' }, lastChild: el() }, box = { ...el(), children: [el(), form], parentElement: el(), scrollTop: 0, scrollHeight: 1, clientHeight: 1 };
-  const sandbox = { console, setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, requestAnimationFrame() {}, ResizeObserver: class { observe() {} disconnect() {} }, I: {}, AI: { claude: 'Claude' }, S: { settings: {} }, R: { v: 'work', id: 'w' }, work: () => ({ id: 'w', segs: [{ ai: 'claude', m: [m] }] }), esc: String, ic: () => '', md: x => x, clip: x => x, usageLine: () => '', sync: (_, L) => { drawn = L.join(''); }, doing: x => ({ kind: x.name === 'recall' ? 'recall' : 'read', now: x.name === 'recall' ? 'Looking in the memory' : 'Reading', did: x.name === 'recall' ? 'Looked in the memory' : 'Read', what: x.name === 'recall' ? '' : x.t, icon: 'x' }), view: { showing: () => false, refresh() {} }, reduced: { matches: true }, document: { createElement: el, addEventListener() {}, removeEventListener() {}, querySelector: () => null, querySelectorAll: () => [] } };
+  const sandbox = { lights: () => '', console, setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, requestAnimationFrame() {}, ResizeObserver: class { observe() {} disconnect() {} }, I: {}, AI: { claude: 'Claude' }, S: { settings: {} }, R: { v: 'work', id: 'w' }, work: () => ({ id: 'w', segs: [{ ai: 'claude', m: [m] }] }), esc: String, ic: () => '', md: x => x, clip: x => x, usageLine: () => '', sync: (_, L) => { drawn = L.join(''); }, doing: x => ({ kind: x.name === 'recall' ? 'recall' : 'read', now: x.name === 'recall' ? 'Looking in the memory' : 'Reading', did: x.name === 'recall' ? 'Looked in the memory' : 'Read', what: x.name === 'recall' ? '' : x.t, icon: 'x' }), view: { showing: () => false, refresh() {} }, reduced: { matches: true }, document: { createElement: el, addEventListener() {}, removeEventListener() {}, querySelector: () => null, querySelectorAll: () => [] } };
   for (const [k, v] of Object.entries(require('../ui/i18n'))) sandbox[k] = v;
   vm.createContext(sandbox); vm.runInContext(app.slice(from, end) + fs.readFileSync(path.join(__dirname, '../ui/threads.js'), 'utf8') + '\nthis.__th = threads;', sandbox); sandbox.__th.page({ th: 't1' }, box);
   const draw = o => { Object.assign(m, o); sandbox.__th.page({ th: 't1' }, box); return drawn; };
@@ -532,4 +537,13 @@ test('a thread with steps can be drawn: the real step functions of app.js fit ho
   // While it searches, the live line says so and the list above does not repeat it.
   draw({ stopped: false, live: true, t: '', step: { name: 'recall', t: 'b' }, log: [{ name: 'Read', t: 'a.md' }, { name: 'recall', t: 'a' }, { name: 'recall', t: 'b' }] }); assert.doesNotMatch(drawn, /Looked in the memory/); assert.equal(drawn.split('Looking in the memory: a, b').length, 2); assert.match(drawn, /a\.md/);
   drawn = first; assert.equal(drawn.split('Looked in the memory').length, 2, 'said once'); assert.match(drawn, /sleep, memory/); assert.ok(drawn.indexOf('memory') < drawn.indexOf('look closer') && drawn.indexOf('look closer') < drawn.indexOf('a.md'));
+});
+
+test('a long chat is drawn in bunches, and a new step touches only the last one', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../ui/shared.js'), 'utf8').split(/\r?\n/), part = n => src.find(l => l.startsWith(`function ${n}(`)); let put = 0;
+  const node = () => ({ children: [], get childNodes() { return this.children; }, get lastChild() { const L = this.children; return { remove() { L.pop(); } }; }, set textContent(_) { this.children.length = 0; }, insertAdjacentHTML(_, h) { put++; this.children.push(Object.assign(node(), { h })); } });
+  const box = { el: node(), Math, out: null }; vm.runInNewContext(`${part('sync')}\n${part('bunches')}\nout = bunches;`, box); const rows = n => Array.from({ length: n }, (_, i) => `<p>${i}</p>`), all = () => box.el.children.flatMap(b => b.children.map(x => x.h));
+  box.out(box.el, rows(150)); assert.equal(box.el.children.length, 3); assert.deepEqual(all(), rows(150));
+  put = 0; box.out(box.el, rows(151)); assert.equal(put, 1); assert.deepEqual(all(), rows(151));
+  box.out(box.el, rows(61)); assert.deepEqual(all(), rows(61)); box.out(box.el, []); assert.equal(box.el.children.length, 1);
 });

@@ -46,3 +46,9 @@ test('a mention is a tag for you and a quote for the AI', () => {
   for (const own of ['hi', '', 'a\n\n> my own quote', '> (Mentioned something else)\n> x']) assert.deepEqual(mention.split(own), { text: own, list: [], tail: '' });
   assert.equal(mention.brief(all), 'Is this right? “First line. Second > line” “week 3.md” “plain”');
 });
+test('what moves without end only fades or moves as a layer', () => {
+  // Anything else makes the window paint around the whole page 60 times a second. Beside a long chat one moving dash took 40% of a core (2027-01-02).
+  const fs = require('node:fs'), path = require('node:path'), ui = path.join(__dirname, '../ui'), css = fs.readdirSync(ui).filter(f => f.endsWith('.css')).map(f => fs.readFileSync(path.join(ui, f), 'utf8')).join('\n').replace(/\/\*[\s\S]*?\*\//g, ''), frames = new Map([...css.matchAll(/@keyframes ([\w-]+)\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].map(m => [m[1], m[2]]));
+  const endless = new Set([...css.matchAll(/animation:([^;}]*\binfinite\b[^;}]*)/g)].flatMap(m => m[1].split(/[\s,]+/).filter(w => frames.has(w)))); assert.ok(endless.size >= 6);
+  for (const k of endless) for (const [, body] of frames.get(k).matchAll(/\{([^{}]*)\}/g)) for (const d of body.split(';').filter(Boolean)) assert.match(d.split(':')[0].trim(), /^(opacity|transform|scale|translate|rotate)$/, `${k} animates ${d}`);
+});

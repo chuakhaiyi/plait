@@ -2345,7 +2345,9 @@
   "Rename the label {name}": "重命名标签“{name}”",
   "Name of the label, in every space": "标签名称（所有空间通用）",
   "Label {name} is now {to}.": "标签“{name}”已改为“{to}”。",
-  "Label {name} is now part of {to}.": "标签“{name}”已并入“{to}”。"
+  "Label {name} is now part of {to}.": "标签“{name}”已并入“{to}”。",
+  "Asked by the thread “{title}”": "由线程“{title}”请求",
+  "Allow this tool in this thread": "在此线程中允许此工具"
 };
   if (typeof module !== "undefined" && module.exports) module.exports = ZH;
   else (root.PLAIT_LANGS ||= {}).zh = ZH;

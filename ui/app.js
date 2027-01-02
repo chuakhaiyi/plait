@@ -260,17 +260,20 @@ function stepsText(L) {
   const T = [...by].map(([k, L]) => say(k, L)); return clip(T.map((s, i) => i ? s[0].toLowerCase() + s.slice(1) : s).join(', '), 110);
 }
 function body(s, si, skip = 0, lastYou = -1, atNow = []) {
-  const h = [], th = s.m.some(m => m.th || m.r === 'again'), planned = s.m.some(m => m.r === 'plan'), hide = m => m.kid || (th && ['run_agents', 'ask_ai', 'pass_on'].includes(toolKind(m.name))) || (planned && toolKind(m.name) === 'plan') || (s.m.some(x => x.r === 'jobs') && toolKind(m.name) === 'board'); // the cards say it better
+  const h = [], th = s.m.some(m => m.th || m.r === 'again'), planned = s.m.some(m => m.r === 'plan'), jobs = s.m.some(m => m.r === 'jobs'), hide = m => m.kid || (th && ['run_agents', 'ask_ai', 'pass_on'].includes(toolKind(m.name))) || (planned && toolKind(m.name) === 'plan') || (jobs && toolKind(m.name) === 'board'); // the cards say it better
   for (let i = Math.max(0, skip); i < s.m.length; i++) {
     if (s.m[i].th) { const L = [], ids = [], reads = s.m[i].kind === 'read'; while (s.m[i]?.th && (s.m[i].kind === 'read') === reads) { ids.push(`m-${si}-${i}`); L.push(s.m[i++]); } i--; const kids = m => L.filter(x => x.up === m.ref), order = L.filter(m => !L.some(x => x.ref === m.up)).flatMap(function all(m) { return [m, ...kids(m).flatMap(all)]; }); h.push(threads.card(order, order.map(m => ids[L.indexOf(m)]))); continue; }
     if (s.m[i].look && s.m[i].r === 'aside') { const L = []; while (s.m[i]?.look && s.m[i].r === 'aside') L.push(s.m[i++]); i--; h.push(eyes(L)); continue; } // the reviews of one answer are one line
     const team = teams.run(s.m, i); if (team.length) { h.push(teams.frame(si, i, team.length)); i += team.length - 1; continue; } // a debate, a comparison or a review is one card
     if (s.m[i].r !== 'tool') { const m = s.m[i], id = `m-${si}-${i}`; let x = m.r === 'page' ? view.card(m, id) : m.r === 'you' ? undefined : seen.get(m); if (x === undefined) { x = message(m, s.ai, id, m.r === 'you' && i === lastYou); if (!m.live && m.r !== 'you') seen.set(m, x); } h.push(x); continue; }
-    let t = []; while (s.m[i]?.r === 'tool') t.push(s.m[i++]); i--; const pics = shots.steps(t, s.ai); t = t.filter(m => !hide(m) && !atNow.includes(m)); if (!t.length) { if (pics) h.push(pics); continue; }
+    let t = []; while (s.m[i]?.r === 'tool') t.push(s.m[i++]); i--;
+    // Steps that are over look the same each time, so they are worked out once. A changed step is a new object.
+    const own = t[0], now = t.filter(m => atNow.includes(m)).length, old = seen.get(own), how = `${th}${planned}${jobs}${now}`; if (old?.how === how && old.L.length === t.length && old.L.every((m, k) => m === t[k])) { h.push(...old.out); continue; } const from = h.length, all = t, keep = () => seen.set(own, { L: all, how, out: h.slice(from) });
+    const pics = shots.steps(t, s.ai); t = t.filter(m => !hide(m) && !atNow.includes(m)); if (!t.length) { if (pics) h.push(pics); keep(); continue; }
     const rows = compactSteps(t), label = stepsText(t);
     if (rows.length === 1 && rows[0].what.length <= 140) h.push(stepRow(rows[0], true)); // one kind of step is one line, with nothing to open
     else h.push(`<details class="did steps"><summary class="soft">${ic(doing(t.at(-1)).icon)}${esc(label)}${ic('chev', 'chev')}</summary>${rows.map(stepRow).join('')}</details>`);
-    if (pics) h.push(pics);
+    if (pics) h.push(pics); keep();
   }
   return h;
 }
@@ -340,10 +343,10 @@ function askCard(a) {
   const relay = a.kind === 'relay';
   const scopeLabel = relay
     ? t('Always ask {to} here', { to: AI[a.to] })
-    : t((a.repeats
+    : t((a.part && a.scope === 'tool' ? { tool: 'Allow this tool in this thread' } : a.repeats
       ? { files: 'Allow all file changes in this automation', work: 'Allow in this automation', tool: 'Allow this tool in this automation', hands: 'Allow all its steps in this automation', site: 'Allow this site in this automation' }
       : { files: 'Allow all file changes in this work', work: 'Allow in this work', tool: 'Allow this tool in this work', hands: 'Allow all its steps in this work', site: 'Allow this site in this work' })[a.scope] || (a.repeats ? 'Allow this exact action in this automation' : 'Allow this exact action in this work'));
-  return `<section class="hand ${a.to || a.ai}" aria-label="${esc(t('Permission'))}"><h2>${relay ? esc(t('{ai} wants to ask {to}', { ai: AI[a.ai], to: AI[a.to] })) : esc(t('{ai} wants to use: {name}', { ai: AI[a.ai], name: tMsg(a.name) }))}</h2>${a.detail && a.detail !== a.full ? `<p class="soft">${esc(tMsg(a.detail))}</p>` : ''}${a.diff?.length ? `${a.diff.map(diffView).join('')}<details class="raw"><summary class="soft">${esc(t('Exactly what it sends'))}${ic('chev', 'chev')}</summary><pre>${esc(a.full)}</pre></details>` : `<pre>${esc(a.full)}</pre>`}${relay ? `<p class="soft">${esc(t('This text goes to {to} and uses that plan.', { to: AI[a.to] }))}</p>` : ''}<div class="acts"><button class="b go" data-a="yes" data-v="${a.id}" title="${esc(t('Allow once'))}" data-key="Alt Y">${esc(t('Allow once'))}</button>${a.canAlways ? `<button class="b up" data-a="always" data-v="${a.id}">${esc(scopeLabel)}</button>` : ''}<button class="b" data-a="no" data-v="${a.id}" title="${esc(t("Don't allow"))}" data-key="Alt N">${esc(t("Don't allow"))}</button></div></section>`;
+  return `<section class="hand ${a.to || a.ai}" aria-label="${esc(t('Permission'))}"><h2>${relay ? esc(t('{ai} wants to ask {to}', { ai: AI[a.ai], to: AI[a.to] })) : esc(t('{ai} wants to use: {name}', { ai: AI[a.ai], name: tMsg(a.name) }))}</h2>${a.part ? `<p class="soft">${esc(t('Asked by the thread “{title}”', { title: a.part }))}</p>` : ''}${a.detail && a.detail !== a.full ? `<p class="soft">${esc(tMsg(a.detail))}</p>` : ''}${a.diff?.length ? `${a.diff.map(diffView).join('')}<details class="raw"><summary class="soft">${esc(t('Exactly what it sends'))}${ic('chev', 'chev')}</summary><pre>${esc(a.full)}</pre></details>` : `<pre>${esc(a.full)}</pre>`}${relay ? `<p class="soft">${esc(t('This text goes to {to} and uses that plan.', { to: AI[a.to] }))}</p>` : ''}<div class="acts"><button class="b go" data-a="yes" data-v="${a.id}" title="${esc(t('Allow once'))}" data-key="Alt Y">${esc(t('Allow once'))}</button>${a.canAlways ? `<button class="b up" data-a="always" data-v="${a.id}">${esc(scopeLabel)}</button>` : ''}<button class="b" data-a="no" data-v="${a.id}" title="${esc(t("Don't allow"))}" data-key="Alt N">${esc(t("Don't allow"))}</button></div></section>`;
 }
 // The card stays until you choose something, also once the limit is over. Then the AI that stopped is offered first.
 const backAgain = w => !!w.limit && usable(w.limit.ai);
@@ -402,12 +405,12 @@ function draw(enter) {
     let lySeg = -1, lyIdx = -1;
     if (!w.chat) for (let i = w.segs.length - 1; i >= 0; i--) { const j = w.segs[i].m.findLastIndex(m => m.r === 'you' && !m.btw); if (j >= 0) { lySeg = i; lyIdx = j; break; } }
     const atNow = $('now') && !thought[w.id] ? stepNow(w) : [];
-    w.segs.forEach((s, i) => { sync(says[i], body(s, i, skip, i === lySeg ? lyIdx : -1, atNow)); skip -= s.m.length; }); coord.fill(); teams.paint(); // after the messages are there, because the frames for jobs are in them
-    if (early) requestIdleCallback(() => { if (R.v !== 'work' || R.id !== w.id) return; const up = m.scrollHeight - m.scrollTop, end = up - m.clientHeight < 90; draw(); m.scrollTop = end ? 1e7 : m.scrollHeight - up; if (end) requestAnimationFrame(() => { m.scrollTop = 1e7; }); }, { timeout: 500 });
-    longs.keep(); threads.paint(); paintNow(); side.draw(); if (oldBrief && oldN && $('briefN') && !$('briefN').textContent) $('briefN').textContent = oldN; if (out && !oldBrief && $('brief')) fillBrief(w, pick.next || document.querySelector('[data-a=cont]')?.dataset.v || w.limit.ai);
+    w.segs.forEach((s, i) => { bunches(says[i], body(s, i, skip, i === lySeg ? lyIdx : -1, atNow)); skip -= s.m.length; }); coord.fill(); teams.paint(); // after the messages are there, because the frames for jobs are in them
+    if (early) requestIdleCallback(() => { if (R.v !== 'work' || R.id !== w.id) return; const up = m.scrollHeight - m.scrollTop, end = up - m.clientHeight < 90; draw(); if (end) toEnd(m); else m.scrollTop = m.scrollHeight - up; }, { timeout: 500 });
+    if (!early) sizeBunches(m); longs.keep(); threads.paint(); paintNow(); side.draw(); if (oldBrief && oldN && $('briefN') && !$('briefN').textContent) $('briefN').textContent = oldN; if (out && !oldBrief && $('brief')) fillBrief(w, pick.next || document.querySelector('[data-a=cont]')?.dataset.v || w.limit.ai);
   }
   const box = $('ask'); if (box && (was !== page() || !box.value)) box.value = draft().t; draw.page = page();
-  if (enter) { unfind(); $('slash').classList.remove('open'); m.firstElementChild.classList.add('in'); m.scrollTop = R.v === 'work' ? 1e7 : 0; if (R.v === 'work') { requestAnimationFrame(() => { m.scrollTop = 1e7; }); $('ask')?.focus({ preventScroll: true }); } }
+  if (enter) { unfind(); $('slash').classList.remove('open'); m.firstElementChild.classList.add('in'); if (R.v !== 'work') { toEnd.now = null; m.scrollTop = 0; } else { toEnd(m); $('ask')?.focus({ preventScroll: true }); } }
   else { m.scrollTop = low && R.v === 'work' ? 1e7 : y; if (box && had && was === page() && (box !== typing || document.activeElement !== box)) { box.focus({ preventScroll: true }); box.setSelectionRange(at, at); } if (oldBrief && $('brief')) $('brief').value = oldBrief; }
   if (seats) settle(seats); fresh = false; paint(); view.draw(); inFront(); if (enter && jump) requestAnimationFrame(() => requestAnimationFrame(land));
 }
