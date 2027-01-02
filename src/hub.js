@@ -10,6 +10,7 @@ const SEND_TO_MAIN = { name: 'send_to_main', description: 'Send a conclusion, pl
 // Long reading without filling the chat that asks. Finding a word and giving single pages needs no AI at all.
 const READ = { name: 'read_files', description: 'Go through long or many files (PDF, Word, PowerPoint, text, logs, code) without filling your own context. With question: cheap readers go through them and you get notes for each file with page numbers and quotes. Text that is short enough comes back whole. With find: every place where a word or phrase stands. With pages: those pages of one file as they are. Pages of PDF and PowerPoint files that hold pictures, charts, drawings or handwriting also come as pictures. In a Word file the pictures are numbered instead of pages.', inputSchema: obj({ files: { type: 'array', minItems: 1, maxItems: 40, items: str(), description: 'Files or a folder, relative to the working folder' }, question: str('What you need to know from them, in full'), find: str('A word or phrase'), pages: str('Such as "12" or "3-5, 9". Lines for a text file, numbers of pictures for a Word file') }, ['files']) };
 // The same when the user turned the cheap readers off: single pages, as text and as pictures, and finding words.
+// Threads get this one too, because not every AI can open such files by itself and a thread is no place to start more readers.
 const PAGES = { ...READ, description: READ.description.replace(/With question: .*?comes back whole\. /, 'Give find or pages, or only files when they are short. '), inputSchema: obj((({ question, ...p }) => p)(READ.inputSchema.properties), ['files']) };
 const tools = (ais, x = {}) => [
   ...(!ais.length ? [] : [
@@ -86,4 +87,4 @@ function createHub(callTool, offer) {
 }
 // A thread may look things up in the memory of the space. Saving to it stays with the main chat.
 const RECALL = vault.tools.find(t => t.name === 'recall');
-module.exports = { createHub, tools, PAGE, SEARCH, SEND_TO_MAIN, RECALL };
+module.exports = { createHub, tools, PAGE, PAGES, SEARCH, SEND_TO_MAIN, RECALL };

@@ -49,7 +49,7 @@ test('a level goes up only when the model was the problem, and down after good r
   assert.deepEqual([route.verdict({ report: 'x\nDONE' }).ok, route.verdict({ report: 'x\nBLOCKED: no file' }).why, route.verdict({ error: 'Claude stopped without a report.' }).why, route.verdict({ error: 'x', limit: true }).why], [true, 'brief', 'model', 'env']);
 });
 test('threads may be left to Plait: it chooses who, and remembers how it went', async () => {
-  const s = setup(async (r, on, n) => { if (!r.hub) { on.text('Found it.\nDONE'); return ok; } on.session('s'); on.text('Lead'); if (n === 1) { const x = await callHub(r, 'run_agents', { tasks: [{ title: 'A', brief: 'Look for a', kind: 'find' }, { title: 'B', brief: 'Look for b', kind: 'find' }] }); on.text(x.content[0].text); } return ok; });
+  const s = setup(async (r, on, n) => { if (r.consult) { on.text('Found it.\nDONE'); return ok; } on.session('s'); on.text('Lead'); if (n === 1) { const x = await callHub(r, 'run_agents', { tasks: [{ title: 'A', brief: 'Look for a', kind: 'find' }, { title: 'B', brief: 'Look for b', kind: 'find' }] }); on.text(x.content[0].text); } return ok; });
   await s.engine.refresh(); await s.engine.send({ ai: 'claude', text: 'go' }); await s.idle(); const T = s.one().segs[0].m.filter(m => m.th); assert.equal(T.length, 2); assert.equal(new Set(T.map(t => t.ai)).size, 2); assert.ok(T.every(t => t.kind === 'find' && t.level === 'standard'));
   assert.equal(s.store.get('routes').length, 2); assert.ok(s.store.get('routes').every(r => r.ok)); assert.equal(s.asked[0].canAlways, true); s.end();
 });

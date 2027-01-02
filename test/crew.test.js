@@ -9,6 +9,8 @@ function setup(script) {
   return { store, runs, engine, one: () => store.get('work:' + engine.state().works[0].id), idle: async () => { for (let i = 0; engine.state().busy.length; i++) { if (i > 1500) throw new Error('stuck'); await new Promise(r => setTimeout(r, 10)); } }, end() { engine.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } };
 }
 const call = async (r, name, a) => { const x = await fetch(r.hub.url, { method: 'POST', headers: { authorization: 'Bearer ' + r.hub.token }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: a } }) }); return JSON.parse((await x.text()).match(/data: (.*)/)[1]).result; }, said = async (...a) => (await call(...a)).content[0].text;
+// The tools an AI was given, and whether it is a thread that you wrote to yourself.
+const names = async r => { if (!r.hub) return []; const x = await fetch(r.hub.url, { method: 'POST', headers: { authorization: 'Bearer ' + r.hub.token }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) }); return (await x.json()).result.tools.map(t => t.name); }, direct = async r => !!r.consult && (await names(r)).includes('send_to_main');
 const threads = w => w.segs.flatMap(s => s.m).filter(m => m.th);
 
 test('a message is matched to the thread whose work it is about, and to none when it is not', () => {
@@ -26,20 +28,20 @@ test('a message is matched to the thread whose work it is about, and to none whe
 
 test('your message goes to its thread, the thread answers in the chat, and the lead adds nothing', async () => {
   const s = setup(async (r, on, n) => {
-    if (!r.hub) { on.tool?.({ name: 'Read', detail: 'papers.md' }); on.text(/goes on|main chat/.test(r.text) ? 'Yes, two of them.' : 'Found three papers on sleep.\nDONE'); return ok; }
+    if (r.consult) { on.tool?.({ name: 'Read', detail: 'papers.md' }); on.text(/goes on|main chat/.test(r.text) ? 'Yes, two of them.' : 'Found three papers on sleep.\nDONE'); return ok; }
     on.session('s'); if (n === 1) { await call(r, 'run_agents', { tasks: [{ title: 'Papers on sleep', brief: 'Find papers on sleep', kind: 'find' }] }); on.text('Here they are.'); return ok; }
     const ref = /id (\w{8})/.exec(r.text)?.[1]; if (ref) { on.tool({ name: 'mcp__plait__pass_on' }); r.got = await said(r, 'pass_on', { thread: ref, note: 'Keep it short.' }); on.text('I passed it on!'); } else on.text('Lead again'); return ok;
   });
   await s.engine.refresh(); const id = await s.engine.send({ ai: 'claude', text: 'go' }); await s.idle(); assert.equal(threads(s.one()).length, 1);
   await s.engine.send({ id, ai: 'claude', text: 'Are any of the sleep papers newer than 2020?' }); await s.idle(); const w = s.one(), m = w.segs.flatMap(x => x.m), t = threads(w)[0], a = m.find(x => x.r === 'again');
   assert.ok(!w.error, w.error); assert.equal(threads(w).length, 1, 'no new thread'); assert.equal(a.pass, true); assert.equal(t.say.find(x => x.of === a.id).t, 'Yes, two of them.'); assert.equal(a.t, 'Yes, two of them.'); const notes = require('../src/handoff').catchUp(w, 'gemini').text; assert.equal(notes.split('Yes, two of them.').length, 2, 'told once'); assert.ok(notes.indexOf('newer than 2020') < notes.indexOf('Yes, two of them.')); assert.ok(!m.some(x => /passed it on/.test(x.t || '')), 'the lead is not heard');
-  const back = s.runs.at(-1); assert.ok(!back.hub); assert.match(back.text, /sleep papers newer than 2020/); assert.match(back.text, /Keep it short/); assert.match(back.text, /Found three papers/); assert.match(back.text, /Read papers\.md/);
+  const back = s.runs.at(-1); assert.ok(back.consult); assert.match(back.text, /sleep papers newer than 2020/); assert.match(back.text, /Keep it short/); assert.match(back.text, /Found three papers/); assert.match(back.text, /Read papers\.md/);
   await s.engine.send({ id, ai: 'claude', text: 'Thanks' }); await s.idle(); assert.match(s.runs.at(-1).text, /<thread_updates>[\s\S]*Yes, two of them/, 'the lead learns of it with the next message'); assert.equal(s.one().segs[0].m.at(-1).t, 'Lead again'); s.end();
 });
 
 test('the lead gives a thread its next task, and a repeated one goes back by itself', async () => {
   let say = [], step = 0; const s = setup(async (r, on) => {
-    if (!r.hub) { on.text(`Part ${++step}\nDONE`); return ok; } on.session('s'); if (!/^t\d/m.test(r.text)) { on.text('read'); return ok; }
+    if (r.consult) { on.text(`Part ${++step}\nDONE`); return ok; } on.session('s'); if (!/^t\d/m.test(r.text)) { on.text('read'); return ok; }
     const T = threads(s.one()), n = /^t(\d)/m.exec(r.text)[1], task = { 1: { title: 'Login page code', brief: 'Build it', kind: 'code' }, 2: { thread: T[0]?.ref, title: 'x', brief: 'Now the tests', kind: 'code' }, 3: { title: 'Code of the login page', brief: 'Fix it', kind: 'code' }, 4: { title: 'Fresh eyes', brief: 'Check it', kind: 'check' } }[n]; say.push(await said(r, 'run_agents', { tasks: [task] })); on.text('ok'); return ok;
   });
   await s.engine.refresh(); s.engine.settings({ relay: 'off' }); let id; for (const n of [1, 2, 3, 4]) { id = await s.engine.send({ id, ai: 'claude', text: 't' + n }); await s.idle(); }
@@ -47,13 +49,13 @@ test('the lead gives a thread its next task, and a repeated one goes back by its
 });
 
 test('sources and texts use the middle model, hard work the strongest, and a model can be named', async () => {
-  const out = []; const s = setup(async (r, on) => { if (!r.hub) { on.text('x\nDONE'); return ok; } on.session('s'); if (r.text.includes('reports')) return on.text('k'), ok; for (const t of [{ ai: 'self', kind: 'find' }, { ai: 'self', kind: 'code' }, { ai: 'self', kind: 'hard' }, { ai: 'self', kind: 'bulk' }, { kind: 'write', model: 'haiku' }, { kind: 'write', model: 'GPT-6-Luna' }, { kind: 'write', model: 'GPT-7 Pro' }, { kind: 'write', model: 'Grok 9' }]) out.push(await said(r, 'run_agents', { tasks: [{ title: `Part ${out.length} ${t.kind} ${t.model || ''}`, brief: 'b', ...t }] })); on.text('ok'); return ok; });
+  const out = []; const s = setup(async (r, on) => { if (r.consult) { on.text('x\nDONE'); return ok; } on.session('s'); if (r.text.includes('reports')) return on.text('k'), ok; for (const t of [{ ai: 'self', kind: 'find' }, { ai: 'self', kind: 'code' }, { ai: 'self', kind: 'hard' }, { ai: 'self', kind: 'bulk' }, { kind: 'write', model: 'haiku' }, { kind: 'write', model: 'GPT-6-Luna' }, { kind: 'write', model: 'GPT-7 Pro' }, { kind: 'write', model: 'Grok 9' }]) out.push(await said(r, 'run_agents', { tasks: [{ title: `Part ${out.length} ${t.kind} ${t.model || ''}`, brief: 'b', ...t }] })); on.text('ok'); return ok; });
   await s.engine.refresh(); s.engine.settings({ models: { claude: 'opus' }, relay: 'allow' }); await s.engine.send({ ai: 'claude', text: 'go' }); await s.idle();
-  assert.deepEqual(s.runs.filter(r => !r.hub).map(r => [r.ai, r.model]), [['claude', 'sonnet'], ['claude', 'opus'], ['claude', 'opus'], ['claude', 'haiku'], ['claude', 'haiku'], ['chatgpt', 'gpt-6-luna']]); assert.match(out[6], /No model "GPT-7 Pro"/); assert.match(out[7], /Sonnet 5\.6/); s.end();
+  assert.deepEqual(s.runs.filter(r => r.consult).map(r => [r.ai, r.model]), [['claude', 'sonnet'], ['claude', 'opus'], ['claude', 'opus'], ['claude', 'haiku'], ['claude', 'haiku'], ['chatgpt', 'gpt-6-luna']]); assert.match(out[6], /No model "GPT-7 Pro"/); assert.match(out[7], /Sonnet 5\.6/); s.end();
 });
 
 test('when the AI of a thread is gone, another takes the role over', async () => {
-  let ref; const s = setup(async (r, on, n) => { if (!r.hub) { on.text(`${r.ai} here\nDONE`); return ok; } on.session('s'); if (n === 1) await call(r, 'run_agents', { tasks: [{ title: 'Papers on sleep', brief: 'Find papers', kind: 'find', ai: 'chatgpt' }] }); else await said(r, 'pass_on', { thread: ref }); on.text('ok'); return ok; });
+  let ref; const s = setup(async (r, on, n) => { if (r.consult) { on.text(`${r.ai} here\nDONE`); return ok; } on.session('s'); if (n === 1) await call(r, 'run_agents', { tasks: [{ title: 'Papers on sleep', brief: 'Find papers', kind: 'find', ai: 'chatgpt' }] }); else await said(r, 'pass_on', { thread: ref }); on.text('ok'); return ok; });
   await s.engine.refresh(); const id = await s.engine.send({ ai: 'claude', text: 'go' }); await s.idle(); ref = threads(s.one())[0].ref; assert.equal(threads(s.one())[0].ai, 'chatgpt'); s.engine.settings({ off: { chatgpt: true } });
   await s.engine.send({ id, ai: 'claude', text: 'and now?' }); await s.idle(); const t = threads(s.one())[0]; assert.equal(t.ai, 'claude'); assert.match(t.say.at(-1).t, /claude here/); s.end();
 });
@@ -63,9 +65,9 @@ test('a thread talking directly with the user can send its conclusion straight t
   const listTools = async r => { const x = await fetch(r.hub.url, { method: 'POST', headers: { authorization: 'Bearer ' + r.hub.token }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) }); return (await x.json()).result.tools.map(t => t.name); };
   const s = setup(async (r, on, n) => {
     if (n === 1) { on.session('s'); await call(r, 'run_agents', { tasks: [{ title: 'Architecture plan', brief: 'Plan the ACP refactor', kind: 'ideas' }] }); on.text('Plan thread opened.'); return ok; }
-    if (n === 2) { assert.equal(r.hub, null); on.text('Initial plan ready.\nDONE'); return ok; }
+    if (n === 2) { assert.deepEqual(await names(r), ['read_files']); on.text('Initial plan ready.\nDONE'); return ok; }
     if (n === 3) {
-      // Direct user reply in the thread gets a hub with ONLY send_to_main.
+      // Direct user reply in the thread gets send_to_main, and no tools that start others.
       assert.ok(r.hub);
       offered = await listTools(r);
       const [first, second] = await Promise.all([
@@ -88,7 +90,7 @@ test('a thread talking directly with the user can send its conclusion straight t
   const ref = threads(s.one())[0].ref;
   await s.engine.tell(id, ref, 'Tell the main chat to implement our conclusion');
   await s.idle();
-  assert.deepEqual(offered, ['send_to_main']);
+  assert.deepEqual(offered, ['read_files', 'send_to_main']);
   assert.match(handoffReply, /Sent to the main chat/);
   assert.match(dupReply, /Already sent/);
   const w = s.one(), msgs = w.segs.flatMap(x => x.m), handoffMsg = msgs.find(m => m.r === 'you' && m.from);
@@ -111,7 +113,7 @@ test('a thread talking directly with the user can send its conclusion straight t
 
 test('talking to an older thread sends only a surgical patch instead of re-sending every message after it', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-patch-')), store = createStore(path.join(dir, 't.db')), events = [];
-  const ais = { info: async a => ({ state: 'ready', windows: [], commands: [], models: MODELS[a] || [], mcp: [], plugins: [] }), connect(ai, o) { return { dead: true, turn: async (text, on) => { await null; if (!o.hub || o.thread) { on.text('Thread reply\nDONE'); return ok; } on.session('s'); if (text.includes('open thread')) await call({ hub: o.hub }, 'run_agents', { tasks: [{ title: 'Old thread', brief: 'Inspect gauge', kind: 'find' }] }); on.text('Main answer'); return ok; }, close() {} }; } };
+  const ais = { info: async a => ({ state: 'ready', windows: [], commands: [], models: MODELS[a] || [], mcp: [], plugins: [] }), connect(ai, o) { return { dead: true, turn: async (text, on) => { await null; if (o.consult) { on.text('Thread reply\nDONE'); return ok; } on.session('s'); if (text.includes('open thread')) await call({ hub: o.hub }, 'run_agents', { tasks: [{ title: 'Old thread', brief: 'Inspect gauge', kind: 'find' }] }); on.text('Main answer'); return ok; }, close() {} }; } };
   const engine = createEngine({ store, ais, custom, createHub, keys: { get: () => '', set() {} }, data: dir, root: path.join(dir, 'files'), emit(t, d) { if (t === 'work') events.push(d); if (t === 'asks') d.forEach(a => engine.answer(a.id, { ok: true })); } });
   await engine.refresh();
   const id = await engine.send({ ai: 'claude', text: 'open thread' });
@@ -144,7 +146,7 @@ test('background team stops cleanly on lead failure or Stop without overwriting 
     info: async a => ({ state: 'ready', windows: [], commands: [], models: MODELS[a] || [], mcp: [], plugins: [] }),
     connect(ai, o) {
       let endAgent = null;
-      const isLead = !!(o.hub && !o.thread);
+      const isLead = !o.consult;
       return {
         dead: true,
         ...(isLead && { steer: async () => false }),
@@ -202,13 +204,13 @@ test('background team stops cleanly on lead failure or Stop without overwriting 
 });
 
 test('reply clears live on steered replies and drains queued m.later messages', async () => {
-  let release1 = null, steerCount = 0, directTurn = 0;
+  let release1 = null, steerCount = 0, directTurn = 0, opened = 0;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-rep-')), store = createStore(path.join(dir, 't.db'));
   const ais = {
     info: async a => ({ state: 'ready', windows: [], commands: [], models: MODELS[a] || [], mcp: [], plugins: [] }),
     connect(ai, o) {
       let curOn = null;
-      const isDirect = !!(o.consult && o.hub);
+      const isDirect = !!o.consult && opened++ > 0; // the first one is its task, the next ones are yours
       return {
         dead: true,
         ...(isDirect && {
@@ -260,8 +262,8 @@ test('replying to a thread in an earlier segment emits deltas with that segment 
       dead: true,
       turn: async (text, on) => {
         await null;
-        if (o.consult && o.hub) { on.text('Live delta text'); return ok; }
-        if (!o.hub) { on.text('Init.\nDONE'); return ok; }
+        if (await direct(o)) { on.text('Live delta text'); return ok; }
+        if (o.consult) { on.text('Init.\nDONE'); return ok; }
         on.session('s');
         if (ai === 'claude') await call({ hub: o.hub }, 'run_agents', { tasks: [{ title: 'Early thread', brief: 'b', kind: 'find', ai: 'self' }] });
         on.text('Main reply');
@@ -291,8 +293,8 @@ test('replying to a thread in an earlier segment emits deltas with that segment 
 test('queueing a thread reply during h.shut preserves thread and routes it to the thread', async () => {
   let releaseMain = null, releaseSide = null, mainTurn = 0;
   const s = setup(async (r, on) => {
-    if (!r.hub) { on.text('Init.\nDONE'); return ok; }
-    if (r.consult && r.hub) {
+    if (r.consult && !await direct(r)) { on.text('Init.\nDONE'); return ok; }
+    if (r.consult) {
       if (r.text.includes('side turn')) { await new Promise(go => { releaseSide = go; }); on.text('Side done.'); return ok; }
       on.text('Thread 2 got queued reply.');
       return ok;
@@ -328,8 +330,8 @@ test('queueing a thread reply during h.shut preserves thread and routes it to th
 test('send_to_main targets live AI reply, falls back from removed AI, and rolls back sent on error', async () => {
   let waitConcurrent = null, firstReply = '', dupReply = '', mainTurn = 0, threadTurn = 0;
   const s = setup(async (r, on) => {
-    if (!r.hub) { on.text('Initial plan.\nDONE'); return ok; }
-    if (r.consult && r.hub) {
+    if (r.consult && !await direct(r)) { on.text('Initial plan.\nDONE'); return ok; }
+    if (r.consult) {
       if (++threadTurn === 1) {
         on.text('Done handing off.');
         await new Promise(go => { waitConcurrent = go; });
@@ -382,7 +384,7 @@ test('send_to_main targets live AI reply, falls back from removed AI, and rolls 
 
 test('one thread answer sent by hand does not swallow the ones before it', async () => {
   let n = 0; const s = setup(async (r, on) => {
-    if (r.hub && !r.thread && /^go$/m.test(r.text)) { on.session('s'); await call(r, 'run_agents', { tasks: [{ title: 'Sleep', brief: 'Find papers', kind: 'find' }] }); }
+    if (!r.consult && /^go$/m.test(r.text)) { on.session('s'); await call(r, 'run_agents', { tasks: [{ title: 'Sleep', brief: 'Find papers', kind: 'find' }] }); }
     on.text(/talks to you directly/.test(r.text) ? `Reply ${++n}.` : 'ok'); return ok;
   });
   await s.engine.refresh(); const id = await s.engine.send({ ai: 'claude', text: 'go' }); await s.idle(); const ref = threads(s.one())[0].ref;
@@ -395,7 +397,7 @@ test('one thread answer sent by hand does not swallow the ones before it', async
 
 test('a thread put away only leaves your list: the AI still knows it, gives it work, and then it comes back', async () => {
   const s = setup(async (r, on) => {
-    if (!r.hub) { on.text('Found it.\nDONE'); return ok; } on.session('s');
+    if (r.consult) { on.text('Found it.\nDONE'); return ok; } on.session('s');
     if (/^go$/m.test(r.text)) await call(r, 'run_agents', { tasks: [{ title: 'Papers on sleep', brief: 'Find papers on sleep', kind: 'find' }, { title: 'Prices of rivals', brief: 'Compare the prices', kind: 'find' }] });
     if (/^again$/m.test(r.text)) r.got = await said(r, 'run_agents', { tasks: [{ title: 'Papers on sleep', brief: 'More papers', kind: 'find' }] });
     on.text('ok'); return ok;
@@ -409,7 +411,7 @@ test('a thread put away only leaves your list: the AI still knows it, gives it w
 
 test('before a new thread opens for work an earlier one knows, the lead is asked once', async () => {
   const s = setup(async (r, on) => {
-    if (!r.hub) { on.text('Slow wave sleep strengthens memory in students.\nDONE'); return ok; } on.session('s');
+    if (r.consult) { on.text('Slow wave sleep strengthens memory in students.\nDONE'); return ok; } on.session('s');
     if (/^go$/m.test(r.text)) await call(r, 'run_agents', { tasks: [{ title: 'Papers on sleep and memory', brief: 'Find papers about how sleep helps students remember', kind: 'find' }] });
     if (/^more$/m.test(r.text)) { const T = [{ title: 'Newer sleep papers', brief: 'Look for newer papers about sleep and how students remember', kind: 'find' }, { title: 'Bus times', brief: 'When the last bus leaves', kind: 'find' }]; r.got = [await said(r, 'run_agents', { tasks: T })]; r.count = threads(s.one()).length; r.got.push(await said(r, 'run_agents', { tasks: T })); }
     on.text('ok'); return ok;

@@ -156,3 +156,27 @@ test('readers off or exact work: still shown, and pages that could not be drawn 
 test('what a reader saw in a picture is not taken for a made-up quote', () => {
   assert.deepEqual(R.wrong('- **In the pictures:** p. 2: "EXAM! the constant of lutase is 4.7"\n- **Exact quotes:** "this was never in the typed text"', ['nothing']), ['this was never in the typed text']);
 });
+
+/* ---------- threads ---------- */
+const rpc = async (hub, method, params) => { const x = await fetch(hub.url, { method: 'POST', headers: { authorization: 'Bearer ' + hub.token }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }), t = await x.text(); return JSON.parse(t.includes('data: ') ? t.match(/data: (.*)/)[1] : t).result; }, use = (hub, name, a) => rpc(hub, 'tools/call', { name, arguments: a });
+test('a thread of any AI opens PDF, Word and PowerPoint files itself, and starts no readers for it', async () => {
+  const seen = {}; const s = await setup({ ready: ['claude', 'chatgpt'], settings: { relay: 'allow' }, async script(r, on) {
+    if (r.consult) { const files = ['slides.pptx']; seen.names = (await rpc(r.hub, 'tools/list', {})).tools.map(t => t.name); seen.system = r.system;
+      seen.pages = await use(r.hub, 'read_files', { files, pages: '2-3' }); seen.find = await use(r.hub, 'read_files', { files, find: 'typed4' }); seen.long = await use(r.hub, 'read_files', { files: ['long.pptx'] }); seen.out = await use(r.hub, 'read_files', { files: ['../t.db'] }); on.text('Report\nDONE'); return ok; }
+    on.session('s'); if (/go/.test(r.text) && !seen.names) { const { folder } = seen; deck(path.join(folder, 'slides.pptx'), 5, [3]); deck(path.join(folder, 'long.pptx'), 40, [], 900); await use(r.hub, 'run_agents', { tasks: [{ title: 'Exercises', brief: 'Read the slides', kind: 'find', ai: 'chatgpt' }] }); } on.text('Lead'); return ok; } });
+  seen.folder = path.join(s.dir, 'files', 'course'); fs.mkdirSync(seen.folder, { recursive: true }); s.engine.settings({ spaces: [{ id: 'k', name: 'Course', folder: seen.folder }] });
+  await s.engine.send({ ai: 'claude', sp: 'k', text: 'go' }); for (let i = 0; s.engine.state().busy.length || i < 20; i++) { if (i > 1500) throw new Error('stuck'); await new Promise(r => setTimeout(r, 10)); }
+  assert.deepEqual(seen.names, ['read_files']); assert.match(seen.system, /read_files tool of Plait/);
+  assert.match(seen.pages.content[0].text, /typed2[\s\S]*typed3/); assert.equal(seen.pages.content.filter(x => x.type === 'image').length, 2); assert.match(seen.find.content[0].text, /slide 4/i);
+  assert.ok(seen.long.isError); assert.match(seen.long.content[0].text, /with pages/); assert.ok(seen.out.isError); assert.match(seen.out.content[0].text, /outside/);
+  assert.ok(!s.one().segs.flatMap(x => x.m).some(m => m.kind === 'read' || /read_files/.test(m.name || ''))); s.end();
+});
+test('a thread that cannot see pictures is told so, and a reader gets no tools', async () => {
+  const seen = []; const s = await setup({ ready: ['claude'], mine: { blind: {} }, settings: { relay: 'allow' }, async script(r, on) {
+    if (r.consult) { if (r.ai === 'blind') { seen.push(r.tools.map(t => t.function.name)); seen.push(await r.tool('read_files', { files: ['slides.pptx'], pages: '3' })); } on.text('Report\nDONE'); return ok; }
+    on.session('s'); if (/go/.test(r.text) && !seen.length) { deck(path.join(folder, 'slides.pptx'), 5, [3]); await use(r.hub, 'run_agents', { tasks: [{ title: 'Exercises', brief: 'Read the slides', kind: 'find', ai: 'blind' }] }); } on.text('Lead'); return ok; } });
+  const folder = path.join(s.dir, 'files', 'course'); fs.mkdirSync(folder, { recursive: true }); s.engine.settings({ spaces: [{ id: 'k', name: 'Course', folder }] });
+  await s.engine.send({ ai: 'claude', sp: 'k', text: 'go' }); for (let i = 0; s.engine.state().busy.length || i < 20; i++) { if (i > 1500) throw new Error('stuck'); await new Promise(r => setTimeout(r, 10)); }
+  assert.ok(seen[0].includes('read_files')); assert.match(String(seen[1]), /slide 3[\s\S]*cannot see/i); s.end();
+  const b = await setup(); await b.ask('claude', 'Make study notes', [b.deck(30, upTo(25))]); assert.ok(b.runs.filter(r => r.consult).length); assert.ok(b.runs.filter(r => r.consult).every(r => !r.hub)); b.end();
+});

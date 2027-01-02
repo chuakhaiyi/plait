@@ -83,7 +83,7 @@ const coord = (() => {
     });
   }
   function news(b) {
-    S.boards = [...(S.boards || []).filter(x => x.sp !== b.sp), b]; if (R.v === 'work') fill(); if (R.v === 'space' && R.id === b.sp) { const el = $('coord'), s = space(b.sp); if (el && s && !el.contains(document.activeElement)) { const h = panel(s); if (el._h !== h) { blend(el, h, true); el._h = h; } } else if (!el) draw(); }
+    S.boards = [...(S.boards || []).filter(x => x.sp !== b.sp), b]; if (R.v === 'work') fill(); if (R.v === 'space' && R.id === b.sp) { const el = $('coord'), s = space(b.sp); if (el && s && !el.contains(document.activeElement)) blend(el, panel(s), true); else if (!el) draw(); }
   }
   /* routes: jobs in a known order */
   let built = null; const own = () => S.settings.paths || [], routes = () => [...(built || []), ...own()], icon = r => I[r.icon] ? r.icon : 'route';

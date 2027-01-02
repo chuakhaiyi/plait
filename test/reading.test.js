@@ -22,6 +22,10 @@ function inPage() {
   const main = document.getElementById('main'); main.replaceChildren(whole); const press = s => { const b = main.querySelector(s); reading.act[b.dataset.a](b.dataset.v || '', b); }, col = () => [...main.querySelectorAll('tbody tr')].map(r => r.cells[1].textContent).join(); out.sort = [col()]; for (let i = 0; i < 3; i++) { press('th:nth-child(2) .rd-sort'); out.sort.push(col()); }
   const raw = () => main.textContent.replace(/\s/g, ''), words = raw(); press('.rd-fb'); out.folded = !!main.querySelector('.rd-fold:not([open])') && raw() === words; const c = reading.bare(whole.cloneNode(true)); out.bare = [...c.querySelectorAll('button,svg,[class],pre i')].map(e => e.outerHTML.slice(0, 90)); if (!c.querySelector('ol>li>strong')) out.bare.push('bold is lost');
   const at = (t, o) => { let best = 1e9; for (let i = 0; i < 3; i++) { const s = performance.now(); md(t, o); best = Math.min(best, performance.now() - s); } return Math.round(best * 10) / 10; }; const big = (text + '\n\n').repeat(Math.ceil(1e5 / text.length)); out.ms = { '100 KB': at(big), '200 blocks': at(Array.from({ length: 200 }, (_, i) => `Paragraph ${i} with **some** words. And more of them here.`).join('\n\n')), 'nasty 100 KB': at('. '.repeat(25e3) + '=='.repeat(12e3) + '"'.repeat(25e3)) };
+  // A page that is drawn again around the message box leaves it alone, and changes what is new.
+  const page = (k, title, rows, ph = 'Ask') => `<div data-k="${k}"><h1>${title}</h1><form class="comp" data-k="${ph}"><div id="aiB"></div><textarea id="box"></textarea></form>${rows.map(r => `<button data-v="${r[0]}">${r[1]}</button>`).join('')}</div>`, box = () => main.querySelector('#box');
+  main.innerHTML = page('a', 'One', [[1, 'x'], [2, 'y']]); main.querySelector('#aiB').textContent = 'Claude'; const mine = box(); mine.focus(); mine.value = 'my own words'; mine.setSelectionRange(3, 6); blend(main, page('a', 'Two', [[3, 'z'], [1, 'x2'], [2, 'y']]));
+  out.typing = [box() === mine, document.activeElement === mine, mine.value, mine.selectionStart, mine.selectionEnd, main.textContent]; blend(main, page('b', 'Two', [])); out.typing.push(box() === mine); const next = box(); blend(main, page('b', 'Two', [], 'Tanya')); out.typing.push(box() === next);
   return out;
 }
 
@@ -55,6 +59,7 @@ if (process.versions.electron) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-read-')), env = { ...process.env, PLAIT_PAGE: dir, PLAIT_UI: ui }; delete env.ELECTRON_RUN_AS_NODE; t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
     execFileSync(require('electron'), [__filename], { env, stdio: 'ignore', timeout: 50000 }); const r = JSON.parse(fs.readFileSync(path.join(dir, 'out.json'), 'utf8')); t.diagnostic(JSON.stringify(r.ms || r.error));
     assert.equal(r.error, undefined); assert.deepEqual(r.bad, []); assert.equal(r.ran, false); assert.deepEqual(r.paths, ['D:/My Work/.tmp/r s.png', 'D:/My Work/.tmp/r s.png', 'D:/My Work/.tmp/r s.png', 'my shots/x.png']); assert.equal(r.code, '![a](D:\\x y\\z.png)'); assert.equal(r.same, true, 'the words are the same'); assert.deepEqual(r.made, []); assert.equal(r.nestedQuote, true); assert.equal(r.steady, true, 'block by block looks like all at once'); assert.equal(r.jumps, 0); assert.ok(r.gaps > 1); assert.deepEqual(r.mend, []);
+    assert.deepEqual(r.typing, [true, true, 'my own words', 3, 6, 'TwoClaudezx2y', false, false]);
     assert.deepEqual(r.sort, ['1,200,30,4', '4,30,1,200', '1,200,30,4', '1,200,30,4']); assert.equal(r.folded, true); assert.deepEqual(r.bare, []); assert.ok(r.ms['100 KB'] < 1500 && r.ms['nasty 100 KB'] < 3000, JSON.stringify(r.ms));
   });
 }

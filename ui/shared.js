@@ -86,7 +86,7 @@ document.addEventListener('pointerdown',e=>{const li=e.target.closest('#spaces l
 // whole: html is the element itself, not what is in it.
 const keyOf = n => n.nodeType === 1 ? `${n.tagName}|${n.id || n.dataset.k || n.dataset.id || `${n.dataset.a || ''}|${n.dataset.v || ''}`}` : '#' + n.nodeType;
 function same(a, b) {
-  if (a.isEqualNode(b)) return;
+  if (a.isEqualNode(b) || a.classList?.contains('comp')) return; // the message box is filled by paint() in app.js, and you may be typing in it
   if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; }
   const aim = a.classList.contains('aim');
   const tip = a.dataset.tip !== undefined && b.title; // settings.js took the title away while it is pointed at
