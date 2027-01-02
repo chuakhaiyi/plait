@@ -1,6 +1,6 @@
 // Export files from the websites: Gemini from Takeout, odd archives, hostile files, and finding an export in Downloads.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), zlib = require('node:zlib');
-const { readExport, readExports, markdown } = require('../src/import'), { createBring, sniff } = require('../src/bring');
+const { readExport, readExports, markdown } = require('../src/import'), { createBring, sniff } = require('../src/bring'), { cpu, yard } = require('./speed');
 
 const temp = t => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-imp-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 })); return (name, data) => { const f = path.join(dir, name); if (data !== undefined) fs.writeFileSync(f, data); return f; }; };
 const wait = n => new Promise(r => setTimeout(r, n)), json = x => JSON.stringify(x);
@@ -63,11 +63,11 @@ test('an answer becomes Markdown', () => {
   ]) assert.equal(markdown(html), md, html);
 });
 test('hostile files end quickly and never leave their place', t => {
-  const file = temp(t), began = Date.now();
+  const file = temp(t); yard(); const before = cpu(yard), ms = cpu(() => {
   for (const x of ['<', '<a "', '<a href="', '<!--', '<script>', '`', '*', '&', '&#', '<ul><li>', '<table><tr><td>', '<blockquote>', '<b><i>', '<br', '<p ', '</li>', ' \n', '[']) assert.equal(typeof markdown('x' + x.repeat(1e5) + 'y'), 'string');
   for (const x of ['<br', '<p ', '<br>2026 1:11', '<div class="content-cell']) assert.ok(Array.isArray(readExport(file('h.html', web(cell('Prompted a', 'Nov 9, 2026, 9:15:42 PM', '<p>b</p>', 'ok'), cell('Prompted ' + x.repeat(5e4), 'never', x.repeat(5e4)))))));
   const many = Array.from({ length: 4000 }, (_, i) => cell(`Prompted q${i}`, 'Nov 9, 2026, 9:15:42 PM PST', '<p>Some <b>words</b> of text.</p><ul><li>a</li></ul>'.repeat(40), 'c' + i % 50)); assert.equal(readExport(file('m.html', web(...many))).length, 50);
-  assert.ok(Date.now() - began < 20000, 'too slow');
+  }), times = ms / ((before + cpu(yard)) / 2); console.log(`hostile files read in ${Math.round(ms)} ms, ${times.toFixed(1)} times the yardstick`); assert.ok(times < 12, 'too slow');
   const evil = '{"uuid":"../../<img src=x>","name":"n","__proto__":{"polluted":1},"chat_messages":[null,{"sender":"human","text":"hi","content":"x"}]}', L = readExport(file('e.json', `[null,1,"x",${evil},{"id":"g","mapping":{},"current_node":"__proto__"},{"uuid":"z","chat_messages":[{"text":{}}]}]`));
   assert.equal(L.length, 1); assert.match(L[0].id, /^web:claude:[0-9a-f]{32}$/); assert.equal({}.polluted, undefined); assert.equal(L.skipped, 2);
   assert.throws(() => readExport(file('n.json', '['.repeat(1e5))), /could not be read/); assert.throws(() => readExport(file('n.zip', 'PK\x03\x04 cut off')), /damaged/); assert.throws(() => readExport(file('n.tgz', Buffer.from([0x1f, 0x8b, 8, 0, 1]))), /damaged/); assert.throws(() => readExport(file('g.html', '<p>Hello</p>')), /My Activity with Gemini Apps/);
