@@ -159,14 +159,19 @@ function claude(o) {
   if (o.consult) args.push('--no-session-persistence', `--disallowedTools=${o.may ? '' : 'Write,Edit,'}NotebookEdit,Bash,PowerShell${o.web === 'allow' ? '' : ',WebFetch'}`);
   if (allow.length) args.push('--allowedTools=' + allow.join(','));
   const stop = o.kill || kill, child = (o.spawn || open)('claude', args, { cwd: o.cwd, env: { ...process.env, PLAIT_TOKEN: o.hub?.token || '' } }), ctl = claudeControl(child);
-  let cur = null; const conn = { dead: exited(child) }, show = claudeView(), kids = claudeHelpers(toolLine);
+  let cur = null, lastOn = null; const conn = { dead: exited(child) }, show = claudeView(), kids = claudeHelpers(toolLine);
+  // Commands it left running. It waits for them and goes on by itself when one ends, so the answer is not over before that.
+  const away = new Map(), prints = new Map(), out = () => kids.out() || away.size > 0, tellAway = () => lastOn?.running?.([...away.values()]);
+  const gotAway = L => { away.clear(); for (const x of L) if (x?.task_id && x.task_type !== 'local_agent') away.set(x.task_id, { id: x.task_id, cmd: String(x.description || 'Command'), at: x.start_time || Date.now(), file: () => prints.get(x.task_id), stop: () => { if (!conn.dead) ctl.ask('stop_task', { task_id: x.task_id }).catch(() => {}); } }); tellAway(); };
   const end = r => { const c = cur; if (!c) return; kids.close(r.ok); clearTimeout(c.over); cur = null; c.resolve(r); };
   child.on('error', e => { conn.dead = true; end({ ok: false, error: e.message }); });
-  child.on('close', () => { conn.dead = true; if (/unknown option.*thinking-display/i.test(child.errors || '')) summaries = false; end({ ok: false, limit: cur?.limit, refused: refusal(child.errors || ''), error: (child.errors || '').trim() || 'Claude closed before it finished.' }); });
+  child.on('close', () => { conn.dead = true; gotAway([]); if (/unknown option.*thinking-display/i.test(child.errors || '')) summaries = false; end({ ok: false, limit: cur?.limit, refused: refusal(child.errors || ''), error: (child.errors || '').trim() || 'Claude closed before it finished.' }); });
   eachLine(child, async j => {
     if (j.type === 'control_response') return ctl.got(j);
+    if (j.type === 'system' && j.subtype === 'background_tasks_changed') gotAway(j.tasks || []);
+    if (j.type === 'user') for (const c of Array.isArray(j.message?.content) ? j.message.content : []) { const s = typeof c?.content === 'string' ? c.content : c?.content?.[0]?.text, m = /^Command running in background with ID: (\w+)\. Output is being written to: (.+?\.output)\b/.exec(s || ''); if (m) prints.set(m[1], m[2]); }
     if (!cur) return; const { on } = cur;
-    if (j.type === 'user' && j.isReplay) { const i = cur.told.findIndex(x => x.text === j.message?.content); if (i >= 0) { clearTimeout(cur.late); cur.told.splice(i, 1)[0].heard(); } return; } // Claude has read it
+    if (j.type === 'user' && j.isReplay) { const i = cur.told.findIndex(x => x.text === j.message?.content); if (i >= 0) { clearTimeout(cur.late); cur.told.splice(i, 1)[0].heard(); } else cur.read = true; return; } // Claude has read it
     if (j.type === 'system' && j.subtype === 'init') { cur.model = j.model; if (!o.consult) on.session?.(j.session_id); return; }
     if (j.type === 'system' && j.subtype === 'compact_boundary') on.context?.({ own: true, from: j.compact_metadata?.pre_tokens || 0 });
     if (j.type === 'control_request' && j.request.subtype === 'can_use_tool') {
@@ -181,7 +186,7 @@ function claude(o) {
     }
     if (j.type === 'rate_limit_event') { if (j.rate_limit_info.status === 'rejected') cur.limit = { resets: j.rate_limit_info.resetsAt * 1000 || null }; return; }
     kids.got(j); if (cur.over && (j.type === 'stream_event' || j.type === 'assistant')) { clearTimeout(cur.over); cur.over = null; }
-    if (cur.more && !kids.out() && !cur.over && j.type === 'system') cur.over = after(cur, 30000);
+    if (cur.more && !out() && !cur.over && j.type === 'system') cur.over = after(cur, 30000);
     if (j.parent_tool_use_id) return; // helpers' inner chatter
     show.got(j); if (j.type === 'stream_event' && j.event.type === 'message_start') { const u = j.event.message?.usage; if (u) on.context?.({ used: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) }); }
     if (j.type === 'stream_event' && j.event.type === 'content_block_delta' && j.event.delta.type === 'text_delta') {
@@ -198,8 +203,10 @@ function claude(o) {
       const n = cur.tokens; n.in += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + cached; n.cached += cached; n.out += u.output_tokens || 0;
       const win = Math.max(0, ...Object.values(j.modelUsage || {}).map(m => m.contextWindow || 0));
       if (!o.consult && win) on.context?.({ size: win });
-      // Helpers in the background are still out. Claude goes on by itself with each report, and says so with another result.
-      if (!j.is_error && kids.out()) { cur.wrote = false; cur.held = ''; cur.more = true; return; }
+      // News from before, such as a command that ended meanwhile, is dealt with first. That is not the answer to this message yet.
+      if (!j.is_error && !cur.read && j.origin?.kind === 'task-notification') { cur.wrote = false; cur.held = ''; cur.more = true; return; }
+      // Helpers and commands in the background are still out. Claude goes on by itself with each report, and says so with another result.
+      if (!j.is_error && out()) { if (!kids.out()) on.rest?.(); cur.wrote = false; cur.held = ''; cur.more = true; return; }
       // A message that came too late for this answer gets one of its own right after it, so the turn is not over.
       if (!j.is_error && cur.told.length) { cur.wrote = false; cur.held = ''; cur.late = after(cur, 20000); return; }
       end({ ok: !j.is_error, limit: j.is_error ? cur.limit : null, model: cur.model, error, refused: refusal(error), tokens: n });
@@ -211,7 +218,7 @@ function claude(o) {
   conn.halt = async id => { const task = kids.task(id); if (!task || conn.dead) return false; await within(ctl.ask('stop_task', { task_id: task }), 5000); return true; };
   conn.turn = (text, on, pics) => new Promise(resolve => {
     if (conn.dead || exited(child)) { conn.dead = true; return resolve({ ok: false, error: (child.errors || '').trim() || 'Claude closed before it finished.' }); }
-    show.turn(on); kids.turn(on); cur = { on, resolve, limit: null, model: '', wrote: false, held: '', told: [], tokens: { in: 0, cached: 0, out: 0 } };
+    lastOn = on; show.turn(on); kids.turn(on); cur = { on, resolve, limit: null, model: '', wrote: false, held: '', told: [], tokens: { in: 0, cached: 0, out: 0 } };
     try { child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: pics?.length ? [...pics.map(p => ({ type: 'image', source: { type: 'base64', media_type: p.mimeType, data: p.data } })), { type: 'text', text }] : text } }) + '\n'); } catch (e) { conn.dead = true; end({ ok: false, error: e.message }); }
   });
   conn.steer = async (text, heard, id) => {
@@ -223,7 +230,7 @@ function claude(o) {
     const c = cur; if (!c || conn.dead || !c.told.some(x => x.id === id)) return false; const r = await within(ctl.ask('cancel_async_message', { message_uuid: id }), 5000); if (!r?.cancelled) return false;
     c.told = c.told.filter(x => x.id !== id); if (c.late && !c.told.length && cur === c) { clearTimeout(c.late); end({ ok: true, model: c.model, tokens: c.tokens }); } return true;
   };
-  conn.close = () => { conn.dead = true; end({ ok: false, error: 'Stopped.' }); stop(child); };
+  conn.close = () => { conn.dead = true; gotAway([]); end({ ok: false, error: 'Stopped.' }); stop(child); };
   return conn;
 }
 // Your own plugins and hooks load first and can be slow or stuck. Then Claude is asked again without them, so that it can still be used.

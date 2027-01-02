@@ -375,8 +375,8 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
   // One AI, one turn, written into `seg` as it arrives.
   async function turn(w, seg, ai, text, { consult, into, helper, level, kind: sort = '', may, thread, pics } = {}) { // pics: pictures that go with the message
     const cwd = folderFor(w), at = kind(w, ai);
-    let cur = into || null, lastSave = 0, any = false, r, note = '', last = Date.now(), quiet = false, stuck = false; const used = new Map(), kids = new Map(), h = running.get(w.id), early = [];
-    const sign = () => { last = Date.now(); if (h) h.last = last; if (quiet) { quiet = false; emit('quiet', { id: w.id, at: 0 }); } };
+    let cur = into || null, lastSave = 0, any = false, r, note = '', last = Date.now(), quiet = false, stuck = false, resting = false; const used = new Map(), kids = new Map(), h = running.get(w.id), early = [];
+    const sign = () => { last = Date.now(); resting = false; if (h) { h.last = last; h.rest = false; } if (quiet) { quiet = false; emit('quiet', { id: w.id, at: 0 }); } };
     const where = () => ({ id: w.id, s: w.segs.indexOf(seg), m: seg.m.indexOf(cur) });
     const stale = () => closed || gone.has(w.id) || dead.has(w);
     const on = {
@@ -407,11 +407,14 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
       ask: q => stale() ? Promise.resolve({ ok: false }) : q.kind !== 'question' && (settings.edits === 'full' || (settings.edits === 'allow' && q.kind === 'tool' && files(cwd, q))) ? Promise.resolve({ ok: true }) : approve(w, ai, q, askKey(cwd, ai, q)),
       session(id) { if (consult || stale()) return; const s = w.sessions[at] ||= { seen: 0 }; if (s.id !== id) { s.id = id; delete s.fork; } early.splice(0).forEach(x => holds(w, at, id, x)); },
       usage: x => usage(ai, x),
+      // Commands it left running. rest: it said what it had to say and waits for them, and you can write to it meanwhile.
+      running(L) { if (!consult && !closed && !gone.has(w.id)) back.show(w.id, ai, L); },
+      rest() { if (stale() || into) return; sign(); resting = true; if (h) h.rest = true; if (cur) { delete cur.live; cur = null; } save(w); },
       context(x) { if (consult) return; const id = w.sessions[at]?.id; id ? holds(w, at, id, x) : early.push(x); }, // some say who they are only at the end
     };
     // A silent program is reported, not ended, because hard work can be quiet. Only an agent of a team is ended, so that the team can go on.
     const watch = setInterval(() => {
-      if (stale() || [...asks.values()].some(a => a.show.work === w.id) || (!into && h?.last > last)) { last = Date.now(); return; }
+      if (stale() || [...asks.values()].some(a => a.show.work === w.id) || (!into && h?.last > last)) { last = Date.now(); return; } if (resting && back.any(w.id)) { last = Date.now(); if (h) h.last = last; return; }
       const still = Date.now() - last; if (consult === 'agent') { if (still > STUCK && cur?.live) { stuck = true; open?.close(); } } else if (!consult && still > QUIET && !quiet && !h?.within) { quiet = true; emit('quiet', { id: w.id, at: last }); }
     }, 5000); watch.unref?.(); let open;
     const NOFREE = `${NAME[ai]} lets this key use none of its models for free. Turn on billing there, or use another key.`; let unpaid = false; async function once(session) {
@@ -1504,7 +1507,7 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     state: () => ({ settings, search: searchFault, builtIn, services: SERVICES.map(({ url, gh, ...s }) => ({ ...s, can: !!url })), signing: apps?.now() || {}, servers: serverStates(), toolUpdates, works: [...heads.values()], boards: boards.list(), bin: binList(), info, spent: spent(), procs: back.list(), busy: [...running.keys()], asks: [...asks.values()].map(a => a.show), autos, chats: { claude: chats('claude'), chatgpt: chats('chatgpt'), gemini: chats('gemini') } }),
     refresh, look, send: ({ thread, from, job, name, cwd, ...x }) => send(x), board: (sp, what, id, text) => boards.hand(String(sp), String(what), id, text), takeBack, tell, toMain, endThread, putAway, stopProc: id => back.stop(String(id)),
     // What every AI at work is doing at this moment, for the page that shows all of them.
-    doingNow: () => [...running].map(([id, h]) => { const w = full.get(id); if (!w) return null; const L = w.segs.flatMap((s, i) => i < h.at[0] ? [] : i === h.at[0] ? s.m.slice(h.at[1]) : s.m), th = w.segs.flatMap(s => s.m).filter(m => m.th && (m.live || m.wait)), t = L.findLast(m => m.r === 'tool' && !m.kid), p = L.findLast(m => m.r === 'plan')?.list; return { id, ai: h.look?.ai || h.ai, at: h.since, last: h.last || h.since, tool: h.look ? th[0]?.step || null : t ? { name: t.name, t: clip(String(t.t || ''), 200) } : null, threads: h.look ? 0 : th.length, plan: p?.length ? [p.filter(x => x.state === 'done').length, p.length] : null }; }).filter(Boolean),
+    doingNow: () => [...running].map(([id, h]) => { const w = full.get(id); if (!w) return null; const L = w.segs.flatMap((s, i) => i < h.at[0] ? [] : i === h.at[0] ? s.m.slice(h.at[1]) : s.m), th = w.segs.flatMap(s => s.m).filter(m => m.th && (m.live || m.wait)), t = L.findLast(m => m.r === 'tool' && !m.kid), p = L.findLast(m => m.r === 'plan')?.list; return { id, ai: h.look?.ai || h.ai, at: h.since, last: h.last || h.since, rest: !!h.rest, tool: h.look ? th[0]?.step || null : t ? { name: t.name, t: clip(String(t.t || ''), 200) } : null, threads: h.look ? 0 : th.length, plan: p?.length ? [p.filter(x => x.state === 'done').length, p.length] : null }; }).filter(Boolean),
     usageOf: days => usageOf({ store, heads: heads.values(), get, days }), routes: () => routes.BUILT.map(({ id, name, icon, ask, steps }) => ({ id, name, icon, ask, steps: steps.map(({ t, kind, review }) => ({ t, kind, review: !!review })) })), saveAuto, dropAuto, runAuto: id => runAuto(id), tick, saveSearch, dropSearch, forget(id) { const a = autos.find(x => x.id === id); if (a) { delete a.always; sayAutos(); } }, addProvider, saveServer, dropServer, checkServer, checkToolUpdates, updateTool, dropApp, addApp, setHands, async connectApp(id, install) { try { await connectApp(id, install === true); return { ok: true }; } catch (e) { if (e.need || e.no) return { need: e.need, no: e.no }; throw e; } }, cancelApp(id) { apps?.cancel(id); },
     serverText(id) { const s = settings.mcp.find(x => x.id === id); return s ? servers.line(s) : ''; },
     dropProvider(id) { const p = provider(id); if (!p) return; keys.set(p, ''); const list = settings.custom.map(c => c.id === id ? { id, name: c.name, hue: c.hue, gone: true } : c), { [id]: _c, ...compactOf } = settings.compactOf || {}; register(list); setSettings({ ...settings, custom: list, order: settings.order.filter(a => a !== id), spaces: settings.spaces.map(s => s.ai === id ? { ...s, ai: '' } : s), compactOf }); },

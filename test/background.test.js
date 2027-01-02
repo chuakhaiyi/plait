@@ -53,3 +53,17 @@ test('an AI with a harness of its own gets none of the tools a harness brings', 
   for (const ai of ['claude', 'chatgpt', 'gemini', 'oc']) { await e.send({ ai, text: 'go' }); for (let i = 0; e.state().busy.length && i < 900; i++) await new Promise(r => setTimeout(r, 10)); }
   const T = require('../src/tools'), own = [...T.FILES, T.LOOK, T.RUN, T.CHECK, T.PLAN].map(t => t.function.name).concat('web_search'); assert.equal(Object.keys(got).length, 4); for (const [ai, L] of Object.entries(got)) { assert.deepEqual(L.filter(n => own.includes(n)), [], ai); assert.ok(L.includes('ask_ai') && L.includes('open_page'), ai); } e.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 });
+
+test('Claude waits for a command it left running, you can write meanwhile, and older news is no answer', async () => {
+  const { EventEmitter } = require('node:events'), { PassThrough } = require('node:stream'), { connect } = require('../src/ais'), child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), errors: '', exitCode: null, signalCode: null });
+  const got = { text: '', rest: 0, runs: [] }, tick = () => new Promise(r => setTimeout(r, 15)), say = async (...L) => { for (const x of L) child.stdout.write(JSON.stringify(x) + '\n'); await tick(); };
+  const c = connect('claude', { cwd: '.', spawn: () => child, kill: () => child.emit('close') }); let r = null; c.turn('build it', { text: d => { got.text += d; }, rest: () => got.rest++, running: L => got.runs.push(L) }).then(x => { r = x; });
+  const user = t => ({ type: 'user', isReplay: true, message: { content: t } }), done = (t, origin) => ({ type: 'result', subtype: 'success', result: t, usage: {}, ...(origin && { origin: { kind: 'task-notification' } }) }), tasks = (...L) => ({ type: 'system', subtype: 'background_tasks_changed', tasks: L });
+  await say(done('Old news.', true)); assert.equal(r, null, 'the end of older news is not the end of this answer');
+  const out = path.join(os.tmpdir(), `plait-${process.pid}.output`); fs.writeFileSync(out, 'step 1\nstep 2\n');
+  await say(user('build it'), tasks({ task_id: 'b1', task_type: 'local_bash', description: 'Build', start_time: 5 }), { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'x', content: `Command running in background with ID: b1. Output is being written to: ${out}. You will be notified.` }] } }, done('Started.'));
+  assert.equal(r, null); assert.equal(got.rest, 1); assert.deepEqual(got.runs.at(-1).map(x => [x.id, x.cmd, x.at, x.file()]), [['b1', 'Build', 5, out]]);
+  let heard = false; assert.equal(await c.steer('how far?', () => { heard = true; }), true); await say(user('how far?'), done('Half.')); assert.equal(heard, true); assert.equal(r, null, 'it still waits after your message'); assert.match(got.text, /Half/);
+  const lists = [], B = createBackground({ changed: L => lists.push(L) }); B.show('w', 'claude', got.runs.at(-1)); assert.equal(lists.at(-1)[0].tail, 'step 1\nstep 2'); assert.equal(B.any('w'), true); assert.equal(B.of('w', 'x').still(), '', 'another AI does not take it for its own');
+  await say(tasks(), done('Built.', true)); assert.equal(r.ok, true); assert.match(got.text, /Built/); assert.deepEqual(got.runs.at(-1), []); B.show('w', 'claude', got.runs.at(-1)); assert.equal(B.any('w'), false); B.close(); fs.rmSync(out); c.close();
+});

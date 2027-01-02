@@ -1,6 +1,8 @@
 // Commands that keep running while the AI goes on: a server, a watcher, a long build. They belong to a chat, the user sees them there and can stop each one.
 // They end when Plait closes, when their chat is deleted, or when the answer that started them is stopped.
-const { shell } = require('./tools'), { cut } = require('./lib');
+const fs = require('node:fs'), { shell } = require('./tools'), { cut } = require('./lib');
+// The end of what a program of an AI wrote to a file of its own.
+const endOf = f => { if (!f) return ''; let h; try { h = fs.openSync(f, 'r'); const n = fs.fstatSync(h).size, b = Buffer.alloc(Math.min(n, 4000)); fs.readSync(h, b, 0, b.length, n - b.length); return b.toString('utf8'); } catch { return ''; } finally { if (h !== undefined) fs.closeSync(h); } };
 const MOST = 5, GRACE = 2500, TAIL = 600;
 
 // changed(list): called when one starts, says something or ends. run: takes the place of shell in tests.
@@ -10,9 +12,15 @@ function createBackground({ changed = () => {}, run = shell } = {}) {
   const soon = now => { if (now) { clearTimeout(due); due = null; return changed(list()); } due ||= setTimeout(() => { due = null; changed(list()); }, 1000); due.unref?.(); };
   const stop = id => { const j = all.get(id); if (j?.live) { j.halted = true; j.stop(); } return !!j; };
   const how = j => j.live ? `It is still running, for ${Math.round((Date.now() - j.at) / 1000)} seconds now.` : j.halted ? 'It was stopped.' : j.ok ? 'It has ended without a fault.' : 'It has ended with a fault.';
+  // Commands that an AI runs with its own program. They are seen and stopped here like the others, but the AI hears from them by itself. L: all that run now.
+  let look = null; function show(work, ai, L) {
+    const ids = new Set(L.map(x => `${work}:own-${x.id}`)); for (const j of [...all.values()]) if (j.work === work && j.own && !ids.has(j.id)) all.delete(j.id);
+    for (const x of L) { const id = `${work}:own-${x.id}`; if (!all.has(id)) all.set(id, { id, work, n: '', cmd: x.cmd, ai, at: x.at, live: true, own: true, told: true, read: () => endOf(x.file?.()), stop: x.stop }); }
+    const any = [...all.values()].some(j => j.own); if (any && !look) { look = setInterval(() => soon(true), 3000); look.unref?.(); } else if (!any) { clearInterval(look); look = null; } soon(true);
+  }
   // The tools of one chat. mine: what this answer started.
   function of(work, ai) {
-    const mine = new Set(), here = () => [...all.values()].filter(j => j.work === work), find = n => { const j = here().find(j => j.n === String(n).trim().toLowerCase()); if (!j) throw new Error(`There is no command ${n}. ${here().length ? `There are: ${here().map(j => j.n).join(', ')}.` : 'None was started here.'}`); return j; };
+    const mine = new Set(), here = () => [...all.values()].filter(j => j.work === work && !j.own), find = n => { const j = here().find(j => j.n === String(n).trim().toLowerCase()); if (!j) throw new Error(`There is no command ${n}. ${here().length ? `There are: ${here().map(j => j.n).join(', ')}.` : 'None was started here.'}`); return j; };
     const until = (j, ms, seen) => new Promise(done => { const end = () => { clearInterval(t); clearTimeout(z); done(); }, t = setInterval(() => { if (!j.live || seen?.()) end(); }, 100), z = setTimeout(end, ms); j.done.then(end); });
     return {
       async start(cmd, cwd) {
@@ -35,6 +43,6 @@ function createBackground({ changed = () => {}, run = shell } = {}) {
       drop: () => mine.forEach(stop),
     };
   }
-  return { of, list, stop, drop(work) { for (const j of [...all.values()]) if (j.work === work) { stop(j.id); all.delete(j.id); } last.delete(work); soon(true); }, close() { clearTimeout(due); changed = () => {}; for (const id of all.keys()) stop(id); } };
+  return { of, list, stop, show, any: work => [...all.values()].some(j => j.work === work && j.live), drop(work) { for (const j of [...all.values()]) if (j.work === work) { stop(j.id); all.delete(j.id); } last.delete(work); soon(true); }, close() { clearTimeout(due); clearInterval(look); changed = () => {}; for (const id of all.keys()) stop(id); } };
 }
 module.exports = { createBackground, MOST };
