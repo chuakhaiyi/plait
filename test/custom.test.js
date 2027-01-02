@@ -57,6 +57,18 @@ test('Google: a model outside the free plan is refused, a day ends at its midnig
   await server([], (j, n) => n < 3 ? no(5, 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier', 0.2) : { text: 'ok' }, async m => { assert.ok((await m.go({ model: 'flash', room: 50000 })).ok); assert.equal(m.seen.length, 3); });
   await server(['big', 'small'].map(id => ({ id })), () => ({ text: 'ok' }), async m => { assert.equal((await m.go({ no: ['big'] })).model, 'small'); });
 });
+test('Google: a limit of tokens a minute makes the request smaller instead of sending it again as it was', async () => {
+  const error = 'You exceeded your current quota.\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_input_token_count, limit: 16000, model: gemma-4-26b, description: Generate content input tokens per minute limit exceeded on Free Tier.\nPlease retry in 289.281775ms.';
+  const tools = Array.from({ length: 65 }, (_, i) => ({ type: 'function', function: { name: 'big' + i, description: 'z'.repeat(900), parameters: { type: 'object', properties: {} } } })).concat({ type: 'function', function: { name: 'recall', description: 'Search.', parameters: { type: 'object', properties: {} } } });
+  await server([], j => JSON.stringify(j).length > 16000 * 3.5 ? { status: 429, error } : { text: 'ok' }, async m => {
+    const r = await m.go({ model: 'gemma', room: 131072, text: 'what model is this', tools }); assert.ok(r.ok, r.error); assert.equal(m.seen.length, 2);
+    const names = m.seen[1].tools.map(x => x.function.name); assert.ok(names.includes('recall') && names.includes('edit_file') && !names.includes('big0'));
+  });
+});
+test('Gemini is not taken for a mini model, and its ordinary model goes before Gemma', () => {
+  const L = ['gemma-4-26b-a4b-it', 'gemma-4-31b-it', 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-pro-latest', 'gemini-4-neon'].map(x => ({ id: 'models/' + x }));
+  assert.equal(custom.best(L).id, 'models/gemini-flash-latest'); assert.match(custom.best(L, ['models/gemini-flash-latest']).id, /gemini-4-neon/);
+});
 test('a conversation goes on where it was, and one that is gone says so', async () => {
   await server([], (j, n) => ({ text: 'answer ' + n }), async m => {
     const o = { model: 'q', room: 50000 }; await m.go({ ...o, text: 'first' }); await m.go({ ...o, text: 'second', session: m.session }); assert.deepEqual(m.seen[1].messages.slice(1).map(x => x.content.split('\n')[0]), ['first', 'answer 1', 'second']);

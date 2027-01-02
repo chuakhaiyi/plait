@@ -149,7 +149,7 @@ function claudeView() {
     },
   };
 }
-const CLAUDE_TOOLS = 'Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,AskUserQuestion';
+const CLAUDE_TOOLS = 'Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,AskUserQuestion,ToolSearch';
 let summaries = true; // off once an old Claude Code has refused the switch
 function claude(o) {
   // Newer models leave their thinking empty unless a summary is asked for. The setting for it does not count with -p.

@@ -16,9 +16,11 @@ const headers = p => ({ 'content-type': 'application/json', ...(p.key && { autho
 // never: this key may not use the model at all. span: which limit was reached, when it says so.
 function quota(url, text, now = Date.now()) {
   if (!/generativelanguage\.googleapis\.com|generate_content|FreeTier/i.test(url + text)) return {};
-  const span = /PerDay/i.test(text) ? 'day' : /PerMinute/i.test(text) ? 'minute' : '', delay = +(/"retryDelay"\s*:\s*"([\d.]+)s"/.exec(text)?.[1] || 0);
+  const span = /PerDay/i.test(text) ? 'day' : /PerMinute|per minute/i.test(text) ? 'minute' : '', delay = +(/"retryDelay"\s*:\s*"([\d.]+)s"/.exec(text)?.[1] || 0);
+  // How many tokens a minute the model takes, when that was the limit: "..._input_token_count, limit: 16000, model: ..."
+  const tpm = span === 'minute' ? Math.min(...[...text.matchAll(/token_count[^\n]{0,20}?limit: (\d+)/gi)].map(x => +x[1]).filter(Boolean)) : Infinity;
   const [h, m, s] = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(now).split(':').map(Number); // days end at midnight there
-  return { google: true, never: /\blimit: 0\b|"quotaValue"\s*:\s*"0"/.test(text), span, delay, day: 86400 - h * 3600 - m * 60 - s };
+  return { google: true, never: /\blimit: 0\b|"quotaValue"\s*:\s*"0"/.test(text), span, delay, ...(tpm < Infinity && { tpm }), day: 86400 - h * 3600 - m * 60 - s };
 }
 async function call(p, route, init = {}) {
   let r;
@@ -33,14 +35,14 @@ async function call(p, route, init = {}) {
 
 /* ---------- models ---------- */
 // Providers list everything they run. These cannot hold a conversation, and the first one in the list may be one of them.
-const NO_CHAT = /guard|moderation|embed|\bbge\b|\be5-|rerank|reward|classif|whisper|transcri|\btts\b|-tts|orpheus|speech|playai|audio|realtime|\bocr\b|dall-e|gpt-image|image-gen|-image\b|imagen|stable-diffusion|diffusion|\bflux|\bsora\b|\bveo\b|lyria|babbage|davinci|computer-use|deep-research|\blive\b|\baqa\b|translate/i;
+const NO_CHAT = /guard|moderation|embed|\bbge\b|\be5-|rerank|reward|classif|whisper|transcri|\btts\b|-tts|orpheus|speech|playai|audio|realtime|\bocr\b|dall-e|gpt-image|image-gen|-image\b|imagen|stable-diffusion|diffusion|\bflux|\bsora\b|\bveo\b|lyria|babbage|davinci|computer-use|deep-research|\blive\b|\baqa\b|translate|nano-banana|robotics|\bgenie\b/i;
 const SEES = /vision|[-_.\d]vl\b|gpt-4o|gpt-4\.1|gpt-[5-9]|claude|gemini|pixtral|llama-?4|gemma-?[34]|llava|grok-[4-9]/i;
 const chats = m => !NO_CHAT.test(m.id || m.name) && m.active !== false && m.capabilities?.completion_chat !== false && !(typeof m.type === 'string' && /^(image|embedding|moderation|rerank|audio|video|transcribe)$/i.test(m.type)) && !(m.architecture?.output_modalities && !m.architecture.output_modalities.includes('text'));
 // Which one to use when the user has not chosen: an able model of ordinary price that can use tools.
 function score(m) {
   const n = m.id.toLowerCase(), b = Math.max(0, ...[...n.matchAll(/(?<![\d.a-z])(\d+(?:\.\d+)?)b\b/g)].map(x => +x[1])); let s = 0;
-  if (b) s += b >= 70 ? 2 : b >= 25 ? 1 : b < 5 ? -3 : b < 13 ? -2 : 0; if (/mini\b|nano|lite|small|tiny|instant|haiku|flash/.test(n)) s -= 1; if (/opus|\bpro\b|-max\b|ultra/.test(n)) s -= 1; if (/preview|\bexp|beta|test/.test(n)) s -= .5;
-  if (/gpt-oss|gpt-[5-9]|claude|kimi|glm|deepseek|qwen-?3|llama-?3\.3|llama-?4|mistral-(large|medium)|gemini|grok/.test(n)) s += 1.5; if (/compound/.test(n) || m.tools === false) s -= 4; if (m.room < 16000) s -= 3; return s;
+  if (b) s += b >= 70 ? 2 : b >= 25 ? 1 : b < 5 ? -3 : b < 13 ? -2 : 0; if (/(?<!ge)mini\b|nano|lite|small|tiny|instant|haiku|flash/.test(n)) s -= 1; if (/opus|\bpro\b|-max\b|ultra/.test(n)) s -= 1; if (/preview|\bexp|beta|test/.test(n)) s -= .5;
+  if (/gpt-oss|gpt-[5-9]|claude|kimi|glm|deepseek|qwen-?3|llama-?3\.3|llama-?4|mistral-(large|medium)|gemini|grok/.test(n)) s += 1.5; if (/gemini-flash-latest$/.test(n)) s += 2; /* Google's own name for its newest ordinary model, which free keys may use */ if (/compound/.test(n) || m.tools === false) s -= 4; if (m.room < 16000) s -= 3; return s;
 }
 const best = (models, no = []) => models.filter(m => !no.includes(m.id)).map((m, i) => ({ m, i, s: score(m) })).sort((a, b) => b.s - a.s || (b.m.made || 0) - (a.m.made || 0) || a.i - b.i)[0]?.m;
 async function info(p) {
@@ -106,7 +108,7 @@ const PROMISE = /(?:^|[\n.!?:]\s*)(?:now,? |next,? |first,? |okay,? |ok,? )?(?:I
 
 const CODE = /\.(m?[jt]sx?|cjs|py|rb|php|java|kt|cs|cpp|cc?|h|go|rs|swift|ps1|sh|html|css|json|sql|r|lua)$/i;
 const quirks = new Map(), kept = new Map(); // what each model turned out not to take, and the open conversations
-const QUIET = /^(ask_user|page|open_page|web_search|read_files|apps|install_skill|use_skill|recall|run_check|read_skill_file|ask_ai)$/;
+const QUIET = /^(ask_user|page|open_page|web_search|read_files|apps|install_skill|use_skill|recall|run_check|read_skill_file|ask_ai|more_tools)$/;
 
 function run(o, on) {
   const stop = new AbortController(), p = o.provider, tokens = { in: 0, cached: 0, out: 0 }, mail = []; let ended = false, halt = null, model = o.model;
@@ -116,8 +118,9 @@ function run(o, on) {
     const it = found?.find(m => m.id === model), id = `${p.url}|${model}`, q = quirks.get(id) || {}; quirks.set(id, q);
     // About 3.5 characters a token, and a careful guess when the provider does not say how much a model can hold. A wrong guess is caught by the TOO_LONG retry.
     const holds = o.room || it?.room || (isLocal(p.url) ? 32000 : 128000), sees = o.sees ?? it?.sees ?? SEES.test(model);
-    let tools = null, heavy = 0, steps = [];
-    const small = () => Math.min(holds, q.tpm || Infinity) < 16000, short = d => d.length < 200 ? d : (d.match(/^.{40,200}?[.](?= )/)?.[0] || d.slice(0, 200));
+    let tools = null, heavy = 0, steps = []; const every = JSON.stringify(o.tools || []).length / 3.5;
+    // Small too when all the tools together would use up most of the minute: fewer tools are better than no answer.
+    const small = () => Math.min(holds, q.tpm || Infinity) < 16000 || every > q.tpm * .5, short = d => d.length < 200 ? d : (d.match(/^.{40,200}?[.](?= )/)?.[0] || d.slice(0, 200));
     const equip = () => {
       if (o.tools === null || q.tools === false) { tools = null; heavy = 0; return; }
       const more = (o.tools || []).filter(t => !small() || QUIET.test(t.function.name)).map(t => small() ? { ...t, function: { ...t.function, description: short(t.function.description) } } : t);
@@ -139,7 +142,7 @@ function run(o, on) {
         const effort = !q.effort && o.effort && ['low', 'medium', 'high'].includes(o.effort) ? o.effort : '';
         try {
           const r = await call(p, '/chat/completions', { method: 'POST', signal: stop.signal, body: JSON.stringify({ model, messages: extra ? [...messages, extra] : messages, ...(!q.whole && { stream: true }), ...(!q.whole && !q.options && { stream_options: { include_usage: true } }), ...(effort && { reasoning_effort: effort }), ...(tools && { tools, ...(last && !q.choice && { tool_choice: 'none' }) }) }) });
-          const t = Number(r.headers.get('x-ratelimit-limit-tokens-minute') || r.headers.get('x-ratelimit-limit-tokens')); if (t > 0 && !/openai\.com/.test(p.url)) q.tpm = t; return r;
+          const t = Number(r.headers.get('x-ratelimit-limit-tokens-minute') || r.headers.get('x-ratelimit-limit-tokens')); if (t > 0 && !/openai\.com/.test(p.url)) q.tpm = t; slow = 0; return r;
         } catch (e) {
           if (stop.signal.aborted) throw new Error('Stopped.'); const m = e.message, no = [400, 404, 413, 422, 500, 501].includes(e.status);
           if ((no || e.status === 403) && (/model_(not_found|decommissioned)|model_terms/.test(e.code) || CANNOT.test(m) && !/support tool/i.test(m))) throw Object.assign(e, { refused: true });
@@ -163,7 +166,8 @@ function run(o, on) {
           if (tools && no && (/tool|function/i.test(m) || messages.length === 2)) { if (/support/i.test(m) && /tool|function/i.test(m)) q.tools = false; await plain(); continue; } // many small models have no tools
           // A limit per minute is waited out, a limit per day is not. When Google does not say which it was, two waits tell.
           if (e.quota) {
-            if (e.quota.span !== 'day' && e.wait <= 90 && slow++ < (e.quota.span ? 6 : 2)) { await pause((e.wait || 20) * 1000 + 300, stop.signal); continue; }
+            const t = e.quota.tpm; if (t && !(q.tpm <= t)) { q.tpm = t; equip(); if (size(messages) > room()) { trim(messages, 1); squeeze(.7); } } // sent again as it was, it would never fit
+            if (e.quota.span !== 'day' && e.wait <= 90 && slow < (e.quota.span ? 6 : 2)) { await pause(Math.max(e.wait || 20, t ? [0, 5, 15, 25, 30, 30][slow] : 0) * 1000 + 300, stop.signal); slow++; continue; } // tokens come back bit by bit, later than Google says
             e.wait = e.quota.span === 'minute' ? e.wait || 60 : e.quota.day; throw e;
           }
           if (e.status === 429 && !/per day|\b[TR]PD\b|daily|quota|billing|credit/i.test(m) && e.wait && e.wait <= 90 && waited + e.wait < 900) { waited += e.wait + 1; await pause(e.wait * 1000 + 300, stop.signal); continue; }
@@ -248,7 +252,7 @@ function run(o, on) {
       if (pics.length) messages.push({ role: 'user', content: [{ type: 'text', text: 'The picture you asked for:' }, ...pics.slice(-3).map(x => ({ type: 'image_url', image_url: { url: `data:${x.mimeType};base64,${x.data}` } }))] });
     }
   };
-  const done = work().catch(e => ({ ok: false, error: e.message, tokens, ...(e.refused && { refused: true, model, ...(e.unpaid && { unpaid: true }) }), limit: e.status === 429 && !e.refused ? { resets: e.wait ? Date.now() + e.wait * 1000 : null, said: e.said } : null })).finally(() => { ended = true; });
+  const done = work().catch(e => ({ ok: false, error: e.message, tokens, ...(e.refused && { refused: true, model, ...(e.unpaid && { unpaid: true }) }), limit: e.status === 429 && !e.refused ? { resets: e.wait ? Date.now() + e.wait * 1000 : null, said: e.said, model } : null })).finally(() => { ended = true; });
   return { done, stop: () => { if (!ended) o.jobs?.drop(); /* what runs in the background outlives an answer that ended by itself */ stop.abort(); halt?.(); }, steer: async (text, heard, id) => { if (ended || stop.signal.aborted) return false; mail.push({ text, heard, id }); return true; }, unsteer: async id => { const i = mail.findIndex(m => m.id === id); if (i < 0) return false; mail.splice(i, 1); return true; } };
 }
 const isLocal = url => { try { return local(new URL(url).hostname); } catch { return false; } };

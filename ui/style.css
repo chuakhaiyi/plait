@@ -208,7 +208,7 @@ dialog::backdrop{background:oklch(.2 .03 250/.34)}
 .win{display:grid;grid-template-columns:1fr auto;gap:4px 10px;margin:10px 0;font-variant-numeric:tabular-nums}.win b{font-weight:600}.win small{grid-column:1/-1;font-size:13.5px}
 .acts .b{white-space:normal}
 /* One row, whatever the AIs are called: names are cut, the buttons are not. */
-.hand:has(>.acts.one){container-type:inline-size}.acts.one{flex-wrap:nowrap}.acts.one .b{white-space:nowrap;min-width:0}.acts.one>.b{flex:0 1 auto}.acts.one>.b[data-a=wait]{flex-shrink:30;min-width:104px}.acts.one .i{flex:none}.acts.one .b>span{overflow:hidden;text-overflow:ellipsis}
+.hand:has(>.acts.one){container-type:inline-size}.acts.one{flex-wrap:nowrap}.acts.one .b{white-space:nowrap;min-width:0}.acts.one>.b{flex:0 1 auto}.acts.one>.b[data-a=wait]{flex-shrink:30;min-width:104px;justify-content:center}.acts.one .i{flex:none}.acts.one .b>span{overflow:hidden;text-overflow:ellipsis}
 .split{display:flex;gap:2px;min-width:0;flex:none;max-width:58%}.split>.b:first-child:not(:last-child){border-radius:11px 4px 4px 11px}.split>.b+.b{flex:none;gap:3px;padding:0 10px;border-radius:4px 11px 11px 4px}.split>.b+.b .i{width:15px;height:15px;opacity:.85}.split>.b+.b .chev{width:13px;height:13px;margin-left:3px;opacity:1}
 @container(max-width:560px){.acts.one>.b>span{display:none}.acts.one>.b,.acts.one>.b[data-a=wait]{flex:none;min-width:0}.split{flex:1 1 0;max-width:none}.split>.b:first-child{flex:1 1 auto}}
 .hand h2{overflow-wrap:anywhere}.said{margin-top:8px}#pop .op>span{min-width:0;overflow-wrap:anywhere}.sec .soft{font-weight:400;margin-right:auto;padding-left:8px}
