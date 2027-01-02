@@ -180,6 +180,8 @@ An automation cannot make or change other automations. After restoring a backup,
 - **Mention something:** select text in the chat or in a file open beside it, and press **Mention in the message**. Or right-click a file's name. It becomes a small tag in the message box, and the AI gets the whole passage or the file's place. Click a tag to take it away. In the sent message, click one to read the passage.
 - `Ctrl+K` finds a word in any conversation and opens it at that place. `Ctrl+F` searches the open one.
 - Drag a conversation or a synced chat onto a space in the sidebar to move it there, or onto **New space**. `Esc` puts it back. The menu you get by right-clicking it does the same.
+- **Icon and colour of a space:** open its menu in the sidebar. Press the icon beside the name to choose from 72, by kind or by name, and drag the bar for the colour.
+- **Rename or delete a label:** press its heading on the page of a space, or the pen or bin beside it in the label menu of a chat. It changes in every space. A name that exists already joins the two labels. Deleting keeps the chats, which only lose the label.
 - Conversations and whole spaces can be saved as Word, PDF or Markdown.
 - A space can hold instructions and files that every AI there gets, and passages you saved. Its menu writes one AI-use statement for all its work and lists the web pages named in it as BibTeX.
 - Other keys: `Ctrl+N` new, `Ctrl+,` settings, `Alt+Y` and `Alt+N` to answer a permission question, up arrow in an empty message box for your last message, `Esc` to stop an answer.

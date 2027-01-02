@@ -171,6 +171,12 @@ h1{font:640 30px/1.18 "Segoe UI Variable Display","Segoe UI",system-ui,sans-seri
 .grid{display:grid;grid-template-columns:repeat(6,1fr);gap:2px}
 .grid .b{width:100%;min-height:40px}
 .grid .b[aria-pressed=true],.seg3 .b[aria-pressed=true]{background:var(--lift);box-shadow:var(--edge),var(--s1);color:var(--ink)}
+/* The space window: icon and name in one row, one bar for the colour. The icons are a page of the same width. */
+#pop:has(.sphd){width:316px}.sphd{display:flex;align-items:center;gap:8px}.sphd .fld{flex:1;min-width:0}.sphd>.b{flex:none;width:42px;height:42px;background:var(--well)}#sph{display:block;width:calc(100% - 16px);margin:0 8px;--bead:oklch(var(--spl) var(--spc) var(--h))}
+.icons{height:286px;margin-top:6px;overflow-y:auto}.icons .b{color:inherit}.icons .none{padding:14px 8px}
+.oprow{display:flex;align-items:center;gap:2px}.oprow .op{flex:1;min-width:0}.oprow>.b{flex:none;color:var(--soft)}.oprow>.b:hover{color:var(--ink)}
+#pop:has(.oprow,#lbn){width:300px}
+.lhead{display:flex;align-items:center;gap:8px;margin:-4px -9px;padding:4px 9px;border-radius:10px;font:inherit;letter-spacing:inherit;text-align:left;overflow-wrap:anywhere;transition:background .13s}.lhead:hover{background:var(--hover)}.lhead .i{flex:none;width:16px;height:16px;color:var(--soft);opacity:.55;transition:opacity .13s}.lhead:hover .i,.lhead:focus-visible .i{opacity:1}
 .dot{width:20px;height:20px;border-radius:50%;background:oklch(var(--spl) var(--spc) var(--h));transition:transform .4s var(--spring)}
 .b[aria-pressed=true] .dot{transform:scale(1.2)}
 .seg3{display:flex;gap:2px}.seg3 .b{padding:0 9px;font-size:14px}

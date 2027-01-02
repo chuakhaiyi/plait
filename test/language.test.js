@@ -11,3 +11,10 @@ test('every text the interface asks for is translated', () => {
   assert.deepEqual([...lost], []);
 });
 test('an unknown text stays readable, and a filled-in error is translated', () => { assert.equal(t('Not a known text {n}', { n: 2 }, 'zh'), 'Not a known text 2'); assert.notEqual(tMsg('Gemini did not answer.', 'ms'), 'Gemini did not answer.'); });
+test('every icon a space can have is drawn, has a name in each language and is offered once', () => {
+  const vm = require('node:vm'), c = vm.createContext({ document: { getElementById() {}, addEventListener() {}, adoptedStyleSheets: [] }, CSSStyleSheet: class { replaceSync() {} }, t: k => k });
+  vm.runInContext(fs.readFileSync(path.join(root, 'ui/shared.js'), 'utf8') + ';globalThis.out = { I, ICONS, SP, BUILT, iconName };', c); const { I, ICONS, SP, BUILT, iconName } = c.out, all = Object.values(ICONS).flat();
+  assert.equal(new Set(all).size, all.length); for (const k of SP) assert.ok(all.includes(k), k);
+  for (const k of all) { assert.match(k, /^[a-z]+$/, 'a backup keeps only such names'); assert.match(I[k], /^M/, k); assert.ok(!BUILT.includes(k)); }
+  for (const k of [...Object.keys(ICONS), ...all.map(k => iconName(k))]) assert.ok(Object.hasOwn(PACKS.zh, k) && Object.hasOwn(PACKS.ms, k), k);
+});
