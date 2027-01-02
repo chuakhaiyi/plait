@@ -1,7 +1,7 @@
 // Focus-free background control for Windows programs via UI Automation + PrintWindow.
 // Lets the user keep working in another app while an AI reads, clicks, or types in a target window.
 // Starts lazily on first call and exits after 5 minutes idle. Zero extra packages needed on Windows.
-const { spawn } = require('node:child_process');
+const { spawn } = require('node:child_process'), { powershell } = require('./proc');
 
 const IDLE = 5 * 60000;
 const TOOL = {
@@ -263,7 +263,7 @@ function createBackgroundHands() {
     if (ready) return ready;
     ready = new Promise((ok, no) => {
       const encoded = Buffer.from(SCRIPT, 'utf16le').toString('base64');
-      child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-MTA', '-EncodedCommand', encoded], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      child = spawn(powershell(), ['-NoProfile', '-NonInteractive', '-MTA', '-EncodedCommand', encoded], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
       let err = ''; child.stdin.on('error', () => {}); // it closed; 'close' below tells it
       child.stderr.setEncoding('utf8').on('data', d => { err = (err + d).slice(-600); });
       child.on('error', e => { stop(); no(e); });

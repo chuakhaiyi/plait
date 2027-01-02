@@ -14,9 +14,9 @@ const webChats = (() => {
   const keep = { open: '', until: 0, asked: [], done: [] }; try { const k = JSON.parse(localStorage.bring || '{}') || {}; if (k.open === 'pick' || Object.hasOwn(GUIDE, k.open)) keep.open = k.open; keep.until = Number(k.until) || 0; for (const x of ['asked', 'done']) if (Array.isArray(k[x])) keep[x] = k[x].map(String); } catch { /* only a preference */ }
   const save = () => { try { localStorage.bring = JSON.stringify(keep); } catch { /* only a preference */ } };
   let news = [], busy = false, said = null, wrong = '', timer = 0;
-  const keyOf = x => `${x.name}|${x.size}`, looking = () => keep.until > Date.now(), size = n => n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : `${(n / 1e6).toFixed(1)} MB`;
+  const keyOf = x => `${x.name}|${x.size}`, looking = () => keep.until > Date.now();
 
-  const newsCard = x => `<div class="brcard brnew ${x.ai}">${ic(x.ai)}<div><h2>${esc(t('Your {ai} export is here. Bring in its chats?', { ai: AI[x.ai] }))}</h2><p class="soft">${esc(x.name)}, ${size(x.size)}</p></div><button class="b go" data-a="brTake" data-v="${esc(keyOf(x))}"${busy ? ' disabled' : ''}>${esc(t('Bring them in'))}</button><button class="b ico" data-a="brSkip" data-v="${esc(keyOf(x))}" aria-label="${esc(t('Not now'))}" title="${esc(t('Not now'))}">${ic('shut')}</button></div>`;
+  const newsCard = x => `<div class="brcard brnew ${x.ai}">${ic(x.ai)}<div><h2>${esc(t('Your {ai} export is here. Bring in its chats?', { ai: AI[x.ai] }))}</h2><p class="soft">${esc(x.name)}, ${sizeText(x.size)}</p></div><button class="b go" data-a="brTake" data-v="${esc(keyOf(x))}"${busy ? ' disabled' : ''}>${esc(t('Bring them in'))}</button><button class="b ico" data-a="brSkip" data-v="${esc(keyOf(x))}" aria-label="${esc(t('Not now'))}" title="${esc(t('Not now'))}">${ic('shut')}</button></div>`;
   const sum = r => {
     const n = r.added + r.updated;
     if (!n) return t('These chats were already here. Nothing changed.');
@@ -54,7 +54,7 @@ const webChats = (() => {
         said = r; if (key) aside(key); keep.open = ''; keep.asked = keep.asked.filter(a => !r.ais?.[a]); if (looking() && !keep.asked.length) watch(false); save();
         if (R.v === 'chats') toast(sum(r)); else toast(sum(r), () => act.chats(), t('See them'));
       }
-    } catch (e) { wrong = String(e.message || e).replace(/^Error invoking remote method '\w+': (Error: )?/, ''); if (R.v !== 'chats') oops(e); } finally { busy = false; show(said ? '[data-a=brOk]' : '[data-a=brFile]'); }
+    } catch (e) { wrong = errorText(e); if (R.v !== 'chats') oops(e); } finally { busy = false; show(said ? '[data-a=brOk]' : '[data-a=brFile]'); }
   }
   const acts = {
     brGuide(v) { if (!Object.hasOwn(GUIDE, v)) return; keep.open = v; said = null; wrong = ''; save(); show('[data-a=brOpen]'); },

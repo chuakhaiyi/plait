@@ -121,7 +121,7 @@ function about(s) {
 }
 // Text you selected in an answer, kept with its space.
 function keepPassage(text) {
-  const w = work(), node = getSelection().anchorNode?.parentElement?.closest('[id^="m-"]'), i = node ? +node.id.split('-')[1] : w.segs.length - 1, m = node && w.segs[i]?.m[+node.id.split('-')[2]], x = { id: crypto.randomUUID(), sp: space(w.sp) ? w.sp : '', work: w.id, from: w.t, by: m?.r === 'you' ? 'you' : AI[m?.ai || w.segs[i]?.ai] || '', t: text.slice(0, 4000), at: Date.now() };
+  const w = work(), x = { id: crypto.randomUUID(), sp: space(w.sp) ? w.sp : '', work: w.id, from: w.t, by: mention.author(getSelection().anchorNode), t: text.slice(0, 4000), at: Date.now() };
   S.settings.keep.unshift(x); saveSettings(); toast(x.sp ? t('Saved in {space}.', { space: space(w.sp).name }) : t('Saved. Move this conversation to a space to see it there.'));
 }
 const rich = (el, text) => { const c = reading.bare(el.cloneNode(true)); return navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([c.innerHTML], { type: 'text/html' }) })]).then(() => toast(t('Copied')), () => navigator.clipboard.writeText(text).then(() => toast(t('Copied')), () => toast(t('Could not copy. Select the text instead.')))); };

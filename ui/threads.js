@@ -9,7 +9,7 @@ const threads = (() => {
   const isAway = m => !!m.away && !m.live && !m.wait, last = m => m.log?.at(-1), now = m => {
     const s = state(m); if (s === 'wait') return t('Waits for its turn'); if (s === 'off') return t('Stopped by you'); if (s === 'bad') return tMsg(m.error); const said = m.say?.findLast(x => x.t);
     if (s === 'live') { if (m.say?.at(-1)?.live) return t('Answering you'); const p = m.plan?.find(x => x.state === 'now'); if (p) return tMsg(p.t); if (m.t && !last(m)?.name) return t('Writing its report'); if (!m.step) return last(m)?.say ? first(last(m).say) : t('Getting started'); const d = doing(m.step); return tMsg(`${d.now} ${d.what}`.trim()); }
-    if (m.kind === 'read' && m.reads && !said) return m.pages ? (m.pages === 1 ? t('Read 1 page') : t('Read {n} pages', { n: m.pages })) : m.reads.length > 1 ? t('Read {n} texts', { n: m.reads.length }) : t('Read it');
+    if (m.kind === 'read' && m.reads && !said) { const s = m.pages ? (m.pages === 1 ? t('Read 1 page') : t('Read {n} pages', { n: m.pages })) : m.reads.length > 1 ? t('Read {n} texts', { n: m.reads.length }) : t('Read it'); return m.seen ? `${s} · ${m.seen === 1 ? t('1 picture') : t('{n} pictures', { n: m.seen })}` : s; }
     return first(said?.r === 'ai' ? said.t : m.t) || t('Done');
   };
   // How far the strand has come. A plan says it. Without one it grows with every step and never claims to be nearly there.

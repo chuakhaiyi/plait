@@ -13,8 +13,7 @@ const slug = s => s.toLowerCase().replace(/[^\p{L}\p{N}.]+/gu, '-').replace(/^-|
 const find = word => AIS.find(a => a === word.toLowerCase() || slug(NAME[a]) === slug(word));
 
 const flat = w => w.segs.flatMap(s => s.m.map(m => ({ ...m, ai: m.ai || s.ai })));
-// shortcut: 4 characters per token is only an estimate, use a real tokenizer if people budget by it
-const estimate = text => Math.ceil(text.length / 4);
+const { tokens: estimate } = require('./words');
 
 // Shortens from the middle: the start says what it is about, the end how it finished.
 const cut = (t, n) => t.length <= n ? t : `${t.slice(0, Math.floor(n * .6))}\n\n[${t.length - n} characters left out here]\n\n${t.slice(-Math.floor(n * .4))}`;

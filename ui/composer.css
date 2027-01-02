@@ -41,3 +41,11 @@
 #leafView .full{flex:1;min-height:0;overflow:auto;border-radius:14px;background:var(--sheet);box-shadow:inset 0 0 0 1px var(--hover);outline-offset:-2px}#leafView pre{margin:0;padding:20px 24px;font:13.5px/1.6 "Cascadia Code",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}#leafView img{display:block;max-width:100%;margin:auto}#leafView .acts{margin:0}
 @media(prefers-contrast:more){.leaf .face,.t-pill{outline:1px solid var(--ink)}.t-cmd{text-decoration:underline}}
 @media(prefers-reduced-motion:reduce){.leaf,.leaf *,.leaf::before{transition:none;animation:none}.leaf.fresh{animation:none}}
+
+/* Something from the chat that the message points at: a tag in the box, and the same tag in the message */
+#ments:empty{display:none}#ments,.ments{display:flex;flex-wrap:wrap;gap:6px}#ments{margin-bottom:6px}.ments.under{margin-top:8px}
+.ment,.chip.ment{max-width:min(300px,100%)}.ment>.chip{max-width:100%}.chip.ment,.ment>.chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 10px;border-radius:999px;background:color-mix(in oklch,var(--ai,var(--ink)) 12%,var(--well));font-size:13px}
+.ment .chip>span,.chip.ment>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ment .i{width:15px;height:15px;flex:none}
+details.ment[open]{max-width:100%;flex-basis:100%}.ment>summary{cursor:pointer;list-style:none}.ment>summary::-webkit-details-marker{display:none}.ment>p{margin:6px 0 0;padding-left:12px;border-left:2px solid color-mix(in oklch,var(--ai,var(--ink)) 45%,transparent);white-space:pre-wrap;max-height:260px;overflow:auto;color:var(--soft)}.ment>p>b{display:block;color:var(--ink);font-weight:600}
+.sayit{position:fixed;z-index:60;min-height:34px;padding:0 12px;border-radius:999px;background:var(--lift);box-shadow:var(--edge),var(--s2);font-size:14px;animation:sayit .16s var(--out)}.sayit .i{width:16px;height:16px}@keyframes sayit{from{opacity:0;transform:translateY(4px)}}
+@media(prefers-reduced-motion:reduce){.sayit{animation:none}}

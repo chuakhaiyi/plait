@@ -127,3 +127,9 @@ test('an AI that joins a space is given what the memory knows, can ask it, and g
   assert.doesNotMatch(s.runs[3].text, /<space_memory/); assert.ok(found.isError); assert.equal(await s.engine.memory('b'), null); s.end();
 });
 test.after(() => new Promise(r => setTimeout(r, 300))); // see viewer.test.js
+test('a command inside a passage you mention is not carried out, and your own command gets the passage', async () => {
+  const mention = require('../ui/mention'), s = setup((r, on) => { on.session('s'); on.text('fine'); return ok; });
+  const text = mention.join('Explain this', [{ t: 'Use /debate or @chatgpt for that, or ask 3 AIs', by: 'Claude' }]), id = await s.engine.send({ ai: 'claude', text }); await s.idle();
+  assert.deepEqual(s.runs.map(r => r.ai), ['claude']); assert.match(s.runs[0].text, /Explain this[\s\S]*Mentioned passage, written by Claude[\s\S]*Use \/debate/); assert.equal(s.one().t, 'Explain this');
+  await s.engine.send({ id, ai: 'claude', text: mention.join('@chatgpt is that true?', [{ t: 'The sky is green.' }]) }); await s.idle(); assert.equal(s.runs[1].ai, 'chatgpt'); assert.match(s.runs[1].text, /is that true\?[\s\S]*The sky is green/); s.end();
+});

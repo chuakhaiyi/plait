@@ -91,7 +91,7 @@ const shots = (() => {
     stage.replaceChildren(); line.replaceChildren(); L = []; img = null; if (back?.isConnected) back.focus({ preventScroll: true });
   }
   async function keep(how, b) {
-    const p = L[at]; try { if (how === 'folder') return await plait.viewShow(id, p.f); if (!await plait.picture(id, { ...(p.s ? { s: p.s } : { f: p.f }), n: p.n }, how)) return; b.innerHTML = ic('ok'); setTimeout(() => { b.innerHTML = ic(how === 'copy' ? 'copy' : 'down'); }, 1400); } catch (e) { facts(String(e.message).replace(/^.*?Error: /, '')); }
+    const p = L[at]; try { if (how === 'folder') return await plait.viewShow(id, p.f); if (!await plait.picture(id, { ...(p.s ? { s: p.s } : { f: p.f }), n: p.n }, how)) return; b.innerHTML = ic('ok'); setTimeout(() => { b.innerHTML = ic(how === 'copy' ? 'copy' : 'down'); }, 1400); } catch (e) { facts(errorText(e)); }
   }
   d.addEventListener('click', e => { const b = e.target.closest('[data-sv]'); if (!b) return; const k = b.dataset.sv; if (k === 'shut') close(); else if (k === 'prev') go(at - 1); else if (k === 'next') go(at + 1); else if (k === 'to') go(+b.dataset.i); else if (k === 'zoom') flip(); else keep(k, b); });
   d.addEventListener('cancel', e => { e.preventDefault(); close(); });

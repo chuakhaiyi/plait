@@ -641,3 +641,10 @@ test('Plait’s own server answers over a real connection', async () => { // the
   assert.deepEqual(JSON.parse((await ask(token))[1]).result.tools, [{ name: 'a' }]); assert.equal((await ask('wrong'))[0], 401); assert.equal((await ask(token, 'null'))[0], 400); hub.close();
 });
 test.after(() => new Promise(r => setTimeout(r, 300))); // see viewer.test.js
+test('one list says which files hold secrets, and code about secrets is not one', () => {
+  const { secret, suspect, patterns } = require('../src/secrets');
+  for (const f of ['.env', 'a/.env.local', 'prod.env.local', 'x/id_rsa', 'k.pem', 'credentials.json', 'notes/password.txt', 'C:\\a\\.npmrc', 'b/.aws/credentials', 'k.pem.']) assert.ok(secret(f), f);
+  for (const f of ['.env.example', 'src/secrets.js', 'password-reset.ts', 'tokenizer.md', 'lecture.pdf']) assert.ok(!secret(f), f);
+  assert.ok(suspect('my passwords list.docx')); assert.ok(!suspect('lecture.pdf'));
+  assert.equal(patterns('deny')['*credentials.json'], 'deny'); assert.equal(patterns('ask')['*.pem'], 'ask');
+});

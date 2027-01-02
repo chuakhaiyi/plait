@@ -20,12 +20,14 @@ function packed(name) {
 }
 // The OpenCode that Plait works with. Version 2 dropped commands Plait needs, so this one is kept beside whatever else is installed.
 const OPENCODE = '1.19.5', ownCode = () => local('plait-programs', 'opencode-' + OPENCODE, 'opencode.exe');
+// By its full path, or a node.exe in the project folder would be started instead.
+const nodeIn = dirs => dirs.map(d => path.join(d, process.platform === 'win32' ? 'node.exe' : 'node')).find(f => fs.existsSync(f)) || 'node';
 function find(name) {
   if (name === 'opencode' && ownCode() && fs.existsSync(ownCode())) return [ownCode()];
   const dirs = [...new Set([...(process.env.PATH || '').split(path.delimiter).filter(path.isAbsolute), ...usual()])];
   for (const d of dirs) {
     const exe = path.join(d, name + (process.platform === 'win32' ? '.exe' : '')); if (fs.existsSync(exe)) return [exe];
-    const js = path.join(d, 'node_modules', '@openai', 'codex', 'bin', 'codex.js'); if (name === 'codex' && fs.existsSync(js)) return ['node', js];
+    const js = path.join(d, 'node_modules', '@openai', 'codex', 'bin', 'codex.js'); if (name === 'codex' && fs.existsSync(js)) return [nodeIn(dirs), js];
     if (name === 'opencode') for (const p of ['opencode-ai', '@opencode/cli']) { const oc = path.join(d, 'node_modules', p, 'bin', 'opencode.exe'); if (fs.existsSync(oc)) return [oc]; }
   }
   const f = packed(name); return f ? [f] : null;

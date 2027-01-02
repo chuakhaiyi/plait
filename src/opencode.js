@@ -1,5 +1,5 @@
 // OpenCode, as an AI the user adds. Its free models only work through OpenCode's own program, so Plait runs that, over the Agent Client Protocol.
-const path = require('node:path'), { openCodeHelpers } = require('./helpers'), { steps, view, acpView, acpMcp, acpSession } = require('./acp'), limits = require('./limits');
+const path = require('node:path'), { openCodeHelpers } = require('./helpers'), { steps, view, acpView, acpMcp, acpSession } = require('./acp'), limits = require('./limits'), { patterns } = require('./secrets');
 
 // By OpenCode's own policy (opencode.ai/docs/zen, read 2026-12-28) these free models are not trained on what you send. The first one there is the default. Any other free model may learn from it.
 const PRIVATE = ['deepseek-v4.1-flash-free', 'hy4-flash-free', 'mimo-v2.6-flash-free', 'muse-ember-1.1-free'];
@@ -14,7 +14,7 @@ function readModels(out) {
     let m; try { m = JSON.parse(body); } catch { continue; }
     if (m.status && m.status !== 'active' || m.capabilities?.output && !m.capabilities.output.text) continue;
     const free = /^opencode\//.test(id) && m.cost?.input === 0 && m.cost?.output === 0;
-    L.push({ id, name: String(m.name || id).replace(/ Free$/, ''), cost: free ? 'free' : /^opencode-go\//.test(id) ? 'go' : 'paid', ...(free && { learns: !isPrivate(id) }), ...(m.limit?.context && { room: m.limit.context }) });
+    L.push({ id, name: String(m.name || id).replace(/ Free$/, ''), cost: free ? 'free' : /^opencode-go\//.test(id) ? 'go' : 'paid', ...(free && { learns: !isPrivate(id) }), ...(m.limit?.context && { room: m.limit.context }), ...(m.capabilities?.input?.image && { sees: true }) });
   }
   return L.sort((a, b) => 'free,go,paid'.indexOf(a.cost) - 'free,go,paid'.indexOf(b.cost) || !!a.learns - !!b.learns);
 }
@@ -23,13 +23,13 @@ function readModels(out) {
 const AGENT = 'plait', HELPER = 'plait-helper';
 function setup(o) {
   const reads = !o.consult || o.consult === 'agent', web = o.web === 'off' ? 'deny' : 'ask';
-  const permission = { '*': 'deny', ...(reads && { read: { '*': 'allow', '*.env': 'ask', '*.env.*': 'ask' }, glob: 'allow', grep: 'allow', list: 'allow' }), edit: !o.consult || o.may ? 'ask' : 'deny', bash: o.consult ? 'deny' : 'ask', webfetch: web, external_directory: o.consult ? 'deny' : 'ask', ...(o.hub && { 'plait_*': 'allow' }), ...(!o.consult && { task: { '*': 'deny', [HELPER]: 'allow' } }) }; // Plait asks for its own tools itself
+  const permission = { '*': 'deny', ...(reads && { read: { '*': 'allow', ...patterns('ask') }, glob: 'allow', grep: 'allow', list: 'allow' }), edit: !o.consult || o.may ? 'ask' : 'deny', bash: o.consult ? 'deny' : 'ask', webfetch: web, external_directory: o.consult ? 'deny' : 'ask', ...(o.hub && { 'plait_*': 'allow' }), ...(!o.consult && { task: { '*': 'deny', [HELPER]: 'allow' } }) }; // Plait asks for its own tools itself
   const env = { ...process.env }; for (const k in env) if (/^OPENCODE_(PERMISSION|CONFIG\w*)$/i.test(k)) delete env[k];
   return {
     ...env, OPENCODE_CONFIG_CONTENT: JSON.stringify({ share: 'disabled', autoupdate: false, snapshot: false, default_agent: AGENT, experimental: { continue_loop_on_deny: true, mcp_timeout: 7200000 },
       agent: { title: { disable: true }, [AGENT]: { mode: 'primary', description: 'Plait', prompt: o.system || 'Answer in Markdown.', permission },
         // Its questions would not reach Plait, so a helper gets only what never needs one: looking at files of the folder.
-        ...(!o.consult && { [HELPER]: { mode: 'subagent', description: 'Looks things up in the files of the folder and reports back. It cannot change anything, run commands or open the web.', prompt: 'You help another AI with one part of its work. Do only that part, then report what you found, with file names and line numbers. You can only read.', permission: { '*': 'deny', read: { '*': 'allow', '*.env': 'deny', '*.env.*': 'deny' }, glob: 'allow', grep: 'allow', list: 'allow', external_directory: 'deny' } } }) } }),
+        ...(!o.consult && { [HELPER]: { mode: 'subagent', description: 'Looks things up in the files of the folder and reports back. It cannot change anything, run commands or open the web.', prompt: 'You help another AI with one part of its work. Do only that part, then report what you found, with file names and line numbers. You can only read.', permission: { '*': 'deny', read: { '*': 'allow', ...patterns('deny') }, glob: 'allow', grep: 'allow', list: 'allow', external_directory: 'deny' } } }) } }),
     // A folder's own settings can start programs and loosen the rules, so they are not read.
     OPENCODE_DISABLE_PROJECT_CONFIG: '1', OPENCODE_DISABLE_CLAUDE_CODE: '1', OPENCODE_DISABLE_EXTERNAL_SKILLS: '1', OPENCODE_DISABLE_AUTOUPDATE: '1', OPENCODE_DISABLE_LSP_DOWNLOAD: '1',
   };
@@ -37,7 +37,6 @@ function setup(o) {
 
 // OpenCode's service refuses its free models a bare question without the usual tools. That is its rule to make, so Plait does not try to get around it.
 const FREE = /^opencode\/(big-pickle|.*-free)$/, NO_SIDE = 'OpenCode’s free models do not answer questions on the side. Switch this chat to OpenCode, or choose one of its paid models in Settings.';
-const LIMIT = /rate.?limit|too many requests|\b429\b|quota|usage limit|limit (reached|exceeded)|free (usage|tier).{0,30}(limit|exceed)/i;
 
 // tools: { open, rpc, kill, nearby, refusal } from ais.js.
 function connect(o, { open, rpc, kill, nearby, refusal }) {
@@ -78,7 +77,7 @@ function connect(o, { open, rpc, kill, nearby, refusal }) {
     helpers: (on, getSession) => openCodeHelpers(on, getSession),
     onError(e) {
       const why = [e.message, e.data?.message, typeof e.data === 'string' && e.data].filter(Boolean).join(': ');
-      return { error: why, missing: e.missing, limit: LIMIT.test(why) ? { resets: limits.resetsAt(why) } : null, refused: !LIMIT.test(why) && refusal(why) };
+      return { error: why, missing: e.missing, limit: limits.spent(why) ? { resets: limits.resetsAt(why) } : null, refused: !limits.spent(why) && refusal(why) };
     },
   });
 }

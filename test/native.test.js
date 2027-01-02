@@ -34,3 +34,7 @@ test('what one engine saved, the other opens', none, async () => {
   const names = ['b', 'é', 'a', '日本', 'zz', 'B', 'aa']; assert.deepEqual(native.order(names), [...names].sort());
   try { let v = createVault({ dir }); await v.update({ id: 's', cwd, works: [], keep: [], shelf: [] }); await v.close(); process.env.PLAIT_NO_NATIVE = '1'; v = createVault({ dir }); const r = await v.ask('s', 'zebra17', { hits: true }); await v.close(); assert.equal(r.hits[0].path, 'n17.md'); } finally { delete process.env.PLAIT_NO_NATIVE; fs.rmSync(at, { recursive: true, force: true }); }
 });
+test('both memories keep the same files out', () => {
+  const rust = require('node:fs').readFileSync(require('node:path').join(__dirname, '../native/src/read.rs'), 'utf8').match(/const HIDDEN: &str = r"(.*)";/)[1];
+  assert.equal(rust, require('../src/secrets').HIDDEN.source);
+});

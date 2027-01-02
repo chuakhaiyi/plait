@@ -3,15 +3,15 @@
 // No text of files is kept (PDF text is, because taking it out again is slow): answers are read from the files themselves, so they are never stale.
 // It can be deleted at any time and is made again. What an AI or the user asked to remember cannot, so that is in <id>.notes.json.
 const { parentPort, workerData, Worker } = require('node:worker_threads'), fs = require('node:fs'), path = require('node:path'), os = require('node:os'), zlib = require('node:zlib'), crypto = require('node:crypto'), { promisify } = require('node:util');
-const { walk, counts, mask, terms, words, read, split, LANG } = require('./vault-read'), { build, question, rough, rank, lines, base } = require('./vault-rank');
-const { idOf, forward, fileDoc } = require('./vault-digest'), native = require('./vault-native');
-const { resolveTarget, outline, impact, findPath } = require('./vault-graph'), { addNote, dropNote, activeNotes, formatNoteWhere, formatNoteBrisk, formatNoteMapSub } = require('./vault-notes');
+const { walk, counts, mask, terms, words, read, stale, split, LANG } = require('./vault-read'), { build, question, rough, rank, lines, base } = require('./vault-rank');
+const { newest } = require('./pages');
+const { idOf, forward, fileDoc } = require('./vault-digest'), native = require('./vault-native'), { swap, wide } = require('./disk'), { says, tokens: cost } = require('./words');
+const { resolveTarget, outline, impact, findPath } = require('./vault-graph'), { twins, together, drafts, shelf, copies } = require('./vault-around'), { addNote, dropNote, activeNotes, formatNoteWhere, formatNoteBrisk, formatNoteMapSub } = require('./vault-notes');
 const dir = workerData.dir, squeeze = promisify(zlib.zstdCompress), VERSION = 1, FILES = native.ready ? 100000 : 20000, BATCH = 2000, OPEN = 3;
 
 /* ---------- small things ---------- */
 const clip = (s, n) => (s = String(s ?? '').replace(/\s+/g, ' ').trim()).length > n ? s.slice(0, n - 1).replace(/[\ud800-\udbff]$/, '').trimEnd() + '…' : s;
 // Four letters a token, but one for each Chinese or Japanese character.
-const cost = s => { const far = (s.match(/[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g) || []).length; return Math.ceil((s.length - far) / 3.8 + far); };
 // Text from files must not end our tag, open one that looks like the app's or the company's own, or carry signs nobody can see.
 const safe = s => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]|\udb40[\udc00-\udc7f]/g, '').replace(/<(?=[\s/]*(?:space_?memory|earlier_conversation|last_run|skill|answer|system|assistant|human|user|instructions?|tools?|function|antml|invoke)(?![a-z]))/gi, '‹');
 const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -22,7 +22,7 @@ const writing = new Map(); // one after another for each file
 function replace(file, data) { const p = (writing.get(file) || Promise.resolve()).catch(() => {}).then(() => write(file, data)); writing.set(file, p); p.catch(() => {}).then(() => { if (writing.get(file) === p) writing.delete(file); }); return p; }
 async function write(file, data) { // whole or not at all
   fs.mkdirSync(dir, { recursive: true }); const tmp = `${file}.new`; fs.writeFileSync(tmp, data);
-  for (let n = 0; ; n++) try { fs.renameSync(tmp, file); return; } catch (e) { if (n > 4) { fs.rmSync(tmp, { force: true }); throw e; } await new Promise(r => setTimeout(r, 60 * (n + 1))); } // a virus scanner may hold it
+  try { swap(tmp, file); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
 }
 
 /* ---------- on disk ---------- */
@@ -102,14 +102,13 @@ function pdf(file) {
 // true when something changed. A file that is locked now keeps what was known about it.
 async function take(S, p, force) {
   const full = path.join(S.root, p), old = S.docs.get('f:' + p); let st; try { st = fs.statSync(full); } catch (e) { if (e.code === 'ENOENT' && old) { drop(S, 'f:' + p); return true; } return false; }
-  if (!force && old && old.s === st.size && old.m === Math.round(st.mtimeMs)) return false;
+  if (!force && old && old.s === st.size && old.m === Math.round(st.mtimeMs) && !stale(p, old.h)) return false;
   let r; try { r = await read(full, st, pdf); } catch (e) { if (e.code === 'ENOENT') { drop(S, 'f:' + p); return true; } if (!old) S.skipped++; return false; }
   if (r.binary) { drop(S, 'f:' + p); return !!old; }
   if (old && r.hash && old.h === r.hash) { if (old.m !== Math.round(st.mtimeMs)) { old.m = Math.round(st.mtimeMs); S.dirty = true; } return false; }
   put(S, 'f:' + p, fileDoc(S, p, st, r)); return true;
 }
 // A home folder, one above it, or a whole drive says nothing about one space.
-function wide(root) { const x = path.relative(root, os.homedir()); return !x || !(x.startsWith('..') || path.isAbsolute(x)) || path.parse(root).root === root; }
 async function files(S, cwd, full) {
   let root; try { root = fs.realpathSync.native(cwd); if (!fs.statSync(root).isDirectory()) throw 0; } catch { S.away = true; return 0; } // the drive may be away, so what is known stays
   S.away = false; S.wide = wide(root); if (S.wide) { for (const k of [...S.docs.keys()]) if (k[0] === 'f') drop(S, k); S.root = ''; return 0; }
@@ -121,7 +120,7 @@ async function files(S, cwd, full) {
   // Many new files go to all cores at once. What only JavaScript reads, or what failed, is left for the loop below.
   const rest = new Set(); let some = null;
   if (stats) {
-    some = []; for (const [p, s, m] of stats) { const old = S.docs.get('f:' + p); if (full || !old || old.s !== s || old.m !== m) some.push(p); }
+    some = []; for (const [p, s, m] of stats) { const old = S.docs.get('f:' + p); if (full || !old || old.s !== s || old.m !== m || stale(p, old.h)) some.push(p); }
     if (some.length > 8) for (let i = 0; i < some.length; i += BATCH) {
       const P = some.slice(i, i + BATCH); let G; try { G = await native.digest(S, root, P, P.map(p => S.docs.get('f:' + p)?.h || '')); } catch { P.forEach(p => rest.add(p)); continue; } if (S.gone || closing) return n;
       for (const g of G) { const k = 'f:' + g.path, old = S.docs.get(k); if (g.state === 'read') { put(S, k, g.doc); n++; } else if (g.state === 'same') { if (old.m !== g.m || old.s !== g.s) { old.m = g.m; old.s = g.s; S.dirty = true; } } else if (g.state === 'gone' || g.state === 'binary') { if (old) { drop(S, k); n++; } } else if (g.state === 'locked') { if (!old) S.skipped++; } else rest.add(g.path); }
@@ -135,15 +134,16 @@ async function files(S, cwd, full) {
 
 const URLS = /\[([^\]\n]{1,200})\]\((https?:\/\/[^\s)]{4,400})\)|https?:\/\/[^\s<>()[\]"'`]{4,400}/g;
 const DECIDED = /\b(decid|chose|choos|agreed|will use|we(?:'ll| will)|going with|recommend|conclu|therefore|because|root cause|the (?:answer|problem|cause|fix|reason) (?:is|was)|fixed|instead of|must|should)/i;
-const { says } = require('./words'), settles = x => DECIDED.test(x) || says('decided', x);
+const settles = x => DECIDED.test(x) || says('decided', x);
 // What an answer came to: its first sentence, and those where something is settled.
 function gist(t) { const L = t.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/[#*_>|]+/g, ' ').split(/(?<=[.!?。！？])\s+|\n+/).map(x => clip(x, 240)).filter(x => x.length > 15); return clip([L[0], ...L.slice(1).filter(settles).slice(0, 2)].filter(Boolean).join(' '), 420); }
 const tidy = p => p.replaceAll('\\', '/');
 // Turns of a conversation: what was asked, and everything up to the next question.
 function turns(w) {
-  const out = []; let i = -1; for (const s of w.segs || []) for (const m of s.m || []) {
+  const out = [], last = new Map(newest((w.segs || []).flatMap(s => s.m || [])).map(m => [m, 1])); let i = -1; for (const s of w.segs || []) for (const m of s.m || []) {
     i++; if (m.live) continue; if (m.r === 'you') { out.push({ i, at: m.at || w.at || 0, q: mask(m.t || ''), a: '', ai: s.ai, f: [], s: [] }); continue; } const t = out.at(-1); if (!t) continue;
     if ((m.r === 'ai' || m.r === 'aside' || m.r === 'again') && m.t) { const x = mask(m.t); t.a += (t.a ? '\n' : '') + x; for (const u of x.matchAll(URLS)) { const url = (u[2] || u[0]).replace(/[.,;:!?*]+$/, ''); if (t.s.length < 30 && !t.s.some(y => y[0] === url)) t.s.push([url, clip(u[1] || '', 100)]); } }
+    if (last.has(m)) { t.g = 1; t.a += `${t.a ? '\n' : ''}${mask(`Page "${m.title}":\n${m.t}`)}`; } // a page as it is now, and not its earlier versions
     if (m.r === 'files' && !m.undone) for (const f of m.files || []) if (f.f && !t.f.includes(tidy(f.f))) t.f.push(tidy(f.f));
   }
   return out;
@@ -151,7 +151,7 @@ function turns(w) {
 function chat(S, w, stamp) {
   const T = turns(w); if (!T.length) return drop(S, 'c:' + w.id); const title = mask(w.t || '');
   for (const f of w.files || []) { const rel = S.root && f.path ? inside(S, f.path) : ''; if (rel && f.by && !T.some(t => t.f.includes(rel))) T.at(-1).f.push(rel); }
-  put(S, 'c:' + w.id, { t: 'c', p: w.id, h: stamp, title: clip(title, 90), at: w.at || T.at(-1).at, turns: T.map(t => ({ i: t.i, at: t.at, ai: t.ai, q: clip(t.q, 240), d: gist(t.a), f: t.f.slice(0, 40), s: t.s })), fw: T.map(t => forward(S, `${t.q.slice(0, 20000)}\n${t.a.slice(0, 60000)}`, [[title, 1], [t.f.join(' '), 1]])) });
+  put(S, 'c:' + w.id, { t: 'c', p: w.id, h: stamp, title: clip(title, 90), at: w.at || T.at(-1).at, turns: T.map(t => ({ i: t.i, at: t.at, ai: t.ai, q: clip(t.q, 240), d: gist(t.a), f: t.f.slice(0, 40), s: t.s, ...(t.g && { g: 1 }) })), fw: T.map(t => forward(S, `${t.q.slice(0, 20000)}\n${t.a.slice(0, 60000)}`, [[title, 1], [t.f.join(' '), 1]])) });
 }
 function passages(S, keep) {
   const now = new Set(); for (const k of keep) { if (!k?.id || !k.t) continue; const key = 'k:' + k.id, text = mask(String(k.t)).slice(0, 4000); now.add(key); if (S.docs.get(key)?.text === text) continue; put(S, key, { t: 'k', p: String(k.id), text, title: clip(mask(k.from || ''), 90), by: clip(k.by, 40), work: k.work, at: k.at || 0, fw: [forward(S, text, [[k.from || '', 1]])] }); }
@@ -330,6 +330,17 @@ const ops = {
   chat({ space, work, stamp, last }) { const S = open(space); return run(S, async () => { if (work) chat(S, work, stamp); if (last) { await save(S); return { ...stats(S), busy: false }; } }); },
   touch({ space, paths }) { const S = open(space); return run(S, async () => { if (!S.root) return -1; if (!fs.existsSync(S.root)) return 0; let n = 0; const low = new Map(); for (const k of S.docs.keys()) if (k[0] === 'f') low.set(k.slice(2).toLowerCase(), k.slice(2)); for (const x of paths) { const p = inside(S, x); if (!p) continue; const real = low.get(p.toLowerCase()) || p; if (!fs.existsSync(path.join(S.root, p))) { const under = p.toLowerCase() + '/'; for (const [l, f] of low) if (f === real || (process.platform === 'win32' ? l : f).startsWith(process.platform === 'win32' ? under : p + '/')) if (S.docs.has('f:' + f)) { drop(S, 'f:' + f); n++; } continue; } if (!counts(S.root, p)) { drop(S, 'f:' + real); continue; } if (await take(S, real)) n++; } if (S.dirty) soon(S); if (n) setImmediate(() => { if (!S.gone) index(S); }); return n; }); }, // ready before the next question
   ask, brief,
+  // What an answer changed, held against everything else in the folder.
+  async around({ space, changed, pages: here, can, chats }) {
+    const S = open(space); await settled(S, 1200); const ix = index(S), read = p => { try { return fs.readFileSync(path.join(S.root, p), 'utf8'); } catch { return ''; } };
+    const at = c => inside(S, c.p), L = changed.flatMap(c => c.page ? [c] : S.root && at(c) ? [{ ...c, p: at(c) }] : []), files = L.filter(c => !c.page);
+    const text = drafts(L, here?.given), near = text.length ? shelf(S, ix, text).filter(d => d.p !== here?.work) : [], talks = near.filter(d => d.t === 'c'); if (talks.length && can && !chats) return { want: talks.map(d => d.p) };
+    const others = (here?.list || []).concat(text.filter(c => c.page).map(c => ({ p: c.p, title: c.title, text: c.after }))); for (const d of near) {
+      if (d.t === 'c') { const w = chats?.[d.p]; if (w) for (const m of newest(w.segs.flatMap(s => s.m || []))) others.push({ p: m.id, title: m.title, text: m.t, chat: d.p }); continue; }
+      const x = await fresh(S, d, false).catch(() => null); if (x?.L) others.push({ p: d.p, text: x.L.join('\n'), unit: d.u }); await pause();
+    }
+    const found = [...twins(S, ix, files, { read }), ...copies(text, others)]; return { twins: found.slice(0, 4), together: together(ix, files.map(c => c.p)) };
+  },
   map: ({ space }) => map(open(space)), stats: ({ space }) => stats(open(space)),
   note({ space, note }) { const S = open(space); return pen(S, async () => {
     const res = addNote(S, note, { mask, clip, tidy, path });

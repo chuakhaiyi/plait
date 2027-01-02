@@ -1,6 +1,6 @@
 // Setup, update and removal run instead of the app.
 const setup = require('./setup'), where = require('./where'), { createUpdater } = require('./update'), { createUpkeep } = require('./upkeep');
-const { step: timed, watchStalls } = require('./stall');
+const { step: timed, watchStalls } = require('./stall'), { reach } = require('./reach'), { fileName } = require('./disk');
 const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, clipboard, safeStorage, Notification, net, protocol, nativeImage, ClipboardItem } = require('electron');
 const path = require('node:path'), fs = require('node:fs'), os = require('node:os');
 const { createStore } = require('./store'), shots = require('./shots'), { createHub } = require('./hub'), { createEngine, DEFAULTS } = require('./engine'), { createSync } = require('./sync'), { createKeys } = require('./keys'), ais = require('./ais'), custom = require('./custom'), browser = require('./browser'), programs = require('./programs'), plugins = require('./plugins'), restore = require('./restore'), skills = require('./skills'), { createPastes } = require('./pastes'), viewer = require('./viewer'), { createVault } = require('./vault'), { setTray } = require('./tray'), { createHandsOverlay } = require('./hands-overlay'), { t: tr, setLang } = require('../ui/i18n');
@@ -53,7 +53,7 @@ app.whenReady().then(() => {
   if (chose.data && !fs.existsSync(path.parse(dir).root)) return setup.problem('Plait cannot find your conversations', `They are in ${dir}, and that drive is not connected. Connect it, then open Plait again.`, home);
   let store; try {
     fs.mkdirSync(dir, { recursive: true }); restore.swapIn(dir); store = createStore(path.join(dir, 'plait.db'));
-    engine = createEngine({ store, ais, custom, createHub, createSync, createVault, keys: createKeys(path.join(home, 'keys.json'), safeStorage), data: dir, root, programs, web: { open: web, page: browser.page, search: browser.search, fetch: browser.fetchFile, pdfText: browser.extractPdfBuffer, netFetch: (u, o) => net.fetch(u, o), isLocal: browser.isLocal, see: () => browser.see(win), pdf: viewer.toPdf },
+    engine = createEngine({ store, ais, custom, createHub, createSync, createVault, keys: createKeys(path.join(home, 'keys.json'), safeStorage), data: dir, root, programs, web: { open: web, page: browser.page, search: browser.search, fetch: browser.fetchFile, netFetch: reach, isLocal: browser.isLocal, see: () => browser.see(win), pdf: viewer.toPdf, draw: (file, pages) => views.draw(file, pages) },
       emit: (type, d) => {
         if (type === 'hands') { d?.on ? overlay?.show(d) : overlay?.hide(d?.delay || 0); return; }
         tell(type, d);
@@ -94,9 +94,9 @@ app.whenReady().then(() => {
   const on = (name, fn) => ipcMain.handle(name, (e, ...a) => { if (e.senderFrame !== win.webContents.mainFrame) throw new Error('Refused'); return timed(name, () => fn(...a)); });
   on('win', v => v === 'close' ? win.close() : v === 'min' ? win.minimize() : win.isMaximized() ? win.unmaximize() : win.maximize());
   on('clip', (v, x) => { const c = win.webContents; if (['cut', 'copy', 'paste'].includes(v)) c[v](); else if (v === 'replace') c.replaceMisspelling(String(x)); else if (v === 'learn') c.session.addWordToSpellCheckerDictionary(String(x)); else if (v === 'link') clipboard.writeText(String(x)); });
-  const upkeep = createUpkeep({ programs, get: (u, o) => net.fetch(u, o), on: () => settings().update && settings().programs !== false && !process.env.PLAIT_DATA, idle: engine.idle, freed: engine.freed, saved: engine.kept(), keep: engine.keepPrograms, tell: x => tell('programs', x), refreshed: ai => { const ids = settings().custom.filter(c => !c.gone && c.kind === ai).map(c => c.id); if (ids.length) ids.forEach(id => engine.refresh(id)); else engine.refresh(ai); } });
+  const upkeep = createUpkeep({ programs, get: reach, on: () => settings().update && settings().programs !== false && !process.env.PLAIT_DATA, idle: engine.idle, freed: engine.freed, saved: engine.kept(), keep: engine.keepPrograms, tell: x => tell('programs', x), refreshed: ai => { const ids = settings().custom.filter(c => !c.gone && c.kind === ai).map(c => c.id); if (ids.length) ids.forEach(id => engine.refresh(id)); else engine.refresh(ai); } });
   programs.updating = ai => upkeep.wait(ai); setInterval(() => upkeep.tick().catch(() => {}), 60000); on('checkPrograms', ai => upkeep.check(ai && vendor(ai)));
-  updater = createUpdater({ repo: require('../package.json').repo, version: app.getVersion(), dir: path.join(home, 'updates'), get: (url, o) => net.fetch(url, o), tell: x => tell('update', x) });
+  updater = createUpdater({ repo: require('../package.json').repo, version: app.getVersion(), dir: path.join(home, 'updates'), get: reach, tell: x => tell('update', x) });
   on('state', () => ({ ...engine.state(), update: updater.now, programs: upkeep.now() }));
   on('checkUpdate', () => updater.check());
   on('installUpdate', () => { if (updater.install()) app.quit(); });
@@ -134,7 +134,7 @@ app.whenReady().then(() => {
   const pic = (id, x) => x.s ? engine.picture(String(id), String(x.s)) : views.where(String(id), String(x.f)); protocol.handle(shots.SCHEME, shots.serve(pic));
   on('picture', async (id, x, how) => {
     const f = pic(id, x || {}); if (how === 'copy') { const n = nativeImage.createFromPath(f); if (n.isEmpty()) throw new Error(tr('This type of picture cannot be copied. Save it instead.')); await clipboard.write([new ClipboardItem({ 'image/png': new Blob([n.toPNG()], { type: 'image/png' }) })]); return true; }
-    if (how !== 'save') throw new Error('Refused'); const e = path.extname(f).slice(1), name = String(x.n || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/\.\w{2,4}$/, '').slice(0, 80) || tr('Picture');
+    if (how !== 'save') throw new Error('Refused'); const e = path.extname(f).slice(1), name = fileName(String(x.n || '').trim().replace(/\.\w{2,4}$/, '')) || tr('Picture');
     const { filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('pictures'), `${name}.${e}`), filters: [{ name: tr('Picture'), extensions: [e] }] }); if (!filePath) return ''; if (path.resolve(filePath) !== path.resolve(f)) fs.copyFileSync(f, filePath); saved = filePath; return path.basename(filePath);
   });
   on('viewSave', async (id, what, as) => { const f = await views.save(win, id, what, as); if (f) saved = f; return f && path.basename(f); });
@@ -158,7 +158,7 @@ app.whenReady().then(() => {
   let saved = ''; const TYPES = { docx: 'Word document', pdf: 'PDF', md: 'Markdown' };
   on('export', async (what, how) => {
     if (!Object.hasOwn(TYPES, how)) throw new Error('Unknown format'); const works = await engine.whole(what || {}); if (!works.length) throw new Error(tr('There is nothing to save yet.'));
-    const name = (what.sp ? settings().spaces.find(s => s.id === what.sp)?.name || tr('Space') : works[0].t).replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/\.+$/, '').slice(0, 80) || tr('Conversation');
+    const name = fileName(what.sp ? settings().spaces.find(s => s.id === what.sp)?.name || tr('Space') : works[0].t) || tr('Conversation');
     const { filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), `${name}.${how}`), filters: [{ name: tr(TYPES[how]), extensions: [how] }] }); if (!filePath) return false;
     const x = require('./export'); let data = how === 'md' ? x.markdown(works) : how === 'docx' ? x.docx(works) : null;
     if (how === 'pdf') data = await viewer.toPdf(x.html(works));

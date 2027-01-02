@@ -1,17 +1,7 @@
 // The hands of an AI that comes with none: files, commands and pictures for the AIs at an address.
 // Claude, ChatGPT, Gemini and OpenCode bring their own. Everything stays in the working folder, and changes and commands ask first.
-const fs = require('node:fs'), path = require('node:path'), { spawn } = require('node:child_process'), { Worker } = require('node:worker_threads'), { cut } = require('./lib');
+const fs = require('node:fs'), path = require('node:path'), { spawn } = require('node:child_process'), { cut } = require('./lib'), { pdf } = require('./pdf'), { secret } = require('./secrets'), { inside, there } = require('./disk'), { kill, powershell } = require('./proc');
 
-// Links can point out of the folder and short names like GIT~1 hide what they stand for, so the real path is what counts.
-const there = p => !!fs.lstatSync(p, { throwIfNoEntry: false }); // also true for a link to nothing, which realpath then refuses
-function inside(cwd, file) {
-  const root = fs.realpathSync.native(cwd), full = path.resolve(root, String(file || '.'));
-  let real = full, rest = ''; while (!there(real)) { rest = path.join(path.basename(real), rest); real = path.dirname(real); }
-  real = path.join(fs.realpathSync.native(real), rest);
-  if (path.relative(root, real).includes(':')) throw new Error('That file name cannot be used.'); // a colon would write into a hidden part of a file
-  if (path.relative(root, real).startsWith('..') || path.isAbsolute(path.relative(root, real))) throw new Error('Only files in this folder can be used.');
-  return real;
-}
 
 /* ---------- what the AI is offered ---------- */
 const S = d => ({ type: 'string', description: d }), N = d => ({ type: 'integer', description: d }), B = d => ({ type: 'boolean', description: d });
@@ -30,7 +20,6 @@ const WRITES = ['edit_file', 'write_file'], CALM = new Set(['list_files', 'searc
 
 /* ---------- reading ---------- */
 const SKIP = /^(node_modules|\.git|\.svn|\.venv|venv|__pycache__|\.next|\.cache|\.plait)$/i, PART = 30000, WIDE = 2000;
-const SECRET = /(^|[\\/])(\.env(?!\.(example|sample|template)$)[^\\/]*|[^\\/]*\.(pem|key|p12|pfx|jks|keystore|kdbx?|ppk)|id_(rsa|dsa|ecdsa|ed25519)[^\\/]*|\.?netrc|\.npmrc|\.git-credentials|(credentials?|secrets?|passwords?)(\.\w+)?)$/i;
 const PICTURE = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
 const slashes = p => p.split(path.sep).join('/');
 function* walk(root, dir = '', left = { n: 20000 }) {
@@ -50,12 +39,10 @@ function glance(cwd) {
   try { const L = fs.readdirSync(cwd, { withFileTypes: true }).filter(f => !SKIP.test(f.name)); return L.length ? `In the working folder: ${L.slice(0, 40).map(f => f.name + (f.isDirectory() ? '/' : '')).join(', ')}${L.length > 40 ? ` and ${L.length - 40} more` : ''}` : 'The working folder is empty.'; } catch { return ''; }
 }
 function readText(f) { const b = fs.readFileSync(f); if (b[0] === 0xff && b[1] === 0xfe) return b.toString('utf16le').slice(1); if (b.subarray(0, 8000).includes(0)) throw new Error('This is not a text file, so it cannot be read here.'); return b.toString('utf8'); }
-const pdf = file => new Promise(done => {
-  const w = new Worker(path.join(__dirname, 'vault-pdf.js'), { resourceLimits: { maxOldGenerationSizeMb: 512 }, stdout: true, stderr: true }), end = t => { clearTimeout(timer); w.terminate(); done(t); }, timer = setTimeout(end, 30000, null);
-  w.on('message', m => end(m.text)).on('error', () => end(null)).on('exit', () => end(null)); w.postMessage({ id: 1, file });
-});
-async function readAny(f) {
-  if (!/\.(pdf|docx|pptx)$/i.test(f)) return readText(f);
+// more: read_files is there too, so it is said which pages it can show as pictures.
+async function readAny(f, more) {
+  if (!/\.(pdf|docx|pptx)$/i.test(f)) return readText(f); const R = require('./readers'), x = more && await R.open(f, undefined, true);
+  if (x) return `${x.sights?.length ? `(These hold pictures, charts, drawings or handwriting that this text does not tell: ${x.unit} ${R.spans(x.sights)}. Use read_files with pages to look at them.)\n` : ''}${x.text}`;
   const r = await require('./vault-read').read(f, fs.statSync(f), pdf); if (!r.text) throw new Error('No text could be read from this file. It may be a scan or protected.'); return r.text;
 }
 
@@ -85,8 +72,8 @@ const PRE = "$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=[T
 const plainErrors = t => t.replace(/#< CLIXML\s*/g, '').replace(/<Objs [\s\S]*?<\/Objs>/g, x => [...x.matchAll(/<S S="(?:Error|Warning)">([\s\S]*?)<\/S>/g)].map(m => m[1]).join('').replace(/_x000D_/g, '').replace(/_x000A_/g, '\n').replace(/_x([0-9A-F]{4})_/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'));
 // Resolves to { ok, out }. born(stop) hands over a way to end it.
 const shell = (command, cwd, seconds, born, heard) => new Promise(done => {
-  const { kill } = require('./ais'), win = process.platform === 'win32', code = `${PRE}\n${command}\n$plaitOk=$?; if ($LASTEXITCODE) { exit $LASTEXITCODE } elseif (-not $plaitOk) { exit 1 }`;
-  const child = win ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-OutputFormat', 'Text', '-EncodedCommand', Buffer.from(code, 'utf16le').toString('base64')], { cwd, windowsHide: true, env: { ...process.env, NO_COLOR: '1', GIT_PAGER: 'cat', PAGER: 'cat', GIT_TERMINAL_PROMPT: '0', PYTHONIOENCODING: 'utf-8' }, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn('sh', ['-c', command], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+  const win = process.platform === 'win32', code = `${PRE}\n${command}\n$plaitOk=$?; if ($LASTEXITCODE) { exit $LASTEXITCODE } elseif (-not $plaitOk) { exit 1 }`;
+  const child = win ? spawn(powershell(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-OutputFormat', 'Text', '-EncodedCommand', Buffer.from(code, 'utf16le').toString('base64')], { cwd, windowsHide: true, env: { ...process.env, NO_COLOR: '1', GIT_PAGER: 'cat', PAGER: 'cat', GIT_TERMINAL_PROMPT: '0', PYTHONIOENCODING: 'utf-8' }, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn('sh', ['-c', command], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
   let head = '', tail = '', lost = 0, why = '', over = false; const add = d => { if (head.length < 4000) { const n = 4000 - head.length; head += d.slice(0, n); d = d.slice(n); } tail += d; if (tail.length > 60000) { lost += tail.length - 30000; tail = tail.slice(-30000); } };
   const say = () => plainErrors(head + (lost ? `\n[${lost} characters left out here]\n` : '') + tail).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r\n/g, '\n');
   for (const s of [child.stdout, child.stderr]) s.setEncoding('utf8').on('data', d => { add(d); heard?.(); });
@@ -120,7 +107,7 @@ async function useTool(name, a, o, on, read = new Map()) {
     const st = fs.statSync(base, { throwIfNoEntry: false }); if (!st) throw new Error('That path does not exist.');
     const until = Date.now() + 8000, L = st.isFile() ? [{ p: '' }] : walk(base);
     for (const f of L) {
-      if (hits >= 80 || Date.now() > until) { out.push('[There are more. Narrow the search to see them.]'); break; } if (f.dir) continue; const p = path.join(base, f.p), rel = slashes(path.relative(real, p)); if (SECRET.test(rel)) continue;
+      if (hits >= 80 || Date.now() > until) { out.push('[There are more. Narrow the search to see them.]'); break; } if (f.dir) continue; const p = path.join(base, f.p), rel = slashes(path.relative(real, p)); if (secret(rel)) continue;
       let t; try { if (fs.statSync(p).size > 2e6) continue; t = readText(p); } catch { continue; } if (!re && !t.toLowerCase().includes(low)) continue;
       const T = t.split(/\r?\n/); let shown = -1; for (let i = 0; i < T.length && hits < 80; i++) if (hit(T[i])) { hits++; if (!ctx) out.push(`${rel}:${i + 1}: ${T[i].trim().slice(0, 240)}`); else { const from = Math.max(shown + 1, i - ctx), to = Math.min(T.length - 1, i + ctx); if (from > shown + 1 || shown < 0) out.push(`-- ${rel}`); for (let j = from; j <= to; j++) out.push(`${j + 1}: ${T[j].slice(0, 240)}`); shown = Math.max(shown, to); } }
     }
@@ -129,8 +116,8 @@ async function useTool(name, a, o, on, read = new Map()) {
   if (name === 'read_file') {
     const f = inside(root, a.path), st = fs.statSync(f, { throwIfNoEntry: false }); if (!st) throw new Error(`There is no file ${a.path}. Use list_files to see what is here.`); if (st.isDirectory()) throw new Error('That is a folder. Use list_files.');
     if (PICTURE[path.extname(f).toLowerCase()]) throw new Error('That is a picture. Use view_image if you have it.');
-    if (SECRET.test(f) && (o.consult || !(await on.ask({ kind: 'tool', name: 'Read a private file', detail: String(a.path), full: `${a.path}\n\nIts name suggests passwords or keys. The text goes to the company of this AI.` })).ok)) throw new Error('This file may hold passwords or keys, and it was not allowed.');
-    mark('Read', a.path); const T = (await readAny(f)).split(/\r?\n/), from = Math.min(T.length, Math.max(1, a.start || 1)) - 1, most = Math.max(1, a.lines || Infinity); let to = from, n = 0, whole = true;
+    if (secret(f) && (o.consult || !(await on.ask({ kind: 'tool', name: 'Read a private file', detail: String(a.path), full: `${a.path}\n\nIts name suggests passwords or keys. The text goes to the company of this AI.` })).ok)) throw new Error('This file may hold passwords or keys, and it was not allowed.');
+    mark('Read', a.path); const T = (await readAny(f, (o.tools || []).some(t => t.function.name === 'read_files'))).split(/\r?\n/), from = Math.min(T.length, Math.max(1, a.start || 1)) - 1, most = Math.max(1, a.lines || Infinity); let to = from, n = 0, whole = true;
     const out = []; while (to < T.length && to - from < most) { let l = T[to]; if (l.length > WIDE && T.length > 1 || l.length > part) { l = l.slice(0, Math.min(WIDE, part)) + ` [line cut, ${l.length} characters]`; whole = false; } if (n + l.length > part && out.length) break; out.push(l); n += l.length + 1; to++; }
     const was = read.get(f); read.set(f, { to: from <= (was?.to || 0) && whole ? Math.max(to, was?.to || 0) : was?.to || 0, all: T.length, at: st.mtimeMs });
     return (out.join('\n') || '(The file is empty.)') + (from || to < T.length ? `\n\n[Lines ${from + 1} to ${to} of ${T.length}.${to < T.length ? ` Read on with start ${to + 1}.` : ''}]` : '');
@@ -177,4 +164,4 @@ async function useTool(name, a, o, on, read = new Map()) {
   if (o.tool && o.tools?.some(t => t.function.name === name)) return o.tool(name, a);
   throw new Error('That tool is not available here.');
 }
-module.exports = { inside, glance, readText, readAny, pdf, useTool, shell, FILES, LOOK, RUN, CHECK, PLAN, WRITES, CALM, PART, PICTURE };
+module.exports = { inside, glance, readText, readAny, useTool, shell, FILES, LOOK, RUN, CHECK, PLAN, WRITES, CALM, PART, PICTURE };

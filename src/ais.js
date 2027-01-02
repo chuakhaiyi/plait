@@ -1,7 +1,7 @@
 // The three AIs. Each one is the vendor's own program, unmodified, signed in by the user.
 // Plait never sees or stores a password or login token.
 const { spawn, execFile } = require('node:child_process'), { step } = require('./stall');
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { find, PROGRAM } = require('./find'), { privateIp } = require('./address'), opencode = require('./opencode'), limits = require('./limits'), { steps, view, acpView, acpMcp, acpInit, acpSession } = require('./acp'), { claudeHelpers, codexHelpers, geminiHelpers } = require('./helpers'), { pictures } = require('./shots');
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { find, PROGRAM } = require('./find'), { near } = require('./address'), { inside } = require('./disk'), { kill } = require('./proc'), opencode = require('./opencode'), { secret } = require('./secrets'), limits = require('./limits'), { steps, view, acpView, acpMcp, acpInit, acpSession } = require('./acp'), { claudeHelpers, codexHelpers, geminiHelpers } = require('./helpers'), { pictures } = require('./shots');
 
 const home = os.homedir();
 const live = new Set();
@@ -16,13 +16,6 @@ function open(ai, args, opts = {}) {
   child.stdin.on('error', () => {}); // the program may exit while we are still writing
   child.on('close', () => live.delete(child));
   return child;
-}
-// The programs start helpers of their own, so end the whole tree.
-function kill(child) {
-  if (!child) return;
-  if (child.exitCode !== null || !child.pid) return;
-  if (process.platform === 'win32') execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
-  else child.kill();
 }
 const killAll = () => live.forEach(kill);
 
@@ -73,7 +66,7 @@ const within = (p, ms) => { let t; return Promise.race([p, new Promise(r => { t 
 const timed = (p, ms, msg) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(msg)), ms); t.unref?.(); })]).finally(() => clearTimeout(t)); };
 
 /* One open program for one conversation. It stays open between turns, which is what makes the next answer fast.
-   connect(ai, o) gives { turn(text, on), close(), dead }.
+   connect(ai, o) gives { turn(text, on, pics), close(), dead }. pics: [{ n, data, mimeType }], pictures that go with the message.
    o: { cwd, session, fork, model, effort, hub, consult, light, system, edits, web, may }. may(paths): whether an agent may write them, null if it only reads. on: { text, tool, ask, session, usage, think, plan, helper }, see helpers.js for the last one.
    think(text): a piece of its visible thinking, a new thought starts with an empty line. plan([{ t, state: done | now | todo }]): the whole plan, each time it changes.
    context({ used, size, parts, own, from }): how much it holds now, in tokens. own: its program has just shortened the conversation by itself.
@@ -216,10 +209,10 @@ function claude(o) {
   });
   const after = (c, ms) => setTimeout(() => { if (cur === c) { end({ ok: true, model: c.model, tokens: c.tokens }); conn.close(); } }, ms);
   conn.halt = async id => { const task = kids.task(id); if (!task || conn.dead) return false; await within(ctl.ask('stop_task', { task_id: task }), 5000); return true; };
-  conn.turn = (text, on) => new Promise(resolve => {
+  conn.turn = (text, on, pics) => new Promise(resolve => {
     if (conn.dead || exited(child)) { conn.dead = true; return resolve({ ok: false, error: (child.errors || '').trim() || 'Claude closed before it finished.' }); }
     show.turn(on); kids.turn(on); cur = { on, resolve, limit: null, model: '', wrote: false, held: '', told: [], tokens: { in: 0, cached: 0, out: 0 } };
-    try { child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: text } }) + '\n'); } catch (e) { conn.dead = true; end({ ok: false, error: e.message }); }
+    try { child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: pics?.length ? [...pics.map(p => ({ type: 'image', source: { type: 'base64', media_type: p.mimeType, data: p.data } })), { type: 'text', text }] : text } }) + '\n'); } catch (e) { conn.dead = true; end({ ok: false, error: e.message }); }
   });
   conn.steer = async (text, heard, id) => {
     if (!cur || conn.dead) return false;
@@ -347,7 +340,7 @@ function chatgpt(o) {
     model = t.model; thread = t.thread.id;
   })();
   ready.catch(() => {});
-  conn.turn = (text, on) => new Promise(resolve => {
+  conn.turn = (text, on, pics = []) => new Promise(resolve => {
     if (conn.dead || exited(c?.child || early)) { conn.dead = true; return resolve({ ok: false, error: ((c?.child || early)?.errors || '').trim() || 'Codex closed before it finished.' }); }
     const x = cur = { on, resolve, tokens: { in: 0, cached: 0, out: 0 }, streamed: new Set(), files: new Map(), show: codexView(on), kids: codexHelpers(on) };
     (async () => {
@@ -355,7 +348,7 @@ function chatgpt(o) {
       if (cur !== x) return;
       if (conn.dead || exited(c.child)) { conn.dead = true; return end({ ok: false, error: (c.child.errors || '').trim() || 'Codex closed before it finished.' }); }
       if (!o.consult) on.session?.(thread);
-      const input = [{ type: 'text', text }], name = text.match(/^\/(\S+)/)?.[1];
+      const input = [...pics.map(p => ({ type: 'image', url: `data:${p.mimeType};base64,${p.data}` })), { type: 'text', text }], name = text.match(/^\/(\S+)/)?.[1];
       if (name) { const s = (await c.call('skills/list', { cwds: [o.cwd] })).data.flatMap(d => d.skills).find(s => s.name === name); if (s) input.unshift({ type: 'skill', name: s.name, path: s.path }); }
       if (cur !== x) return;
       const t = await c.call('turn/start', { threadId: thread, input }); if (cur === x) x.id = t.turn.id;
@@ -411,17 +404,8 @@ async function agyOpen(cwd, handlers, dir, born, { ms = 45000, spawn: run = open
 const geminiOnly = s => (s.models?.availableModels || []).filter(m => /^gemini/.test(m.modelId));
 let agyAsked = 0;
 // Any address on this computer or the home network in a request, so that it is never opened without asking.
-const nearby = raw => { const links = JSON.stringify(raw).match(/https?:\/\/[^\s"'\\]+/gi) || []; return !links.length || links.some(l => { try { const h = new URL(l).hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, ''); return !h || privateIp(h) || !h.includes('.') || /\.(local|lan|home|internal|localhost)$/i.test(h); } catch { return true; } }); };
-const ENV_FILE = /(^|[\\/])(\.env|[^\\/]*\.env($|[.\\/]))/i;
-function safeRead(cwd, file) {
-  try {
-    const root = fs.realpathSync.native(cwd), full = path.resolve(root, String(file));
-    let real = full, rest = '';
-    while (!fs.lstatSync(real, { throwIfNoEntry: false })) { const up = path.dirname(real); if (up === real) return false; rest = path.join(path.basename(real), rest); real = up; }
-    const rel = path.relative(root, path.join(fs.realpathSync.native(real), rest));
-    return !(rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel) || rel.includes(':') || ENV_FILE.test(String(file)) || ENV_FILE.test(rel));
-  } catch { return false; }
-}
+const nearby = raw => { const links = JSON.stringify(raw).match(/https?:\/\/[^\s"'\\]+/gi) || []; return !links.length || links.some(l => { try { return near(new URL(l).hostname); } catch { return true; } }); };
+function safeRead(cwd, file) { try { return !secret(String(file)) && !secret(path.relative(fs.realpathSync.native(cwd), inside(cwd, file))); } catch { return false; } }
 const rawPaths = (raw, re) => Object.entries(raw).filter(([k]) => re.test(k)).flatMap(([, v]) => (Array.isArray(v) ? v : [v]).map(x => typeof x === 'string' ? x.trim() : typeof x?.path === 'string' ? x.path.trim() : '').filter(Boolean));
 function geminiPermit(o) {
   return async (p, cur) => {

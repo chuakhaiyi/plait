@@ -6,4 +6,6 @@ function privateIp(ip) {
   const [a, b] = ip.split('.').map(Number);
   return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b < 128);
 }
-module.exports = { privateIp };
+// The same for the name in an address, as far as the name alone tells. browser.js also looks up where a name leads.
+const near = host => { const h = String(host).toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, ''); return !h.includes('.') && !h.includes(':') || /\.(local|lan|home|internal|localhost)$/.test(h) || (/^[\d.]+$|:/.test(h) && privateIp(h)); };
+module.exports = { privateIp, near };

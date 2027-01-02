@@ -1,5 +1,5 @@
 // Long text and pictures pasted into the message box are kept as files until they are sent. Sending copies them next to the work.
-const fs = require('node:fs'), path = require('node:path');
+const fs = require('node:fs'), path = require('node:path'), { freeName } = require('./disk');
 const PICTURE = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp' }, MIME = Object.fromEntries(Object.entries(PICTURE).map(([m, e]) => [e, m]));
 
 // Lines only this language has. Two different ones, or three of one kind, make it clear.
@@ -31,7 +31,7 @@ function extension(text) {
 function title(text) {
   const line = text.slice(0, 4000).split('\n').map(l => l.replace(/<[^>]*>/g, ' ').replace(/[^\p{L}\p{M}\p{N} .,'()&+_-]+/gu, ' ').replace(/\s+/g, ' ').replace(/^[\s.,'()&+_-]+/, '').trim()).find(l => /[\p{L}\p{N}]{2}/u.test(l)) || '';
   let s = [...line].slice(0, 41).join(''); if (s.length < line.length) s = s.replace(/\s+\S*$/, ''); s = s.replace(/[\s.,'(&+_-]+$/, '');
-  return s && !/^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(s) ? s : 'Pasted text';
+  return s && freeName(s) === s ? s : 'Pasted text';
 }
 
 function createPastes(dir) {

@@ -235,7 +235,7 @@ function provider(id) {
   };
   d.onsubmit = async e => {
     e.preventDefault(); e.stopPropagation();
-    try { const n = await plait.addProvider({ id: id || undefined, name: $('pn').value, hue, ...(p.kind ? { kind: p.kind } : { url: $('pu').value, key: $('pk').value, model: $('pm').value }) }); d.close(); openAi = n; part('ais'); if (p.kind && !id) { await plait.refresh(n); if (info(n).state === 'missing') join(n, 'install'); } } catch (x) { $('pe').textContent = tMsg(String(x.message).replace(/^Error invoking remote method '\w+': (Error: )?/, '')); }
+    try { const n = await plait.addProvider({ id: id || undefined, name: $('pn').value, hue, ...(p.kind ? { kind: p.kind } : { url: $('pu').value, key: $('pk').value, model: $('pm').value }) }); d.close(); openAi = n; part('ais'); if (p.kind && !id) { await plait.refresh(n); if (info(n).state === 'missing') join(n, 'install'); } } catch (x) { $('pe').textContent = tMsg(errorText(x)); }
   };
   id ? p.kind ? own() : form() : list(); d.tabIndex = -1; d.showModal(); if (!id) d.focus();
 }
@@ -254,7 +254,7 @@ function searchWith() {
     <label class="lbl" for="pk">${esc(own ? t('Key, if it needs one') : t('Key'))}</label><input class="fld" id="pk" type="password" autocomplete="off" placeholder="${esc(kept ? t('Leave empty to keep the current key') : own ? '' : t('Paste the key from its website'))}"><p class="soft hintx">${esc(own ? t('Encrypted by Windows on this computer. It is sent only to the address above.') : t('Encrypted by Windows on this computer. It is sent only to {name}.', { name: x[0] }))}</p>${x[2] ? `<p class="soft hintx">${esc(t(x[1]))} <a href="${x[2]}">${esc(t('Get a key'))}</a></p>` : ''}
     <p class="soft hintx">${esc(own ? t('Plait does one test search first. If this service fails later, Plait does not search elsewhere.') : t('Plait does one test search first. If this service fails later, DuckDuckGo steps in.'))}</p><p class="note" id="pe" role="alert"></p>
     <div class="acts"><button class="b go acc" value="yes">${esc(t('Test and save'))}</button><button type="button" class="b" data-back>${esc(t('Back'))}</button><button type="button" class="b" data-close>${esc(t('Cancel'))}</button></div></form>`; (own ? $('pu') : $('pk')).focus(); };
-  const wrong = x => { if ($('pe')) $('pe').textContent = tMsg(String(x.message).replace(/^Error invoking remote method '\w+': (Error: )?/, '')); };
+  const wrong = x => { if ($('pe')) $('pe').textContent = tMsg(errorText(x)); };
   d.onclick = async e => {
     const b = e.target.closest('button'); if (e.target === d || b?.hasAttribute('data-close')) return d.close(); if (!b) return; if (b.hasAttribute('data-back')) return list();
     if (b.dataset.seek) { kind = b.dataset.seek; form(); } else if (b.dataset.seek === '') try { if (now) await plait.dropSearch(); d.close(); } catch (x) { wrong(x); }

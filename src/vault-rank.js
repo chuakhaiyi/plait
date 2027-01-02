@@ -251,4 +251,4 @@ function lines(q, p, most) {
   while (n < most && chars < cap && to < L.length - 1) if (full(++to)) { n++; chars += Math.min(L[to].length, 220); } while (n < most && chars < cap && from > 0) if (full(--from)) { n++; chars += Math.min(L[from].length, 220); }
   return { L, from, to };
 }
-module.exports = { pack, build, question, rough, rank, lines, base, TF };
+module.exports = { pack, build, question, rough, rank, lines, base, TF, TEST };

@@ -32,5 +32,7 @@ const has = {}, get = k => has[k] ||= rx(...L[k]);
 const CJK = /[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/g;
 // How much a text says. A Chinese character says about as much as three letters.
 const size = t => t.length + 2 * (t.match(CJK)?.length || 0);
+// An estimate of the tokens in a text, the same everywhere in Plait. A Chinese character is about one.
+const tokens = t => { t = String(t); const far = t.match(CJK)?.length || 0; return Math.ceil((t.length - far) / 4 + far); };
 const english = t => { const W = t.toLowerCase().match(/[\p{L}\p{M}'’]+/gu) || []; return !W.length || W.filter(x => /^(?:the|and|of|to|is|are|it|this|that|for|with|you|my|be|not|from|have|can|if|when|which|please|what|do)$/.test(x)).length / W.length > .09; };
-module.exports = { says: (k, t) => get(k).test(t), list: k => L[k], all: (k, t) => t.match(rx(...L[k], 'giu')) || [], start: k => new RegExp(`^(?:${src(...L[k])})`, 'iu'), size, english };
+module.exports = { says: (k, t) => get(k).test(t), list: k => L[k], all: (k, t) => t.match(rx(...L[k], 'giu')) || [], start: k => new RegExp(`^(?:${src(...L[k])})`, 'iu'), size, tokens, english };

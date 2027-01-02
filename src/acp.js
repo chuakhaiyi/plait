@@ -102,7 +102,7 @@ function acpSession({
       end({ ok: false, error: closed() });
     });
     if (exited(child)) { conn.dead = true; throw new Error(closed()); }
-    await acpInit(c, clientVersion);
+    conn.sees = (await acpInit(c, clientVersion))?.agentCapabilities?.promptCapabilities?.image === true;
     if (conn.dead) { kill(child); throw new Error('Stopped.'); }
     const at = sessionParams();
     const s = resumeId ? { sessionId: resumeId, ...(await c.call('session/resume', { sessionId: resumeId, ...at })) } : await c.call('session/new', at);
@@ -119,10 +119,10 @@ function acpSession({
     end({ ok: false, tokens: x.tokens, ...info });
     conn.close();
   };
-  const prompt = (x, text) => {
+  const prompt = (x, text, pics = []) => {
     x.live++; const { on } = x;
     (async () => {
-      const r = await c.call('session/prompt', { sessionId: session, ...(messageId && { messageId: randomUUID() }), prompt: [{ type: 'text', text }] });
+      const r = await c.call('session/prompt', { sessionId: session, ...(messageId && { messageId: randomUUID() }), prompt: [...(conn.sees ? pics.map(p => ({ type: 'image', mimeType: p.mimeType, data: p.data })) : []), { type: 'text', text: pics.length && !conn.sees ? `${text}\n\n(Plait: the pictures could not be passed on to this program. Say so where they matter.)` : text }] });
       const u = r.usage || {}, t = x.tokens;
       t.in += (u.inputTokens || 0) + (u.cachedReadTokens || 0);
       t.cached += u.cachedReadTokens || 0;
@@ -135,7 +135,7 @@ function acpSession({
       await onTurnEnd?.(on, !!limits.notice(x.held));
     })().catch(failed(x));
   };
-  conn.turn = (text, on) => new Promise(resolve => {
+  conn.turn = (text, on, pics) => new Promise(resolve => {
     if (conn.dead || exited(child)) { conn.dead = true; return resolve({ ok: false, model, error: closed() }); }
     const x = cur = { on, resolve, live: 0, done: false, stop: '', lastStop: '', held: '', seen: new Map(), kinds: new Map(), allowed: new Map(), tokens: { in: 0, cached: 0, out: 0 }, show: acpView(on) };
     (async () => {
@@ -145,7 +145,7 @@ function acpSession({
       if (helpers) x.kids = helpers(on, () => session);
       if (!consult) on.session?.(session);
       x.asked = true;
-      prompt(x, text);
+      prompt(x, text, pics);
     })().catch(failed(x));
   });
   if (canSteer) {

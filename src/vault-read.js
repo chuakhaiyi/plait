@@ -1,16 +1,15 @@
 // How a space's memory reads things: which files count, their text, their parts (sections, functions) and their words.
-const fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib'), crypto = require('node:crypto');
+const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), { HIDDEN } = require('./secrets'), office = require('./office'), { ofPdf } = require('./sights');
 
 /* ---------- what is never read ---------- */
 const NEVER = /^(node_modules|bower_components|\.?venv|__pycache__|site-packages|dist|coverage|Pods|DerivedData|graphify-out|\$RECYCLE\.BIN|System Volume Information)$/i;
 // These are usually output, but some people keep sources there. A .gitignore that does not name them says so.
 const OUTPUT = /^(build|out|target|obj|bin|vendor)$/i;
 const MADE = /(\.min\.(js|css|mjs)|\.map|\.lock|-lock\.(json|yaml)|\.lockb|\.snap|\.log)$/i;
-const HIDDEN = /^(.*\.(pem|key|p12|pfx|jks|keystore|kdbx?|ppk|ovpn|gpg|asc|der|crt|cer|env|tfvars)|id_(rsa|dsa|ecdsa|ed25519)\b.*|(?:.*[^a-z0-9])?(credentials?|secrets?|passwords?|passwd|api[-_ ]?keys?|tokens?|recovery[-_ ]codes?|seed[-_ ]phrase|contraseña|mot de passe|passwort|kennwort|kata (?:laluan|sandi)|senha|wachtwoord|parola|şifre|hasło|mật khẩu|пароль|पासवर्ड|密码|密碼|口令|パスワード|暗証番号|비밀번호|암호|รหัสผ่าน|كلمة (?:المرور|السر))(\.(json|txt|ya?ml|toml|ini|csv|xml|cfg|conf|properties|md|docx?|xlsx?|pdf|rtf|html?))?|(service[-_]?account|client[-_]secret).*\.json|_?netrc|htpasswd)$/i;
 const BINARY = /\.(png|jpe?g|gif|webp|bmp|ico|icns|tiff?|psd|ai|sketch|fig|heic|avif|mp[34]|m4[av]|wav|ogg|flac|aac|avi|mov|mkv|webm|zip|7z|rar|gz|tgz|bz2|xz|zst|tar|jar|war|apk|ipa|aab|exe|dll|so|dylib|lib|a|o|obj|class|pyc|pyd|node|wasm|bin|dat|db|sqlite3?|mdb|parquet|npy|npz|pkl|pt|onnx|gguf|safetensors|h5|ttf|otf|woff2?|eot|iso|img|dmg|msi|cab|blockmap|pak|asar|blend|fbx|glb|stl)$/i;
 const NAMED = /\.(doc|xlsx?|ppt|odt|ods|odp|epub|rtf|pages|numbers|mobi)$/i; // known by name only
 const DOC = /\.(md|mdx|markdown|txt|text|rst|tex|org|adoc|html?|docx|pptx|pdf|csv|tsv|bib|srt|vtt)$/i;
-const MOST = 1.5e6, MOST_DOC = 3e7;
+const MOST = 1.5e6, MOST_DOC = 3e7, MOST_LOOK = 3e8; // a deck full of photos is large, and then it is the user who asks
 
 // .gitignore lines as tests on a path inside `base` (both with /).
 function rules(text, base) {
@@ -111,29 +110,17 @@ const plain = s => s.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (m, d, h, n) =
 const gaps = s => s.replace(/[^\n]/g, '');
 // Tags go, line numbers stay the same as in the file.
 const html = t => plain(t.replace(/<(script|style|svg|noscript)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi, gaps).replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi, (m, n, s) => `${'#'.repeat(n)} ${s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()}${gaps(m)}`).replace(/<[^>]*>/g, m => ' ' + gaps(m)));
-// Reads chosen parts of a zip in memory. Sizes in the file are not trusted.
-function unzip(b, want) {
-  const out = new Map(), i = b.lastIndexOf(Buffer.from('PK\5\6')); if (i < 0) throw new Error('not a zip'); let left = 6e7;
-  for (let p = b.readUInt32LE(i + 16); p + 46 <= b.length && b.readUInt32LE(p) === 0x02014b50;) {
-    const len = b.readUInt16LE(p + 28), name = b.toString('utf8', p + 46, p + 46 + len), method = b.readUInt16LE(p + 10), packed = b.readUInt32LE(p + 20), at = b.readUInt32LE(p + 42); p += 46 + len + b.readUInt16LE(p + 30) + b.readUInt16LE(p + 32);
-    if (!want.test(name)) continue; const from = at + 30 + b.readUInt16LE(at + 26) + b.readUInt16LE(at + 28), raw = b.subarray(from, from + packed);
-    const x = method === 8 ? zlib.inflateRawSync(raw, { maxOutputLength: Math.max(1, left) }) : raw; left -= x.length; if (left < 0) break; out.set(name, x.toString('utf8'));
-  }
-  return out;
-}
-const runs = (x, t, br) => plain([...x.matchAll(new RegExp(`<${t}(?: [^>]*)?>([^<]*)</${t}>|<(?:${br})\\b[^>]*/?>`, 'g'))].map(m => m[1] ?? ' ').join('')).replace(/\s+/g, ' ').trim();
-// One paragraph a line. Heading styles become # so that they are found like any other heading.
-const docx = b => { const x = unzip(b, /^word\/document\.xml$/).get('word/document.xml') || ''; return (x.match(/<w:p[ >][\s\S]*?<\/w:p>/g) || []).map(p => { const h = /<w:pStyle w:val="(?:Heading|heading|berschrift|Titre|Ttulo)\s?(\d)"|<w:outlineLvl w:val="(\d)"|<w:pStyle w:val="(Title)"/.exec(p), t = runs(p, 'w:t', 'w:tab|w:br'); return t && h ? '#'.repeat(h[1] ? +h[1] || 1 : h[2] ? +h[2] + 1 : 1) + ' ' + t : t; }).join('\n'); };
-const pptx = b => [...unzip(b, /^ppt\/slides\/slide\d+\.xml$/)].map(([n, x]) => [+n.match(/\d+/)[0], x]).sort((a, c) => a[0] - c[0]).map(([n, x]) => { const L = (x.match(/<a:p[ >][\s\S]*?<\/a:p>/g) || []).map(p => runs(p, 'a:t', 'a:br')).filter(Boolean); return `# Slide ${n}${L[0] ? ': ' + L[0] : ''}\n${L.slice(1).join('\n')}`; }).join('\n');
-
 // { text, unit } or { text: null } when only its name is known. unit: how places in it are counted.
-// pdf(file) gives the text of a PDF, one "# Page n" for each page.
-async function read(file, st, pdf) {
+// pdf(file) gives the text of a PDF, one "# Page n" for each page, alone or as { text }.
+// look: also what its text leaves out, as { pages, of, typed, all }. Pictures of a Word file are then numbered in its text.
+// OFFICE changes when Word or PowerPoint files are read in a new way, so that the memory reads them once more.
+const OFFICE = 'o2.', stale = (p, h) => /\.(docx|pptx)$/i.test(p) && !!h && !h.startsWith(OFFICE);
+async function read(file, st, pdf, look = false) {
   const ext = path.extname(file).toLowerCase(), doc = /^\.(docx|pptx|pdf)$/.test(ext);
-  if (NAMED.test(file) || st.size > (doc ? MOST_DOC : MOST) || (st.size > 4096 && st.blocks === 0)) return { text: null }; // no blocks: it is only in the cloud, reading would download it
-  if (ext === '.pdf') { const x = await pdf(file); const hash = `${st.size}:${st.mtimeMs}`; return x === null ? { text: null, hash } : { text: mask(x), unit: 'page', hash, keep: true }; }
-  const b = fs.readFileSync(file), hash = crypto.createHash('sha1').update(b).digest('base64url').slice(0, 8);
-  if (doc) { try { return { text: mask(ext === '.docx' ? docx(b) : pptx(b)), unit: ext === '.docx' ? 'paragraph' : 'slide', hash }; } catch { return { text: null, hash }; } }
+  if (NAMED.test(file) || st.size > (doc ? look ? MOST_LOOK : MOST_DOC : MOST) || (st.size > 4096 && st.blocks === 0)) return { text: null }; // no blocks: it is only in the cloud, reading would download it
+  if (ext === '.pdf') { const x = await pdf(file), t = x?.text === undefined ? x : x.text, hash = `${st.size}:${st.mtimeMs}`, seen = look && x?.seen ? { look: ofPdf(x) } : {}; return t === null ? { text: null, hash, ...seen } : { text: mask(t), unit: 'page', hash, keep: true, ...seen }; }
+  const b = fs.readFileSync(file), hash = (doc ? OFFICE : '') + crypto.createHash('sha1').update(b).digest('base64url').slice(0, 8);
+  if (doc) { try { return (x => ({ text: mask(x.text), unit: x.unit, hash, ...(look && { look: { pages: x.pages, of: x.of, typed: [], all: true } }) }))(office.read(file, b, look)); } catch { return { text: null, hash }; } }
   const wide = b[0] === 0xff && b[1] === 0xfe; if (!wide && b.subarray(0, 8000).includes(0)) return { text: null, hash, binary: true };
   let t = b.toString(wide ? 'utf16le' : 'utf8').replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
   if (ext === '.csv' || ext === '.tsv') { const L = t.split('\n'); t = L.slice(0, 40).join('\n'); return { text: mask(t), unit: 'line', hash, rows: L.length - 1 }; }
@@ -214,4 +201,4 @@ function points(text, file) {
   return [...got];
 }
 
-module.exports = { own, walk, counts, mask, terms, words, bag, stem, fold, read, split, points, rationale, WHY_RE, STOP, ASK, CJK, DOC, LANG };
+module.exports = { stale, own, walk, counts, mask, terms, words, bag, stem, fold, read, split, points, rationale, WHY_RE, STOP, ASK, CJK, DOC, LANG };

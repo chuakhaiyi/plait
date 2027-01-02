@@ -12,7 +12,7 @@ const from = path.dirname(process.execPath), KEY = 'HKCU\\Software\\Microsoft\\W
 const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 const log = (...a) => { if (dry) fs.appendFileSync(dry, `${Date.now()} ${a.join(' ')}\n`); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const system = f => path.join(process.env.SystemRoot, 'System32', f);
+const { system } = require('./proc');
 
 function open(hash, handlers) {
   const win = new BrowserWindow({ width: 560, height: ['setup', 'update'].includes(hash) ? 608 : 420, frame: false, resizable: false, maximizable: false, show: false, title: 'Plait', backgroundColor: '#181c21', icon: path.join(__dirname, '../ui/icon.png'),

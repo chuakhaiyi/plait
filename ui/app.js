@@ -18,10 +18,10 @@ const outUntil = a => { const l = info(a).limit; if (l && (l.resets || (l.at || 
 const usable = a => ['ready', 'checking'].includes(info(a).state) && !outUntil(a) && !S.settings.off[a], order = () => S.settings.order.filter(a => !S.settings.off[a]);
 // Chats from the AI programs on this computer. They look like work in the lists, and become work when you reply here.
 const chats = () => BUILT.flatMap(a => S.chats[a]).sort((x, y) => y.at - x.at).map(c => ({ ...c, chat: true, sp: '', label: '', segs: [{ ai: c.ai, m: [] }] }));
-const APP = { claude: 'Claude Code', chatgpt: 'Codex', gemini: 'Antigravity' }, loose = w => !space(w.sp) && !w.web && !coord.mine(w);
+const loose = w => !space(w.sp) && !w.web && !coord.mine(w);
 const until = l => l?.resets ? t('until {time}', { time: clock(l.resets) }) : t('for now');
 // Cached input is re-read text that costs far less, so it is shown apart from the total.
-const used = t => t ? t.in - t.cached + t.out : 0, todayTokens = a => used(S.spent[a]);
+const used = t => t ? Math.max(0, t.in - t.cached + t.out) : 0, todayTokens = a => used(S.spent[a]);
 const liveAI = a => BUILT.includes(a) || S.settings.custom.some(p => p.id === a && !p.gone);
 const sum = ms => ms.reduce((n, m) => n + used(m.tokens), 0), spent = w => sum(w.segs.flatMap(s => s.m));
 const spIcon = s => s ? `<span class="sp" style="--h:${s.h};display:flex">${ic(s.icon)}</span>` : `<span class="soft" style="display:flex">${ic('tray')}</span>`;
@@ -30,7 +30,7 @@ const saveSettings = () => { stale(); return plait.settings(S.settings); };
 const drafts = (() => { try { return JSON.parse(localStorage.drafts || '{}'); } catch { return {}; } })(), page = () => R.v === 'work' ? 'w:' + R.id : R.v === 'space' ? 's:' + R.id : 'home';
 const draft = () => drafts[page()] ||= { t: '', f: [] };
 function keepDraft() { const d = draft(), t = $('ask').value; if (d.t !== t) { d.t = t; d.at = Date.now(); } clearTimeout(keepDraft.t); keepDraft.t = setTimeout(storeDrafts, 400); }
-function storeDrafts() { const L = Object.entries(drafts).filter(([, d]) => d.t || d.f.length || d.redo).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 40); try { localStorage.drafts = JSON.stringify(Object.fromEntries(L)); } catch { /* full: kept until Plait closes */ } }
+function storeDrafts() { const L = Object.entries(drafts).filter(([, d]) => d.t || d.f.length || d.q?.length || d.redo).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 40); try { localStorage.drafts = JSON.stringify(Object.fromEntries(L)); } catch { /* full: kept until Plait closes */ } }
 addEventListener('beforeunload', () => { if ($('ask')) keepDraft(); storeDrafts(); });
 // The AI chosen for a chat, kept apart from drafts so sending or clearing a draft never forgets it.
 const chatAis = (() => { try { const x = JSON.parse(localStorage.chatAi || '{}'); return x && typeof x === 'object' && !Array.isArray(x) ? x : {}; } catch { return {}; } })();
@@ -42,7 +42,7 @@ function clearAis() { const ids = Object.keys(chatAis); if (!ids.length) return;
 // Forget choices for chats that are no longer here or in the list of synced chats.
 const pruneAis = () => { const ids = new Set([...works.keys(), ...chats().map(c => c.id)]), out = Object.keys(chatAis).filter(id => !ids.has(id)); if (!out.length) return; for (const id of out) delete chatAis[id]; storeAis(); };
 const clip = (s, n) => (s = String(s).replace(/\s+/g, ' ').trim()).length > n ? s.slice(0, n - 1) + '…' : s;
-const oops = e => toast(tMsg(String(e.message || e).replace(/^Error invoking remote method '\w+': (Error: )?/, '')));
+const oops = e => toast(tMsg(errorText(e)));
 
 function applyLook() { const d = document.documentElement; d.classList.toggle('still', !!S.settings.still); const v = (k, x) => d.style.setProperty(k, x), s = S.settings; v('--th', s.tint); v('--tc', s.tintc); v('--ah', s.accent); v('--sd', s.depth); setAIs(s.custom, s.hues, s.marks); if (typeof setLang === 'function' && setLang(s.lang || 'en')) { seen = new WeakMap(); stale(); } }
 
@@ -66,7 +66,7 @@ function plan() {
 }
 function why(p) {
   const w = R.v === 'work' && work(), st = info(p.ai).state, l = outUntil(p.ai);
-  if (w?.chat && !p.t.trim()) return t('Live from {app}. Your reply starts a copy here, and the original stays as it is.', { app: APP[last(w)] });
+  if (w?.chat && !p.t.trim()) return t('Live from {app}. Your reply starts a copy here, and the original stays as it is.', { app: PROG[last(w)] });
   if (st === 'missing' || st === 'signin') return t('{ai} is not connected yet. Click it in the sidebar.', { ai: AI[p.ai] });
   if (st === 'error') return t('{ai} did not answer the last check. Click it in the sidebar to see why.', { ai: AI[p.ai] });
   if (w && !S.info[last(w)]) return t('{old} was removed. {ai} can carry on.', { old: AI[last(w)], ai: AI[p.ai] });
@@ -103,15 +103,15 @@ function paint() {
   $('aiB').innerHTML = nm(p.ai) + ic('chev', 'chev');
   if ($('spB')) $('spB').innerHTML = spIcon(p.sp) + `<span>${p.sp ? esc(p.sp.name) : esc(t('Unfiled'))}</span>` + ic('chev', 'chev');
   if ($('permB')) { const cur = PERMS.find(x => x[0] === S.settings.edits) || PERMS[0]; $('permB').className = `b perm p-${cur[0]}`; $('permB').setAttribute('aria-label', t('Permissions: {perm}', { perm: t(cur[2]) })); $('permB').innerHTML = ic(cur[1]) + `<span>${esc(t(cur[2]))}</span>` + ic('chev', 'chev'); $('permB').title = t('{name}: {desc}', { name: t(cur[2]), desc: t(cur[3]) }); }
-  const b = c.querySelector('.send'), full = p.t.trim() || files.length, stop = busy && !full; b.disabled = !busy && !full; b.dataset.busy = stop ? 1 : ''; b.setAttribute('aria-label', stop ? t('Stop') : re ? t('Send the edited message') : !busy ? t('Send') : t(SENDS[sendsAs(p)][0]));
+  const b = c.querySelector('.send'), full = p.t.trim() || files.length || draft().q?.length, stop = busy && !full; b.disabled = !busy && !full; b.dataset.busy = stop ? 1 : ''; b.setAttribute('aria-label', stop ? t('Stop') : re ? t('Send the edited message') : !busy ? t('Send') : t(SENDS[sendsAs(p)][0]));
   if (b.dataset.icon !== String(stop)) { b.dataset.icon = stop; b.innerHTML = ic(stop ? 'stop' : 'send'); }
   if (R.v === 'work') price(p.ai);
-  const n = Math.ceil(p.t.length / 4) + (R.v === 'work' && p.ai !== last(work()) ? cost.n : 0);
-  $('est').textContent = busy ? (p.t.trim() ? t(SENDS[sendsAs(p)][1]) : elapsed(work())) : p.t.trim() ? (n === 1 ? t('about {n} token', { n: k(n) }) : t('about {n} tokens', { n: k(n) })) : '';
+  const whole = mention.join(p.t.trim(), draft().q), n = Math.ceil(whole.length / 4) + (R.v === 'work' && p.ai !== last(work()) ? cost.n : 0);
+  $('est').textContent = busy ? (p.t.trim() ? t(SENDS[sendsAs(p)][1]) : elapsed(work())) : whole ? (n === 1 ? t('about {n} token', { n: k(n) }) : t('about {n} tokens', { n: k(n) })) : '';
   $('est').title = busy && S.quiet?.[R.id] ? t('No sign from {ai} for a while. Hard work can be quiet: you can wait or stop it.', { ai: AI[last(work())] }) : busy ? $('est').textContent : t(EST);
   const note = re ? `${ic('pen')}<span><b>${esc(t('Editing your last message.'))}</b> ${esc(left(work()) ? t('Sending it replaces the answer. Files that answer changed stay, unless you undo them above first.') : t('Sending it replaces the answer.'))}</span><button type="button" class="b" data-a="unrecall" title="${esc(t('Cancel'))}" data-key="Esc">${esc(t('Cancel'))}</button>` : '';
   if ($('redo').dataset.on !== note) { $('redo').dataset.on = note; $('redo').innerHTML = note; }
-  composer.cards($('clips'), files); $('ask').refresh();
+  composer.cards($('clips'), files); const said = mention.tags(draft().q); if ($('ments').dataset.on !== said) { $('ments').dataset.on = said; $('ments').innerHTML = said; } $('ask').refresh();
   $('why').textContent = why(p); gauge.paint(p.ai);
 }
 const EST = 'Your message and the messages this AI has not seen. Its own instructions and plugins add more.';
@@ -119,7 +119,7 @@ const EST = 'Your message and the messages this AI has not seen. Its own instruc
 const left = w => { const L = w.segs.flatMap(s => s.m); return L.slice(L.indexOf(lastYou(w))).some(m => m.r === 'files' && !m.undone); };
 const elapsed = w => { const at = w.segs.at(-1)?.m.findLast(m => m.r === 'you' && !m.btw)?.at, s = at ? Math.max(0, Math.round((Date.now() - at) / 1000)) : 0; const q = S.quiet?.[w.id]; return q ? t('Quiet for {n} min', { n: Math.floor((Date.now() - q) / 60000) }) : t('Working, {m}:{s}', { m: Math.floor(s / 60), s: String(s % 60).padStart(2, '0') }); };
 setInterval(() => { if (S && R.v === 'work' && S.busy.includes(R.id) && !redoing() && $('est') && work()?.full && !$('ask')?.value.trim()) $('est').textContent = elapsed(work()); }, 1000);
-const comp = ph => `<form class="comp"><div id="redo"></div><div id="clips"></div>${composer.html(ph)}<div class="tools"><button type="button" class="b ico" data-a="attach" aria-label="${esc(t('Attach files'))}" title="${esc(t('Attach files'))}">${ic('clip')}</button><button type="button" class="b" id="aiB" data-a="ai" aria-haspopup="true" aria-label="${esc(t('Choose AI'))}"></button>${R.v === 'home' ? `<button type="button" class="b" id="spB" data-a="sp" aria-haspopup="true" aria-label="${esc(t('Choose space'))}"></button>` : ''}<button type="button" class="b perm" id="permB" data-a="perm" aria-haspopup="true" aria-label="${esc(t('Permissions'))}"></button><button type="button" class="b ico" data-a="cmds" aria-label="${esc(t('Commands and skills'))}" title="${esc(t('Commands and skills'))}">${ic('slash')}</button>${gauge.html}<span id="est" class="soft"></span><button class="b go send"></button></div></form><p class="why" id="why" aria-live="polite"></p>`;
+const comp = ph => `<form class="comp"><div id="redo"></div><div id="ments"></div><div id="clips"></div>${composer.html(ph)}<div class="tools"><button type="button" class="b ico" data-a="attach" aria-label="${esc(t('Attach files'))}" title="${esc(t('Attach files'))}">${ic('clip')}</button><button type="button" class="b" id="aiB" data-a="ai" aria-haspopup="true" aria-label="${esc(t('Choose AI'))}"></button>${R.v === 'home' ? `<button type="button" class="b" id="spB" data-a="sp" aria-haspopup="true" aria-label="${esc(t('Choose space'))}"></button>` : ''}<button type="button" class="b perm" id="permB" data-a="perm" aria-haspopup="true" aria-label="${esc(t('Permissions'))}"></button><button type="button" class="b ico" data-a="cmds" aria-label="${esc(t('Commands and skills'))}" title="${esc(t('Commands and skills'))}">${ic('slash')}</button>${gauge.html}<span id="est" class="soft"></span><button class="b go send"></button></div></form><p class="why" id="why" aria-live="polite"></p>`;
 
 /* ---------- sidebar ---------- */
 function meterWord(a) {
@@ -183,7 +183,7 @@ function nav() {
 
 /* ---------- lists ---------- */
 function status(w) {
-  if (w.chat) return `${APP[w.ai]}${w.cwd ? ', ' + w.cwd.split(/[\\/]/).filter(Boolean).pop() : ''}`;
+  if (w.chat) return `${PROG[w.ai]}${w.cwd ? ', ' + w.cwd.split(/[\\/]/).filter(Boolean).pop() : ''}`;
   if (S.asks.some(a => a.work === w.id)) return t('Needs your answer');
   if (S.busy.includes(w.id)) return t('{ai} is working', { ai: AI[last(w)] });
   if (w.limit) return t('{ai} reached its limit. Ready to continue.', { ai: AI[w.limit.ai] });
@@ -216,7 +216,7 @@ function message(m, ai, id, recallable) {
   if (m.r === 'aside' && m.look) return eyes([m]);
   if (m.r === 'note') return `<p class="did soft step">${ic('back')}<span>${esc(tMsg(m.t).split('.')[0])}.</span></p>`;
   if (m.r === 'check') return `<details class="did chk"><summary class="soft">${ic(m.ok ? 'ok' : 'shut')}${esc(t(m.ok ? 'Check passed' : 'Check failed'))}: ${esc(tMsg(clip(m.t, 60)))}${ic('chev', 'chev')}</summary><pre class="diff out">${esc(m.out || t('It printed nothing.'))}</pre></details>`;
-  if (m.r === 'you') { const pics = shots.mine(m), other = (m.files || []).filter(n => !pics || !shots.is(n)), long = m.t.length > 1400 || m.t.split('\n').length > 16; const re = recallable && !!redoing(); if (re) recallable = false; const from = m.from?.board || m.from?.job ? `<p class="from-th"><span class="soft">${ic('coord')} ${m.from.review ? (m.btw ? esc(t('Plait asks {ai} to review this', { ai: AI[m.from.review] || t('another AI') })) : esc(t('Review by {ai}, sent back by Plait', { ai: AI[m.from.review] || t('another AI') }))) : m.from.job ? esc(t('From {from}, {job}', { from: coord.fromChat(work()) ? t('the chat that asked') : t('the goal of this space'), job: m.from.job })) : esc(t('Reports, sent by Plait'))}</span></p>` : m.from ? `<p class="from-th ${esc(m.from.ai)}"><button class="b" data-a="thread" data-v="${esc(m.from.ref)}" title="${esc(t('Open this thread'))}">${ic(m.from.ai)}<span>${esc(t('From thread: {part}', { part: m.from.part }))}</span></button></p>` : ''; return `${from}<div class="msg you ${long ? 'long' : ''} ${re ? 'redo' : ''}" id="${id}"${long ? ' data-a="unfold"' : ''}>${esc(m.t)}${other.length ? `<small>${ic('file')}${other.map(esc).join(', ')}</small>` : ''}</div>${long ? longs.button(m.t, id) : ''}${pics}${recallable ? `<div class="you-acts">${recallable ? `<button class="b recall" data-a="recall" title="${esc(t('Edit this message and send it again'))}">${ic('pen')}<span>${esc(t('Recall & edit'))}</span></button>` : ''}</div>` : ''}`; }
+  if (m.r === 'you') { const { text: mine, list } = mention.split(m.t), pics = shots.mine(m), other = (m.files || []).filter(n => !pics || !shots.is(n)), long = mine.length > 1400 || mine.split('\n').length > 16; const re = recallable && !!redoing(); if (re) recallable = false; const from = m.from?.board || m.from?.job ? `<p class="from-th"><span class="soft">${ic('coord')} ${m.from.review ? (m.btw ? esc(t('Plait asks {ai} to review this', { ai: AI[m.from.review] || t('another AI') })) : esc(t('Review by {ai}, sent back by Plait', { ai: AI[m.from.review] || t('another AI') }))) : m.from.job ? esc(t('From {from}, {job}', { from: coord.fromChat(work()) ? t('the chat that asked') : t('the goal of this space'), job: m.from.job })) : esc(t('Reports, sent by Plait'))}</span></p>` : m.from ? `<p class="from-th ${esc(m.from.ai)}"><button class="b" data-a="thread" data-v="${esc(m.from.ref)}" title="${esc(t('Open this thread'))}">${ic(m.from.ai)}<span>${esc(t('From thread: {part}', { part: m.from.part }))}</span></button></p>` : ''; return `${from}<div class="msg you ${long ? 'long' : ''} ${re ? 'redo' : ''}" id="${id}"${long ? ' data-a="unfold"' : ''}>${esc(mine)}${mention.sent(list, !!mine)}${other.length ? `<small>${ic('file')}${other.map(esc).join(', ')}</small>` : ''}</div>${long ? longs.button(mine, id) : ''}${pics}${recallable ? `<div class="you-acts">${recallable ? `<button class="b recall" data-a="recall" title="${esc(t('Edit this message and send it again'))}">${ic('pen')}<span>${esc(t('Recall & edit'))}</span></button>` : ''}</div>` : ''}`; }
   if (m.r === 'again') return threads.back(m, id);
   if (m.r === 'jobs') return coord.frame(m);
   if (m.r === 'aside') return `<details class="aside ${m.ai}" ${m.live || m.by === 'you' ? 'open' : ''}><summary>${nm(m.ai)} <span class="soft">${m.part ? esc(m.part) : m.by === 'you' ? esc(t('answered on the side')) : esc(t('was asked by {ai}', { ai: AI[m.by] }))}</span>${ic('chev', 'chev')}</summary>${m.by === 'you' ? '' : `<p class="soft q">${esc(m.q)}</p>`}<div class="msg md ${m.live ? 'wait' : ''}" id="${id}">${md(m.t, { live: m.live, shown: m.shown })}</div>${m.error ? `<p class="soft">${esc(tMsg(m.error))}</p>` : ''}${m.wrote?.length ? `<small class="soft">${ic('file')}${esc(t('Changed {files}', { files: m.wrote.map(p => p.split(/[\\/]/).pop()).join(', ') }))}</small>` : ''}<p class="tok">${usageLine(m)}${m.live || !m.t ? '' : `<button class="b ico" data-a="copyMsg" data-v="${id}" aria-label="${esc(t('Copy'))}" title="${esc(t('Copy'))}">${ic('copy')}</button>`}</p></details>`;
@@ -428,7 +428,7 @@ const askBox = {
 const queueCard = (w, busy) => {
   const L = (w.queue || []).map((q, i) => [q, i]), now = L.filter(([q]) => busy && q.now), rest = L.filter(([q]) => !busy || !q.now);
   const part = (title, L, item) => L.length ? `<p class="soft">${title}</p>${L.map(item).join('')}` : '';
-  return L.length ? `<section class="queue" aria-label="${esc(t('Waiting to be read'))}">${part(esc(now.length && now[0][0].ai === 'gemini' && S.asks.some(a => a.work === w.id) ? t('{ai} reads this after your answer', { ai: AI[now[0]?.[0].ai] }) : t('{ai} reads this at its next step', { ai: AI[now[0]?.[0].ai] })), now, ([q]) => `<div>${longs.line(q.text)}<button class="b ico" data-a="backNow" data-v="${q.id}" aria-label="${esc(t('Take back and edit'))}" title="${esc(t('Take back and edit'))}">${ic('pen')}</button><button class="b ico" data-a="dropNow" data-v="${q.id}" aria-label="${esc(t('Take back'))}" title="${esc(t('Take back'))}">${ic('shut')}</button></div>`)}${part(esc(busy ? t('Next, when this answer is done') : t('Waiting')), rest, ([q, i]) => `<div>${longs.line(q.text)}${busy ? '' : `<button class="b up" data-a="unwait" data-v="${i}">${esc(t('Send now'))}</button>`}<button class="b ico" data-a="editQueue" data-v="${i}" aria-label="${esc(t('Recall and edit'))}" title="${esc(t('Recall and edit'))}">${ic('pen')}</button><button class="b ico" data-a="unqueue" data-v="${i}" aria-label="${esc(t('Remove'))}" title="${esc(t('Remove'))}">${ic('shut')}</button></div>`)}</section>` : '';
+  return L.length ? `<section class="queue" aria-label="${esc(t('Waiting to be read'))}">${part(esc(now.length && now[0][0].ai === 'gemini' && S.asks.some(a => a.work === w.id) ? t('{ai} reads this after your answer', { ai: AI[now[0]?.[0].ai] }) : t('{ai} reads this at its next step', { ai: AI[now[0]?.[0].ai] })), now, ([q]) => `<div>${longs.line(mention.brief(q.text))}<button class="b ico" data-a="backNow" data-v="${q.id}" aria-label="${esc(t('Take back and edit'))}" title="${esc(t('Take back and edit'))}">${ic('pen')}</button><button class="b ico" data-a="dropNow" data-v="${q.id}" aria-label="${esc(t('Take back'))}" title="${esc(t('Take back'))}">${ic('shut')}</button></div>`)}${part(esc(busy ? t('Next, when this answer is done') : t('Waiting')), rest, ([q, i]) => `<div>${longs.line(mention.brief(q.text))}${busy ? '' : `<button class="b up" data-a="unwait" data-v="${i}">${esc(t('Send now'))}</button>`}<button class="b ico" data-a="editQueue" data-v="${i}" aria-label="${esc(t('Recall and edit'))}" title="${esc(t('Recall and edit'))}">${ic('pen')}</button><button class="b ico" data-a="unqueue" data-v="${i}" aria-label="${esc(t('Remove'))}" title="${esc(t('Remove'))}">${ic('shut')}</button></div>`)}</section>` : '';
 };
 
 /* ---------- slash menu ---------- */
@@ -454,17 +454,17 @@ const cutOff = w => { const m = w.segs.at(-1)?.m.findLast(m => m.r === 'ai' || (
 const sending = new Set();
 async function send() {
   const key = page(); if (sending.has(key)) return;
-  if (/^\/compact$/i.test(draft().t.trim())) { drafts[key] = { t: '', f: draft().f }; storeDrafts(); $('ask').value = ''; $('slash').classList.remove('open'); paint(); return R.v === 'work' ? act.ctxNow() : toast(t('There is no chat to compact here yet.')); }
+  if (/^\/compact$/i.test(draft().t.trim())) { drafts[key] = { t: '', f: draft().f, q: draft().q }; storeDrafts(); $('ask').value = ''; $('slash').classList.remove('open'); paint(); return R.v === 'work' ? act.ctxNow() : toast(t('There is no chat to compact here yet.')); }
   const p = plan(), re = redoing(), busy = !re && R.v === 'work' && S.busy.includes(R.id);
-  if (!p.t.trim() && !draft().f.length) return busy ? plait.stop(R.id) : undefined;
-  const wid = R.v === 'work' ? R.id : undefined, from = wid ? last(work()) : null, files = [...draft().f], was = { t: p.t, f: files, ...(re && { redo: re }), at: Date.now() }, next = re ? { t: re.t || '', f: [...(re.f || [])], at: Date.now() } : { t: '', f: [] };
+  const q = draft().q || [], text = mention.join(p.t, q); if (!text.trim() && !draft().f.length) return busy ? plait.stop(R.id) : undefined;
+  const wid = R.v === 'work' ? R.id : undefined, from = wid ? last(work()) : null, files = [...draft().f], was = { t: p.t, f: files, q, ...(re && { redo: re }), at: Date.now() }, next = re ? { t: re.t || '', f: [...(re.f || [])], q: re.q, at: Date.now() } : { t: '', f: [] };
   const put = d => { drafts[key] = { ...d, f: [...d.f] }; storeDrafts(); if ($('ask') && page() === key) $('ask').value = d.t; paint(); };
   // Restore after a failed send only if the user has not typed or attached something new meanwhile.
-  const back = () => { const d = drafts[key] || { t: '', f: [] }, cur = page() === key && $('ask') ? $('ask').value : d.t; if (cur === next.t && d.f.length === next.f.length && d.f.every((f, i) => f === next.f[i])) put(was); };
+  const back = () => { const d = drafts[key] || { t: '', f: [] }, cur = page() === key && $('ask') ? $('ask').value : d.t; if (cur === next.t && (d.q?.length || 0) === (next.q?.length || 0) && d.f.length === next.f.length && d.f.every((f, i) => f === next.f[i])) put(was); };
   sending.add(key); $('slash').classList.remove('open'); if (!busy) document.querySelector('.send')?.classList.add('fly'); put(next);
   try {
-    if (busy) { await plait.send({ id: wid, ai: p.ai, text: p.t, files }); dropAi(wid); if (page() === key) { draw(); $('main').scrollTop = 1e7; } return; }
-    const id = await plait.send({ id: wid, sp: p.sp?.id || '', ai: p.ai, text: p.t, files, redo: re?.at });
+    if (busy) { await plait.send({ id: wid, ai: p.ai, text, files }); dropAi(wid); if (page() === key) { draw(); $('main').scrollTop = 1e7; } return; }
+    const id = await plait.send({ id: wid, sp: p.sp?.id || '', ai: p.ai, text, files, redo: re?.at });
     dropAi(id); if (wid && wid !== id) dropAi(wid);
     pick = {}; if (!works.get(id)?.full) return act.work(id); fresh = from && from !== last(works.get(id)); R = { v: 'work', id }; draw(!from); $('main').scrollTop = 1e7; $('ask')?.focus();
   } catch (e) { back(); oops(e); if (!busy) document.querySelector('.send')?.classList.remove('fly'); } finally { sending.delete(key); }
@@ -506,7 +506,7 @@ const act = {
   bin() { R = { v: 'bin' }; draw(1); },
   slim() { S.settings.slim = !S.settings.slim; saveSettings(); document.body.classList.toggle('slim', S.settings.slim || narrow.matches); },
   settings() { R = { v: 'settings' }; draw(1); }, toolsof(v) { tab = v; act.tools(); },
-  async attach() { const d = draft(); d.f.push(...await plait.pickFiles()); paint(); $('ask')?.focus(); }, unclip(v) { draft().f.splice(+v, 1); paint(); },
+  async attach() { const d = draft(); d.f.push(...await plait.pickFiles()); paint(); $('ask')?.focus(); }, unclip(v) { draft().f.splice(+v, 1); paint(); }, unmention(v) { draft().q.splice(+v, 1); storeDrafts(); paint(); $('ask')?.focus({ preventScroll: true }); },
   cmds() { const t = $('ask'); t.focus(); const at = t.selectionStart; if (!composer.token(t.value, at)) t.put((at && !/\s/.test(t.value[at - 1]) ? ' ' : '') + '/'); hot = 0; slash(); paint(); },
   thread(v) { view.thread(R.id, v); },
   ai(v, el) {
@@ -583,10 +583,10 @@ const act = {
   // The AI stops, so it does not go on with something you are changing. Cancel leaves the chat as it is.
   recall() {
     const w = work(), m = w && !w.chat && lastYou(w); if (!m) return; if (redoing()) return $('ask').focus();
-    if ($('ask')) keepDraft(); const { t, f } = draft(); if (S.busy.includes(w.id)) plait.stop(w.id);
-    putDraft({ t: m.t, f: (m.files || []).map(n => w.files.findLast(x => x.name === n)?.path).filter(Boolean), redo: { at: m.at, t, f } });
+    if ($('ask')) keepDraft(); const { t, f, q } = draft(), own = mention.split(m.t); if (S.busy.includes(w.id)) plait.stop(w.id);
+    putDraft({ t: own.text, q: own.list, f: (m.files || []).map(n => w.files.findLast(x => x.name === n)?.path).filter(Boolean), redo: { at: m.at, t, f, q } });
   },
-  unrecall() { const r = redoing(); if (r) putDraft({ t: r.t, f: r.f }); },
+  unrecall() { const r = redoing(); if (r) putDraft({ t: r.t, f: r.f, q: r.q }); },
   async unwait(v) { const w = work(), q = w.queue[+v]; try { await plait.edit(w.id, { queue: w.queue.map((_, i) => i).filter(i => i !== +v), error: null }); await plait.send({ id: w.id, ai: q.ai, text: q.text, files: q.files }); dropAi(w.id); } catch (e) { oops(e); } },
   // Every other AI that could go on, in a list of its own, so the card keeps its size however many there are.
   otherAi(v, el) { const w = work(), now = el.previousElementSibling.dataset.v; pop(el, `<p class="lbl">${esc(t('Who goes on?'))}</p>${order().filter(a => a !== now && usable(a)).map(a => op(a, `<span class="ai ${a}">${ic(a)}</span>`, esc(AI[a]), tight(a) ? t('{n}% of its plan left', { n: tight(a).left }) : '')).join('')}`, a => { shut(); pick.next = a; draw(); }); }, wait() { plait.edit(R.id, { limit: null }); }, clearErr() { plait.edit(R.id, { error: null }); },
@@ -597,7 +597,7 @@ const act = {
   dropAlert(v) { dropAlert(v); },
 };
 // A message taken back goes above anything already typed, so neither is lost.
-const putBack = (text, files) => { const d = draft(); d.t = [text, d.t.trim()].filter(Boolean).join('\n\n'); d.f = [...new Set([...(files || []), ...d.f])]; d.at = Date.now(); storeDrafts(); return d.t; };
+const putBack = (text, files) => { const d = draft(), own = mention.split(text); d.q = [...own.list, ...(d.q || [])]; d.t = [own.text, d.t.trim()].filter(Boolean).join('\n\n'); d.f = [...new Set([...(files || []), ...d.f])]; d.at = Date.now(); storeDrafts(); return d.t; };
 const copy = text => navigator.clipboard.writeText(text).then(() => toast(t('Copied')), () => toast(t('Could not copy. Select the text instead.')));
 let spots = {};
 async function hits() { const v = $('q').value.toLowerCase().trim(), q = v ? words() : [''], found = (v ? await (window.__search = plait.find(v)) : [[]]).map(x => new Set(x)); if ($('q').value.toLowerCase().trim() !== v) return; const r = [...all(), ...chats()].filter(w => { const t = (w.t + ' ' + (space(w.sp)?.name || '') + ' ' + w.label + ' ' + names(w)).toLowerCase(); return q.length && q.every((x, i) => t.includes(x) || found[i]?.has(w.id)); }).slice(0, 40); spots = v ? await plait.spots(v, r.filter(w => !w.chat).slice(0, 20).map(w => w.id)) : {}; if ($('q').value.toLowerCase().trim() !== v) return;   $('hits').innerHTML = r.map(w => row(w, spots[w.id])).join('') || `<p class="empty">${esc(t("No work matches. Try one word from the title, or an AI's name."))}</p>`; }
@@ -628,7 +628,7 @@ document.addEventListener('keydown', e => {
     if (menu && ['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); const n = document.querySelectorAll('[data-s]').length; hot = (hot + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; return slash(); }
     if (menu && (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey))) { e.preventDefault(); return choose($('s' + hot).dataset.s); }
     if (e.key === 'ArrowUp' && !e.target.value && R.v === 'work') { const m = work().segs.flatMap(s => s.m).findLast(m => m.r === 'you'); if (m) { e.preventDefault(); e.target.value = m.t; paint(); } return; }
-    if (e.key === 'Enter' && !e.shiftKey && (S.settings.enter !== 'ctrl' || e.ctrlKey)) { e.preventDefault(); if (e.target.value.trim() || draft().f.length) send(); }
+    if (e.key === 'Enter' && !e.shiftKey && (S.settings.enter !== 'ctrl' || e.ctrlKey)) { e.preventDefault(); if (e.target.value.trim() || draft().f.length || draft().q?.length) send(); }
   }
   if (e.target.id === 'q' && e.key === 'Enter') $('hits').querySelector('button')?.click();
   if (e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!$('find').open) act.find(); }

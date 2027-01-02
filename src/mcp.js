@@ -1,5 +1,5 @@
 // The user's own MCP servers. Plait talks to them once and offers their tools to every AI, also to those that have no MCP of their own.
-const { spawn, execFile } = require('node:child_process'), fs = require('node:fs'), path = require('node:path'), { reach, why } = require('./reach'), { compactTool, compactResult } = require('./hands');
+const { spawn } = require('node:child_process'), fs = require('node:fs'), path = require('node:path'), { reach, why } = require('./reach'), { kill, system } = require('./proc'), { compactTool, compactResult } = require('./hands');
 
 const words = s => [...s.matchAll(/"((?:\\"|[^"])*)"|'([^']*)'|(\S+)/g)].map(m => m[1]?.replace(/\\"/g, '"') ?? m[2] ?? m[3]);
 const pairs = text => Object.fromEntries(String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/^([\w-]+)\s*[=:]\s*(.*)$/); if (!m) throw new Error(`Write each key as NAME=value. This line does not fit: ${l.slice(0, 20)}`); return [m[1], m[2]]; }));
@@ -32,7 +32,7 @@ function program(command, args) {
   const full = dirs.flatMap(d => names.map(n => path.join(d, n))).find(f => fs.existsSync(f)); if (!full) throw new Error(`${command} is not installed on this computer.`);
   // npx and similar are command files, which Windows only runs through cmd.
   if (!/\.(cmd|bat)$/i.test(full)) return [full, args, {}];
-  const quote = a => `"${a.replace(/(\\*)"/g, '$1$1""').replace(/(\\+)$/, '$1$1')}"`; return [process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${[full, ...args].map(quote).join(' ')}"`], { windowsVerbatimArguments: true }];
+  const quote = a => `"${a.replace(/(\\*)"/g, '$1$1""').replace(/(\\+)$/, '$1$1')}"`; return [process.env.ComSpec || system('cmd.exe'), ['/d', '/s', '/c', `"${[full, ...args].map(quote).join(' ')}"`], { windowsVerbatimArguments: true }];
 }
 function local(s, secret, cwd) {
   const [cmd, args, more] = program(s.command, s.args || []), child = spawn(cmd, args, { windowsHide: true, cwd, env: { ...process.env, ...(process.platform === 'win32' && { PATH: folders().join(path.delimiter) }), ...secret }, ...more }), wait = new Map(); let id = 0, buf = '', err = '';
@@ -44,7 +44,7 @@ function local(s, secret, cwd) {
     else { const w = wait.get(j.id); wait.delete(j.id); j.error ? w?.no(new Error(j.error.message)) : w?.ok(j.result); } } });
   return { get dead() { return dead; }, tell: method => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method }) + '\n'),
     call: (method, params) => new Promise((ok, no) => { if (dead) return no(new Error(`${s.name} is not running.`)); wait.set(++id, { ok, no }); child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); }),
-    close() { if (dead || !child.pid) return; process.platform === 'win32' ? execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {}) : child.kill(); } };
+    close() { if (dead || !child.pid) return; kill(child); } };
 }
 function remote(s, secret) {
   let id = 0, session, dead = false; const signs = typeof secret === 'function'; // an app the user signed in to: its token is renewed when needed

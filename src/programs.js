@@ -1,5 +1,5 @@
 // The vendors' own programs: signing in to them and installing one that is missing. The person signs in on the vendor's own page.
-const { spawn, execFile } = require('node:child_process'), fs = require('node:fs'), path = require('node:path'), os = require('node:os'), crypto = require('node:crypto'), ais = require('./ais'), { where } = require('./mcp'), { reach, why } = require('./reach'), { nameCodex, OPENCODE, ownCode } = require('./find');
+const { spawn } = require('node:child_process'), fs = require('node:fs'), path = require('node:path'), os = require('node:os'), crypto = require('node:crypto'), ais = require('./ais'), { where } = require('./mcp'), { reach, why } = require('./reach'), { nameCodex, OPENCODE, ownCode } = require('./find'), { kill, powershell, system } = require('./proc'), { swap } = require('./disk');
 
 // First each company's own installer: it needs no administrator, checks its download and makes the program known in a terminal too.
 const OFFICIAL = { claude: 'https://claude.ai/install.ps1', chatgpt: 'https://chatgpt.com/codex/install.ps1', gemini: 'https://antigravity.google/cli/install.ps1' };
@@ -9,7 +9,6 @@ const CALLED = { claude: 'Claude Code', chatgpt: 'Codex', gemini: 'Antigravity C
 const LOGIN = { claude: ['auth', 'login'], gemini: ['login'] };
 const clean = s => String(s).replace(/\x1b\[[\d;?]*[a-zA-Z]/g, '');
 const last = s => clean(s).split(/[\r\n]+/).map(l => l.trim()).filter(l => /[a-z]{3}/i.test(l)).at(-1)?.slice(0, 200) || '';
-const kill = c => { if (!c.pid || c.exitCode !== null) return; process.platform === 'win32' ? execFile('taskkill', ['/pid', String(c.pid), '/T', '/F'], { windowsHide: true }, () => {}) : c.kill(); };
 
 // see(text): everything it printed so far. Resolves to { code, out }.
 function run(cmd, args, { ms = 5 * 60000, see, signal, env, slow = 'It was not finished in five minutes.' } = {}) {
@@ -40,12 +39,12 @@ async function winget(what, signal) {
 async function official(what, signal) {
   const url = OFFICIAL[what], r = await reach(url, { signal, redirect: 'follow' }).catch(e => { if (signal?.aborted) throw Object.assign(new Error('Stopped.'), { no: true }); throw new Error(why(e, url)); }), t = r.ok ? await r.text() : '';
   if (!r.ok || t.length > 5e5 || /^\s*</.test(t) || !/ErrorActionPreference/.test(t)) throw new Error(`${new URL(url).hostname} did not give its installer${r.ok ? '' : ` (${r.status})`}.`);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-get-')), f = path.join(dir, 'install.ps1'), shell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-get-')), f = path.join(dir, 'install.ps1'), shell = powershell();
   try { fs.writeFileSync(f, '\ufeff' + t); const x = await run([shell], ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', f], { ms: 15 * 60000, signal, env: { CODEX_NON_INTERACTIVE: '1', PSModulePath: '' }, slow: 'The installation took too long.' }); return last(x.out); }
   finally { fs.rm(dir, { recursive: true, force: true }, () => {}); }
 }
 // Claude Code's installer leaves it to the person to make "claude" known in a terminal. The second line lets Windows tell programs about the change.
-const inTerminal = dir => run([path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')], ['-NoProfile', '-NonInteractive', '-Command', `$k = 'HKCU:\\Environment'; $d = $env:PLAIT_DIR; $p = [string](Get-Item $k).GetValue('Path', '', 'DoNotExpandEnvironmentNames'); if (($p -split ';' | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\\') }) -notcontains $d) { Set-ItemProperty $k -Name Path -Type ExpandString -Value (@($d, $p) -ne '' -join ';')
+const inTerminal = dir => run([powershell()], ['-NoProfile', '-NonInteractive', '-Command', `$k = 'HKCU:\\Environment'; $d = $env:PLAIT_DIR; $p = [string](Get-Item $k).GetValue('Path', '', 'DoNotExpandEnvironmentNames'); if (($p -split ';' | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\\') }) -notcontains $d) { Set-ItemProperty $k -Name Path -Type ExpandString -Value (@($d, $p) -ne '' -join ';')
 [Environment]::SetEnvironmentVariable('PLAIT_DIR', $null, 'User') }`], { ms: 30000, env: { PLAIT_DIR: dir, PSModulePath: '' } }).catch(() => {});
 const SUM = { x64: '09a6e693157f0887e504f2cf4357a8cbddc5ead5d0dffb9a269dcc47c48640f5', arm64: '5d49139bd917511ff35a3c06065c9f47918346668f05ea020e778286f302fbb7' };
 async function openCode(_, signal) {
@@ -53,8 +52,8 @@ async function openCode(_, signal) {
   const r = await reach(url, { signal, redirect: 'follow' }).catch(e => { throw new Error(why(e, url)); }); if (!r.ok) throw new Error(`GitHub did not give the download (${r.status}).`);
   const data = Buffer.from(await r.arrayBuffer()); if (crypto.createHash('sha256').update(data).digest('hex') !== SUM[cpu]) throw new Error('The download of OpenCode was damaged, so it was not used. Try again.');
   const part = to + '.part'; fs.rmSync(part, { recursive: true, force: true }); fs.mkdirSync(part, { recursive: true }); fs.writeFileSync(path.join(part, 'o.zip'), data);
-  const x = await run([path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe')], ['-xf', path.join(part, 'o.zip'), '-C', part, 'opencode.exe'], { ms: 120000, signal }); if (x.code) throw new Error(`OpenCode could not be unpacked. ${last(x.out)}`);
-  fs.rmSync(path.join(part, 'o.zip')); fs.rmSync(to, { recursive: true, force: true }); fs.renameSync(part, to);
+  const x = await run([system('tar.exe')], ['-xf', path.join(part, 'o.zip'), '-C', part, 'opencode.exe'], { ms: 120000, signal }); if (x.code) throw new Error(`OpenCode could not be unpacked. ${last(x.out)}`);
+  fs.rmSync(path.join(part, 'o.zip')); fs.rmSync(to, { recursive: true, force: true }); swap(part, to);
 }
 // It is there, but does it start? A new Windows can lack Microsoft's runtime, and then a program ends at once with this number.
 const NO_RUNTIME = 0xC0000135;

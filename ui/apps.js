@@ -39,7 +39,7 @@ function connectCard(a) {
 
 /* ---------- signing in to the AIs ---------- */
 const joining = {}; // what each one is doing: { how, stage, url, code }
-const putIn = a => BUILT.includes(a) || kindOf(a) === 'opencode', PROG = { claude: 'Claude Code', chatgpt: 'Codex', gemini: 'Antigravity CLI', opencode: 'OpenCode' }, prog = a => PROG[kindOf(a) || a] || 'OpenCode';
+const putIn = a => BUILT.includes(a) || kindOf(a) === 'opencode', prog = a => PROG[kindOf(a) || a] || 'OpenCode';
 // What is going on, and what can be done about it. They stand apart where there is room for a line of text.
 function joinSay(a) {
   const x = joining[a]; if (!x) return '';

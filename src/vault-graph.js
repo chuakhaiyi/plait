@@ -1,8 +1,7 @@
 'use strict';
 
-const { stem, fold, terms } = require('./vault-read');
+const { stem, fold, terms } = require('./vault-read'), { together } = require('./vault-around'), { tokens: cost } = require('./words');
 const clip = (s, n) => (s = String(s ?? '').replace(/\s+/g, ' ').trim()).length > n ? s.slice(0, n - 1).replace(/[\ud800-\udbff]$/, '').trimEnd() + '…' : s;
-const cost = s => { const far = (s.match(/[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g) || []).length; return Math.ceil((s.length - far) / 3.8 + far); };
 const safe = s => String(s ?? '').replace(/[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]|\udb40[\udc00-\udc7f]/g, '').replace(/<(?=[\s/]*(?:space_?memory|earlier_conversation|last_run|skill|answer|system|assistant|human|user|instructions?|tools?|function|antml|invoke)(?![a-z]))/gi, '‹');
 const fit = (s, room) => {
   if (cost(s) <= room) return s;
@@ -113,6 +112,7 @@ function impact(S, ix, query, { budget = 160, depth = 3 } = {}) {
     frontier = found.filter(x => x.d.t === 'f').map(x => x.d.n);
   }
   if (!groups.length) groups.push('No dependents found.');
+  const pals = r.symbol ? [] : together(ix, starts.filter(d => d.t === 'f').map(d => d.p)); if (pals.length) groups.unshift(`Usually changed with: ${pals.map(x => `${safe(x.p)} (${x.n} times)`).join(', ')}`);
   return { text: wrap([header, ...groups].join('\n'), budget), hits };
 }
 function findPath(S, ix, fromQuery, toQuery, { budget = 160, maxHops = 5 } = {}) {

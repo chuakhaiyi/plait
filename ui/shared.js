@@ -1,5 +1,10 @@
 /* Icons, the cord and small shared pieces of the interface. */
 const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+// What went wrong, without the words that Electron puts in front.
+const errorText = e => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, '');
+const sizeText = n => { const say = (x, d = 0) => x.toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d }); return n < 1000 ? t('{n} B', { n: say(n) }) : n < 1e6 ? t('{n} KB', { n: say(Math.round(n / 1e3)) }) : t('{n} MB', { n: say(n / 1e6, n < 1e7 ? 1 : 0) }); };
+// The companies' own programs, as they call them.
+const PROG = { claude: 'Claude Code', chatgpt: 'Codex', gemini: 'Antigravity CLI', opencode: 'OpenCode' };
 // Icon set: one 1.7 stroke, and lines pass over and under each other like cord.
 const I={sync:'M5 10.500C6 7 9 5 12 5c2.500 0 4.700 1.200 6 3M18.500 4v4.300H14M19 13.500C18 17 15 19 12 19c-2.500 0-4.700-1.200-6-3M5.500 20v-4.300H10',grip:'M9 5v14M15 5v3.500M15 11v8',tune:'M4 8h8.500M17.500 8H20M12.500 8a2.500 2.500 0 1 0 5 0 2.500 2.500 0 1 0-5 0M4 16h2.500M11.500 16H20M6.500 16a2.500 2.500 0 1 0 5 0 2.500 2.500 0 1 0-5 0',
 claude:'M4 19C10 19 17 14 17 9A5 5 0 0 0 7 9c0 2.300 1.500 4.600 3.600 6.400M13.800 17.500C15.800 18.500 17.800 19 20 19',

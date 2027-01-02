@@ -29,7 +29,7 @@ function bootApp({ storage = makeStorage(), worksList, settingsOverride = {} } =
     el.firstElementChild = { classList: el.classList };
     return el;
   };
-  for (const id of ['ask', 'aiB', 'spB', 'permB', 'est', 'redo', 'clips', 'why', 'slash', 'pop', 'main', 'find', 'q', 'hits', 'toast', 'notes', 'brief', 'mdl', 'nav', 'who']) elMap.set(id, makeEl(id));
+  for (const id of ['ask', 'aiB', 'spB', 'permB', 'est', 'redo', 'clips', 'ments', 'why', 'slash', 'pop', 'main', 'find', 'q', 'hits', 'toast', 'notes', 'brief', 'mdl', 'nav', 'who']) elMap.set(id, makeEl(id));
   const compEl = makeEl('comp');
   compEl.querySelector = () => makeEl('send');
   elMap.get('ask').closest = () => compEl;
@@ -69,7 +69,7 @@ function bootApp({ storage = makeStorage(), worksList, settingsOverride = {} } =
       querySelectorAll: () => [],
     },
     $: id => elMap.get(id) || null,
-    esc: s => String(s ?? ''),
+    esc: s => String(s ?? ''), errorText: e => String(e?.message || e), PROG: {}, mention: { ...require('../ui/mention'), tags: () => '', sent: () => '' },
     BUILT: ['claude', 'chatgpt', 'gemini'],
     AI: { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini' },
     I: { claude: 'c', chatgpt: 'g', gemini: 'm' },

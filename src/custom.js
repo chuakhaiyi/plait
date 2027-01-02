@@ -1,16 +1,15 @@
 // Any AI that speaks the OpenAI chat format: local model programs and most providers.
 // Such an AI is only a model, so this file is its harness: it keeps the conversation, runs the tools, fits the work into the
 // model's room and speed limit, and gets past the small differences between providers. The tools themselves are in tools.js.
-const net = require('node:net'), crypto = require('node:crypto'), { cut } = require('./lib'), T = require('./tools'), { reach, why } = require('./reach');
+const crypto = require('node:crypto'), { cut } = require('./lib'), T = require('./tools'), { reach, why } = require('./reach'), { near } = require('./address'), { resetsAt } = require('./limits'), words = require('./words');
 
-const local = h => h === 'localhost' || h.endsWith('.local') || h === '[::1]' || (net.isIPv4(h) && /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h));
 function address(url) {
   let u; try { u = new URL(String(url).trim()); } catch { throw new Error('That address is not valid.'); }
-  if (u.username || u.password || !(u.protocol === 'https:' || (u.protocol === 'http:' && local(u.hostname)))) throw new Error('The address must start with https://, unless the AI runs on this computer or home network.');
+  if (u.username || u.password || !(u.protocol === 'https:' || (u.protocol === 'http:' && near(u.hostname)))) throw new Error('The address must start with https://, unless the AI runs on this computer or home network.');
   return u.origin + u.pathname.replace(/\/+$/, '');
 }
-// "Please try again in 1m2.5s"
-const again = m => { const x = String(m).match(/(?:try again|retry) (?:in|after) (?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+) ?(ms|s))?/i); return x ? (+x[1] || 0) * 3600 + (+x[2] || 0) * 60 + (x[4]?.toLowerCase() === 'ms' ? 1 : +x[3] || 0) : 0; };
+// "Please try again in 1m2.5s", in seconds. 0 when it does not say.
+const again = m => { const ms = resetsAt(m, 0); return ms ? Math.max(1, Math.round(ms / 100) / 10) : 0; };
 const headers = p => ({ 'content-type': 'application/json', ...(p.key && { authorization: `Bearer ${p.key}`, ...(/\/\/api\.anthropic\.com\//.test(p.url) && { 'x-api-key': p.key, 'anthropic-version': '2023-06-01' }) }) });
 // Google answers a used-up free plan with "quota exceeded, retry in 30s" whether the minute, the day or the model itself is the matter, so its details are read.
 // never: this key may not use the model at all. span: which limit was reached, when it says so.
@@ -26,7 +25,7 @@ async function call(p, route, init = {}) {
   let r;
   // No redirects: the key must only ever reach the address the user typed.
   try { r = await reach(address(p.url) + route, { redirect: 'error', ...init, headers: headers(p) }, true); }
-  catch (e) { if (e.name === 'AbortError' || e.name === 'TimeoutError') throw e; const code = e.cause?.code; if (/TIMEOUT/.test(code)) throw new Error(`${p.name} did not answer for five minutes.`); throw Object.assign(new Error(local(new URL(p.url).hostname) ? `${p.name} is not running.` : `${p.name} could not be reached. ${why(e, p.url)}`), { again: code !== 'ECONNREFUSED' && code !== 'ENOTFOUND' }); }
+  catch (e) { if (e.name === 'AbortError' || e.name === 'TimeoutError') throw e; const code = e.cause?.code; if (/TIMEOUT/.test(code)) throw new Error(`${p.name} did not answer for five minutes.`); throw Object.assign(new Error(near(new URL(p.url).hostname) ? `${p.name} is not running.` : `${p.name} could not be reached. ${why(e, p.url)}`), { again: code !== 'ECONNREFUSED' && code !== 'ENOTFOUND' }); }
   if (r.ok) return r;
   const raw = await r.text(); let m = raw, code = ''; try { let j = JSON.parse(m); if (Array.isArray(j)) j = j[0] || {}; /* Google sends a list */ code = j.error?.code || j.code || ''; m = j.error?.message || j.message || j.error || m; } catch { /* plain text */ }
   if (typeof m !== 'string') m = JSON.stringify(m);
@@ -47,7 +46,7 @@ function score(m) {
 const best = (models, no = []) => models.filter(m => !no.includes(m.id)).map((m, i) => ({ m, i, s: score(m) })).sort((a, b) => b.s - a.s || (b.m.made || 0) - (a.m.made || 0) || a.i - b.i)[0]?.m;
 async function info(p) {
   const none = { windows: [], commands: [], mcp: [], plugins: [] };
-  if (!p.key && !local(new URL(p.url).hostname)) return { ...none, state: 'signin', models: [] };
+  if (!p.key && !near(new URL(p.url).hostname)) return { ...none, state: 'signin', models: [] };
   try {
     const j = await (await call(p, '/models', { signal: AbortSignal.timeout(8000) })).json(), all = Array.isArray(j) ? j : j.data || j.models || [];
     const priced = new URL(p.url).hostname === 'openrouter.ai', free = m => /:free$/.test(m.id); // the only one here that says which are free
@@ -84,7 +83,8 @@ function unthink(out, think = () => {}) {
 const pause = (ms, signal) => new Promise((ok, no) => { const end = () => { clearTimeout(t); no(new Error('Stopped.')); }, t = setTimeout(() => { signal.removeEventListener('abort', end); ok(); }, ms); if (signal.aborted) return end(); signal.addEventListener('abort', end, { once: true }); });
 const TOO_LONG = /context.{0,20}(length|window|size)|too (long|many tokens|large)|maximum.{0,30}tokens|exceed.{0,40}(token|context)|prompt is too|reduce (the length|your message)/i, OLD = '[This older result was removed to make room. Use the tool again if you still need it.]';
 const CANNOT = /text classification|not (a|an) chat model|not supported in the v1\/chat|(not|n't) support (chat|text generation)|decommissioned|requires terms acceptance|model.{0,90}(not found|not exist|no longer|not available|not supported by)|(no|not have) access to (the |this )?model|unknown model|invalid model/i;
-const len = c => typeof c === 'string' ? c.length : Array.isArray(c) ? c.reduce((n, x) => n + (x.text?.length || 4000), 0) : 0; // a picture costs about a thousand tokens
+const PIC = Math.round(require('./sights').COST * 3.5); // what a picture takes, in characters
+const len = c => typeof c === 'string' ? words.size(c) : Array.isArray(c) ? c.reduce((n, x) => n + (x.text ? words.size(x.text) : PIC), 0) : 0;
 const size = L => L.reduce((n, m) => n + len(m.content) + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0) + 20, 0);
 // Makes room in one large step, so that the start of the conversation stays the same and can be reused. The newest stays.
 function trim(L, keep) {
@@ -133,6 +133,8 @@ function run(o, on) {
     const over = [o.jobs?.news(), o.jobs?.still()].filter(Boolean).join('\n'), mine = { role: 'user', content: (had || !tools ? o.text : `${o.text}\n\n(${T.glance(o.cwd)})`) + (over ? `\n\n${over}` : '') }; messages.push(mine);
     // Without tools the model cannot open files, so they go into the message.
     const plain = async () => { tools = null; heavy = 0; let left = room() / 2; for (const m of messages) if (m.role === 'system') m.content = m.content.replace(HOW, 'You cannot open files or run commands in this conversation. Say so if the work needs it.'); for (const f of o.files || []) { let t; try { t = await T.readAny(T.inside(o.cwd, f)); } catch { t = '(It cannot be shown to you. Say so if you need it.)'; } t = cut(t, Math.max(500, Math.floor(left))); left -= t.length; mine.content += `\n\nFile ${f}:\n${t}`; } };
+    // Pages that go with the message as pictures, as many as fit. They stand before it, in a message of their own.
+    if (o.pics?.length) { const fit = sees && !q.blind ? o.pics.slice(0, Math.max(0, Math.floor(room() * .6 / PIC))) : [], i = messages.indexOf(mine); if (fit.length) messages.splice(i, 0, { role: 'user', content: [{ type: 'text', text: 'Pages that belong to my next message:' }, ...fit.map(x => ({ type: 'image_url', image_url: { url: `data:${x.mimeType};base64,${x.data}` } }))] }); if (fit.length < o.pics.length) mine.content += `\n\n(Plait: ${fit.length ? `only the first ${fit.length} of the ${o.pics.length} pictures fit into this model` : 'this model got none of the pictures'}. Tell the user what is missing.)`; }
     if (!tools) await plain();
     const squeeze = (to = .8) => { for (let n = 0; n < 12 && size(messages) > room() * to; n++) { const big = messages.slice(1).reduce((x, m) => typeof m.content === 'string' && m.content.length > (x?.content.length || 0) ? m : x, null); if (!big || big.content.length < 2000) return; big.content = cut(big.content, Math.floor(big.content.length / 2)); } };
     const blind = () => { q.blind = true; equip(); let n = 0; for (const m of messages) if (Array.isArray(m.content)) { m.content = 'This model cannot see pictures. Work without them, and say so.'; n++; } return n > 0; };
@@ -240,7 +242,7 @@ function run(o, on) {
       const pics = [], one = async c => {
         const args = good(c); let out;
         try { if (!tools) throw new Error('There are no tools here.'); if (!args) throw new Error(end === 'length' ? 'Your call was cut off by the length limit, so nothing was done. Send less at once, for example in several edit_file calls.' : 'The arguments were not valid JSON, so nothing was done. Send the call again.'); out = await T.useTool(c.name, args, { ...opt, part: opt.part, call: c.id, born: f => { halt = f; } }, on, read); if (T.WRITES.includes(c.name) && CODE.test(args.path) && /^Saved/.test(out)) dirty.add(args.path); else if (/^run_/.test(c.name)) dirty.clear(); } catch (e) { out = `Error: ${e.message}`; on.result?.(c.id, false, e.message); }
-        if (typeof out !== 'string') { const L = out?.content || []; on.shown?.(L); for (const x of L) if (x.type === 'image' && sees && !q.blind) pics.push(x); out = L.map(x => x.type === 'text' ? x.text : sees && !q.blind ? '(The picture follows.)' : `(${x.type} not shown)`).join('\n'); }
+        if (typeof out !== 'string') { const L = out?.content || []; on.shown?.(L.filter(x => !x._meta?.page)); for (const x of L) if (x.type === 'image' && sees && !q.blind) pics.push(x); out = L.map(x => x.type === 'text' ? x.text : sees && !q.blind ? '(The picture follows.)' : `(${x.type} not shown)`).join('\n'); }
         out = cut(out || '(nothing)', opt.part + 300); const key = `${c.name}|${c.args}|${out}`, times = (same.get(key) || 0) + 1; same.set(key, times); if (times >= 3) out += '\n\n[You made this same call before with the same result. Do something different, or answer with what you have.]'; return out;
       };
       // Looking at several things at once saves time. Whatever changes something goes one by one, in order.
@@ -249,11 +251,11 @@ function run(o, on) {
         const outs = await Promise.all(calls.slice(i, j).map(one)); halt = null; if (stop.signal.aborted) throw new Error('Stopped.');
         outs.forEach((content, k) => messages.push({ role: 'tool', tool_call_id: calls[i + k].id, content })); i = j;
       }
-      if (pics.length) messages.push({ role: 'user', content: [{ type: 'text', text: 'The picture you asked for:' }, ...pics.slice(-3).map(x => ({ type: 'image_url', image_url: { url: `data:${x.mimeType};base64,${x.data}` } }))] });
+      if (pics.length) messages.push({ role: 'user', content: [{ type: 'text', text: 'The picture you asked for:' }, ...pics.slice(-Math.max(3, pics.filter(x => x._meta?.page).length)).map(x => ({ type: 'image_url', image_url: { url: `data:${x.mimeType};base64,${x.data}` } }))] });
     }
   };
   const done = work().catch(e => ({ ok: false, error: e.message, tokens, ...(e.refused && { refused: true, model, ...(e.unpaid && { unpaid: true }) }), limit: e.status === 429 && !e.refused ? { resets: e.wait ? Date.now() + e.wait * 1000 : null, said: e.said, model } : null })).finally(() => { ended = true; });
   return { done, stop: () => { if (!ended) o.jobs?.drop(); /* what runs in the background outlives an answer that ended by itself */ stop.abort(); halt?.(); }, steer: async (text, heard, id) => { if (ended || stop.signal.aborted) return false; mail.push({ text, heard, id }); return true; }, unsteer: async id => { const i = mail.findIndex(m => m.id === id); if (i < 0) return false; mail.splice(i, 1); return true; } };
 }
-const isLocal = url => { try { return local(new URL(url).hostname); } catch { return false; } };
+const isLocal = url => { try { return near(new URL(url).hostname); } catch { return false; } };
 module.exports = { run, info, best, address, inside: T.inside, isLocal };

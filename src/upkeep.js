@@ -1,6 +1,6 @@
 // Keeps the AIs' own programs up to date, as Plait does with itself. Each program updates the way it was installed. It happens only while nothing works with it,
 // and afterwards it has to start: if it does not, it is put in again from its makers.
-const { execFile } = require('node:child_process'), os = require('node:os'), path = require('node:path'), { newer } = require('./update'), { OPENCODE } = require('./find');
+const { execFile } = require('node:child_process'), os = require('node:os'), path = require('node:path'), { newer } = require('./update'), { OPENCODE } = require('./find'), { powershell } = require('./proc');
 const NPM = { claude: '@anthropic-ai/claude-code', chatgpt: '@openai/codex' }; // where their newest version can be looked up without starting anything
 const WINGET = { claude: 'Anthropic.ClaudeCode', chatgpt: 'OpenAI.Codex', gemini: 'Google.AntigravityCLI' }, PINNED = { opencode: OPENCODE }, IMAGE = { chatgpt: 'codex.exe', gemini: 'agy.exe' }; // Claude Code keeps each version in a file of its own, so it may run
 const TRACKED = [...Object.keys(WINGET), ...Object.keys(PINNED)];
@@ -10,7 +10,7 @@ function homes(cmd) {
   const f = cmd.at(-1), npm = f.match(/^(.*[\\/]node_modules[\\/]@openai)[\\/]/)?.[1]; if (npm) return [npm];
   return [path.dirname(f), ...(/[\\/]OpenAI[\\/]Codex[\\/]/i.test(f) ? [path.join(os.homedir(), '.codex', 'packages')] : [])];
 }
-const runningNow = (image, cmd) => new Promise(ok => execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', `Get-Process -Name '${image.replace(/\.exe$/, '')}' -ErrorAction SilentlyContinue | ForEach-Object { $_.Path }`], { windowsHide: true, timeout: 20000 }, (e, out) => { const H = homes(cmd).map(h => (h + path.sep).toLowerCase()); ok(String(out || '').split(/\r?\n/).some(p => p && H.some(h => p.toLowerCase().startsWith(h)))); }));
+const runningNow = (image, cmd) => new Promise(ok => execFile(powershell(), ['-NoProfile', '-NonInteractive', '-Command', `Get-Process -Name '${image.replace(/\.exe$/, '')}' -ErrorAction SilentlyContinue | ForEach-Object { $_.Path }`], { windowsHide: true, timeout: 20000 }, (e, out) => { const H = homes(cmd).map(h => (h + path.sep).toLowerCase()); ok(String(out || '').split(/\r?\n/).some(p => p && H.some(h => p.toLowerCase().startsWith(h)))); }));
 
 // programs: programs.js. idle(ai, now): whether the AI may be taken away for a minute; it also lets go of a program kept open. on(): the setting. saved: what was known before, keep(x) stores it.
 function createUpkeep({ programs, get, idle, on, tell, saved = {}, keep = () => {}, alive = runningNow, freed = () => {}, settle = 1500, clock = Date.now, refreshed = () => {} }) {

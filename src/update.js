@@ -1,5 +1,5 @@
 // Updates come from Plait's public GitHub releases. No account is needed and nothing about the person is sent.
-const { spawn } = require('node:child_process'), fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), { pipeline } = require('node:stream/promises'), { Readable } = require('node:stream');
+const { spawn } = require('node:child_process'), fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), { pipeline } = require('node:stream/promises'), { Readable } = require('node:stream'), { swap } = require('./disk');
 
 const newer = (a, b) => { const [x, y] = [a, b].map(v => String(v).replace(/^v/, '').split('.').map(Number)); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 const hash = file => new Promise((ok, no) => { const h = crypto.createHash('sha256'); fs.createReadStream(file).on('data', d => h.update(d)).on('error', no).on('end', () => ok('sha256:' + h.digest('hex'))); });
@@ -32,7 +32,7 @@ function createUpdater({ repo, version, dir, tell, get = fetch }) {
               yield d;
             }
           }, fs.createWriteStream(part));
-          if (await hash(part) !== a.digest) throw new Error('digest'); fs.renameSync(part, to);
+          if (await hash(part) !== a.digest) throw new Error('digest'); swap(part, to);
         }
         file = to; digest = a.digest; say({ state: 'ready', version: v });
       } catch (e) { say(auto ? {} : { state: 'error', error: why(e) }); } finally { busy = false; try { if (part) fs.rmSync(part, { force: true }); } catch { /* an antivirus may still hold it; the next download writes over it */ } }

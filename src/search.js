@@ -1,5 +1,5 @@
 // Searching the web with a key of the user's own, for AIs at an address. Without one, Plait reads DuckDuckGo in browser.js.
-const { isLocal } = require('./custom');
+const { isLocal } = require('./custom'), { reach } = require('./reach');
 const json = (url, headers, body) => [url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }];
 const KINDS = {
   tavily: { name: 'Tavily', url: 'https://api.tavily.com/search', ask: (u, q, n, key) => json(u, { authorization: 'Bearer ' + key }, { query: q, max_results: n, search_depth: 'basic' }), read: j => j.results },
@@ -27,7 +27,7 @@ function place({ kind, url }) {
   if (/[{}]|%7b|%7d/i.test(u.host) || !url.includes('{query}')) throw new Error('Put {query} in the address, where the words to search for go.');
   return { kind, url };
 }
-async function search(at, key, query, { most = 8, get = fetch, ms = 15000 } = {}) {
+async function search(at, key, query, { most = 8, get = reach, ms = 15000 } = {}) {
   const K = KINDS[at.kind], name = nameOf(at), bad = m => new Error(`${name} ${m}`);
   if (!key && at.kind !== 'own') throw bad('needs its key again.'); if (/[^\x21-\x7e]/.test(key)) throw bad('refused the key. Check it, or make a new one.');
   const [url, o] = K.ask(at.url, query, most, key); let r, raw;

@@ -159,9 +159,14 @@ It is plain JavaScript on Electron, with four small libraries and no build step 
 | [`src/engine.js`](src/engine.js) | Runs each piece of work: who is speaking, what is saved, what needs your yes |
 | [`src/ais.js`](src/ais.js), [`src/custom.js`](src/custom.js) | Claude, ChatGPT and Gemini through their own programs, and the agent loop for every AI that speaks the OpenAI chat format |
 | [`src/tools.js`](src/tools.js) | The file, picture and command tools those AIs get |
+| [`src/readers.js`](src/readers.js), [`src/office.js`](src/office.js), [`src/pdf.js`](src/pdf.js), [`src/sights.js`](src/sights.js) | Reading documents: Word and PowerPoint, PDF, which pages an AI must see as pictures, and who reads long ones |
 | [`src/hub.js`](src/hub.js) | Plait's own MCP server, which lets one AI reach the others |
 | [`src/connect.js`](src/connect.js), [`src/apps.js`](src/apps.js), [`src/programs.js`](src/programs.js) | The apps you can connect and how you sign in to them, and signing in to or installing the vendors' programs |
 | [`src/vault.js`](src/vault.js) | The memory of each space: what it keeps, how it answers, and the points and links of its map |
+| [`src/vault-around.js`](src/vault-around.js) | Before an answer ends: new code or paragraphs that are there already, and files that usually change together |
+| [`src/secrets.js`](src/secrets.js) | Which files hold passwords or keys: one list for the memory, the readers and every AI's file tools |
+| [`src/disk.js`](src/disk.js), [`src/proc.js`](src/proc.js), [`src/reach.js`](src/reach.js) | One way each to check and replace files, start and stop Windows programs, and reach the internet |
+| [`ui/mention.js`](ui/mention.js) | Passages and files you point at in a message: tags on the screen, plain quotes for the AI |
 | [`native/`](native), [`src/vault-native.js`](src/vault-native.js) | The same reading, splitting and indexing in Rust. `src/vault-*.js` does it too, and `test/native.test.js` checks that both give the same result, so change them together |
 | [`src/board.js`](src/board.js) | The board of a space: its goal and jobs, when they start, what is checked, and the review by another AI |
 | [`ui/i18n.js`](ui/i18n.js), [`ui/lang/`](ui/lang) | The languages of the app |

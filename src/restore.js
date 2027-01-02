@@ -1,5 +1,5 @@
 // A backup may come from someone else, or be damaged. It is checked, and loses its power to act, before it replaces anything.
-const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
+const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), { swap } = require('./disk');
 const { createStore } = require('./store'), { fromBackup } = require('./autos'), { okMode } = require('./fold'), { tame } = require('./board'), routes = require('./routes');
 
 const plain = x => !!x && typeof x === 'object' && !Array.isArray(x), kind = x => Array.isArray(x) ? 'list' : typeof x;
@@ -39,21 +39,21 @@ function prepare(from, to, usual) {
       for (const k of s.keys('board:')) { const b = tame(s.get(k)); if (b.sp && k === 'board:' + b.sp) s.set(k, b); else s.del(k); }
       for (const k of ids) { const was = s.get(k), w = workFrom(was); if (!w || 'work:' + w.id !== k) s.drop(k.slice(5)); if (w) s.save(w); }
     });
-    s.close(); s = null; fs.renameSync(tmp, to);
+    s.close(); s = null; swap(tmp, to);
   } catch (e) { try { s?.close(); } catch { /* never opened */ } drop(); throw new Error(/ENOSPC/.test(e.code) ? 'There is not enough room on the drive.' : 'That file is not a Plait backup, or it is damaged.'); }
 }
 // Swapped in before the data is opened. What was there is kept beside it.
 function swapIn(dir) {
   const next = path.join(dir, 'restore.db'), now = path.join(dir, 'plait.db'); if (!fs.existsSync(next)) return;
-  let old; if (fs.existsSync(now)) { createStore(now).close(); old = path.join(dir, `before-restore-${Date.now()}.db`); fs.renameSync(now, old); }
+  let old; if (fs.existsSync(now)) { createStore(now).close(); old = path.join(dir, `before-restore-${Date.now()}.db`); swap(now, old); }
   for (const x of ['-wal', '-shm']) fs.rmSync(now + x, { force: true });
-  try { fs.renameSync(next, now); } catch (e) { if (old) fs.renameSync(old, now); throw e; }
+  try { swap(next, now); } catch (e) { if (old) swap(old, now); throw e; }
 }
 // The newest copy from before a restore, for when Plait's data cannot be opened.
 const earlier = dir => { try { return fs.readdirSync(dir).filter(f => /^before-restore-\d+\.db$/.test(f)).sort().at(-1); } catch { return undefined; } };
 function goBack(dir) {
   const f = earlier(dir), now = path.join(dir, 'plait.db'); if (!f) return;
-  for (const x of ['', '-wal', '-shm']) if (fs.existsSync(now + x)) fs.renameSync(now + x, path.join(dir, `could-not-open-${Date.now()}.db${x}`));
-  fs.renameSync(path.join(dir, f), now);
+  for (const x of ['', '-wal', '-shm']) if (fs.existsSync(now + x)) swap(now + x, path.join(dir, `could-not-open-${Date.now()}.db${x}`));
+  swap(path.join(dir, f), now);
 }
 module.exports = { settingsFrom, prepare, swapIn, earlier, goBack };

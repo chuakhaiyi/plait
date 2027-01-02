@@ -1,5 +1,5 @@
 // Skills are folders with a SKILL.md, the format Claude Code, Codex and Antigravity share.
-const fs = require('node:fs'), path = require('node:path');
+const fs = require('node:fs'), path = require('node:path'), { reach } = require('./reach'), { drop } = require('./disk');
 
 function parse(md, fallback = '') {
   md = String(md).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n'); // Notepad and Git on Windows write \r\n, which part() would not match
@@ -28,7 +28,7 @@ function fromFolder(dir, store) {
   return { ...skill, dir: skill.name };
 }
 // A link to a skill folder on GitHub, as copied from the address bar.
-async function fromGitHub(link, store, get = fetch) {
+async function fromGitHub(link, store, get = reach) {
   const m = String(link).trim().match(/^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/(?:tree|blob)\/([^/]+)(?:\/(.*?))?)?\/?$/); if (!m) throw new Error('Paste a link to a skill folder on github.com.');
   const [, owner, repo, ref, sub = ''] = m, top = decodeURIComponent(sub).replace(/\/?SKILL\.md$/, ''), files = []; let total = 0, dirs = 0;
   const json = async p => { const r = await get(`https://api.github.com/repos/${owner}/${repo}/contents/${p.split('/').map(encodeURIComponent).join('/')}${ref ? `?ref=${encodeURIComponent(ref)}` : ''}`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'app' }, signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(r.status === 403 ? 'GitHub allows no more downloads for now. Try again in an hour.' : 'GitHub has no public folder at that link.'); return r.json(); };
@@ -47,6 +47,6 @@ async function fromGitHub(link, store, get = fetch) {
   try {
     for (const [n, b] of files) { const d = path.join(dir, n), x = path.relative(dir, d); if (!n || /[\\:*?"<>|\x00-\x1f]/.test(n) || x.startsWith('..') || path.isAbsolute(x)) throw new Error('That folder has unsafe file names.'); fs.mkdirSync(path.dirname(d), { recursive: true }); fs.writeFileSync(d, b); }
     return fromFolder(dir, store);
-  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  } finally { drop(tmp); }
 }
 module.exports = { parse, builtIn, part, fromFolder, fromGitHub };

@@ -26,8 +26,8 @@ test('all the text together decides who reads: short files share a reader, a lon
 });
 test('the message decides whether notes are enough', () => {
   for (const t of ['Summarise these', 'Compare them and say where they disagree', 'What do these papers say about sleep?', 'Ringkaskan fail ini', '总结这些文件']) assert.equal(R.wish(t, ['a.pdf']), 'read', t);
-  for (const t of ['Proofread this', 'Translate it into Malay', 'Rewrite chapter 2', 'What does figure 3 show?', 'Read them yourself and summarise', '翻译这个文件', 'Terjemahkan fail ini']) assert.equal(R.wish(t, ['a.pdf']), 'exact', t);
-  assert.equal(R.wish('Which of these mentions Napoleon?', ['a.pdf']), 'find'); assert.equal(R.wish('Fix the bug', ['a.js']), 'exact'); assert.equal(R.wish('Explain what this does', ['a.js']), 'read');
+  for (const t of ['Proofread this', 'Translate it into Malay', 'Rewrite chapter 2', 'Read them yourself and summarise', '翻译这个文件', 'Terjemahkan fail ini']) assert.equal(R.wish(t, ['a.pdf']), 'exact', t);
+  for (const t of ['What does figure 3 show?', 'Use my handwritten notes too', '解释图表']) assert.equal(R.wish(t, ['a.pdf']), 'sight', t); assert.equal(R.wish('Which of these mentions Napoleon?', ['a.pdf']), 'find'); assert.equal(R.wish('Fix the bug', ['a.js']), 'exact'); assert.equal(R.wish('Explain what this does', ['a.js']), 'read');
   for (const f of ['a.csv', 'a.png', 'a.exe', 'my passwords.txt', 'api-key.txt']) assert.equal(R.fits(f), false, f);
 });
 test('made-up quotes are found, real ones pass across line ends, words and pages are found without an AI', () => {

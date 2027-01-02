@@ -11,7 +11,7 @@ const view = (() => {
   el.innerHTML = '<div class="vgrip" role="separator" tabindex="0"><svg preserveAspectRatio="none" viewBox="0 0 8 40" aria-hidden="true"><path d="M2 0C8 10 8 10 4 20S0 30 6 40"/><path d="M6 0C0 10 0 10 4 20s4 10-2 20"/></svg></div><div class="vin"><header class="vh"></header><div class="vs"></div><div class="vb" tabindex="0"></div><div class="vq" role="search"></div></div>'; stage.append(el);
   const [grip, inner] = el.children, [head, bar, box, seek] = inner.children;
   const labelShell = () => { el.setAttribute('aria-label', t('Viewer')); grip.setAttribute('aria-label', t('Size of the viewer')); grip.title = t('Drag to resize'); };
-  const set = () => sets.get(on), cur = () => set()?.tabs[set().at], isOpen = () => el.classList.contains('on'), name = f => f.split(/[\\/]/).pop(), size = n => n < 1e6 ? t('{n} KB', { n: Math.max(1, Math.round(n / 1000)).toLocaleString(locale()) }) : t('{n} MB', { n: (n / 1e6).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) });
+  const set = () => sets.get(on), cur = () => set()?.tabs[set().at], isOpen = () => el.classList.contains('on'), name = f => f.split(/[\\/]/).pop();
   const all = () => work()?.segs.flatMap(s => s.m).filter(m => m.r === 'page') || [], versions = id => all().filter(m => m.id === id), who = m => m.by === 'you' ? t('you') : AI[m.by] || t('an AI');
   const b = (cmd, icon, label, x = '') => `<button class="b ico" data-view="${cmd}" aria-label="${esc(label)}" title="${esc(label)}" ${x}>${ic(icon)}</button>`;
 
@@ -46,7 +46,7 @@ const view = (() => {
     for (let i = 0; i < n; i += 100) { const part = L.slice(i, i + 100); out.push(`<div class="cd" style="contain-intrinsic-size:auto ${part.length * 20}px"><span aria-hidden="true">${part.map((_, k) => i + k + 1).join('\n')}</span><pre>${part.join('\n')}\n</pre></div>`); }
     return `<div class="code">${out.join('')}</div>`;
   }
-  const more = f => f.cut ? t('Only the first {size} are shown', { size: f.cut }) : '', about = f => esc([typeLabel(f.kind), size(f.size), more(f)].filter(Boolean).join(' · '));
+  const more = f => f.cut ? t('Only the first {size} are shown', { size: f.cut }) : '', about = f => esc([typeLabel(f.kind), sizeText(f.size), more(f)].filter(Boolean).join(' · '));
   const DRAW = {
     text(f) { box.innerHTML = code(f.text, typeof langOf === 'function' ? langOf(f.name) : ''); return { text: () => f.text }; },
     json(f) { let txt = f.text; if (txt.length < 1e6) try { txt = JSON.stringify(JSON.parse(txt), null, 2); } catch { /* shown as it is */ } box.innerHTML = code(txt, 'json'); return { text: () => f.text }; },
@@ -59,7 +59,7 @@ const view = (() => {
       const fn = r => { raw = r; box.innerHTML = r ? code(f.text, 'html') : ''; if (!r) { box.append(room(f.url)); if (off) box.insertAdjacentHTML('beforeend', `<p class="vn soft">${esc(t('This page asks for other files or the web. Here it runs closed off, so those parts are missing.'))}</p>`); } }; fn(raw);
       return { was: () => raw, text: () => f.text, find: (q, by) => raw ? inText(q, by) : inRoom(q, by), bar: () => [about(f), two('raw', t('Page'), t('Code'), raw)], act: { raw(v) { fn(!!+v); } } };
     },
-    other(f) { box.innerHTML = `<div class="vo">${ic('file')}<h2>${esc(f.name)}</h2><p class="soft">${esc(t('{size}. {reason}', { size: size(f.size), reason: f.why ? tMsg(f.why) : t('Plait cannot show this type of file.') }))}</p><div class="acts"><button class="b up" data-view="folder">${ic('tray')}${esc(t('Show in folder'))}</button></div></div>`; return { find: null, bar: () => ['', ''] }; },
+    other(f) { box.innerHTML = `<div class="vo">${ic('file')}<h2>${esc(f.name)}</h2><p class="soft">${esc(t('{size}. {reason}', { size: sizeText(f.size), reason: f.why ? tMsg(f.why) : t('Plait cannot show this type of file.') }))}</p><div class="acts"><button class="b up" data-view="folder">${ic('tray')}${esc(t('Show in folder'))}</button></div></div>`; return { find: null, bar: () => ['', ''] }; },
   };
   const two = (cmd, x, y, second) => `<div class="seg3" role="group"><button class="b" data-view="${cmd}" data-v="" aria-pressed="${!second}">${esc(x)}</button><button class="b" data-view="${cmd}" data-v="1" aria-pressed="${!!second}">${esc(y)}</button></div>`;
   // The closed room for web pages and PDFs, see src/viewer.js.
@@ -198,7 +198,7 @@ const view = (() => {
   /* ---------- opening and closing ---------- */
   async function show(keepAt) {
     const tab = cur(), my = ++turn; if (!tab) return hide(); let f = null; const at = keepAt && { ...scrollOf(box), was: now?.was?.(), y: now?.scroll ? await now.scroll() : box.scrollTop };
-    if (tab.file) { chrome(); try { f = await plait.viewOpen(on, tab.file); } catch (e) { f = { kind: 'other', name: name(tab.file), size: 0, why: '', bad: String(e.message).replace(/^.*?Error: /, '') }; } if (my !== turn) return; }
+    if (tab.file) { chrome(); try { f = await plait.viewOpen(on, tab.file); } catch (e) { f = { kind: 'other', name: name(tab.file), size: 0, why: '', bad: errorText(e) }; } if (my !== turn) return; }
     clean(); if (tab.draft) return write(); if (f?.bad) { box.innerHTML = `<div class="vo">${ic('file')}<h2>${esc(f.name)}</h2><p class="soft">${esc(tMsg(f.bad))}</p></div>`; now = { find: null }; } else { try { now = f ? DRAW[f.kind](f, at) : tab.web ? webTab(tab) : tab.th ? threads.page(tab, box) : page(tab); } catch (e) { setTimeout(() => { throw e; }); box.innerHTML = `<div class="vo">${ic('warn')}<p class="soft">${esc(t('This could not be shown.'))}</p></div>`; now = { find: null, bar: () => ['', ''] }; } /* the tabs and the close button stay */ if (f) { now.f = f; now.bar ||= () => [about(f), '']; } }
     chrome(); if (at && !now.w && !now.web) { box.scrollLeft = at.x; box.scrollTop = at.y; } else if (!at) box.scrollTop = tab.th && threads.find(tab.th)?.live ? 1e7 : 0; if (!tab.file) plait.viewRest();
   }

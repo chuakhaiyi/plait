@@ -63,6 +63,8 @@ test('a chat moved while an AI works in it is finished in its old folder, and th
   const id = await a.engine.send({ ai: 'claude', sp: 'a', text: 'go' }); await nap(40); await a.engine.edit(id, { sp: 'b' }); assert.equal(a.engine.state().works.find(w => w.id === id).sp, 'b'); assert.equal(a.engine.folder(id), path.join(a.dir, 'a'));
   go(); await a.idle(); assert.equal(a.engine.folder(id), path.join(a.dir, 'b')); await a.engine.send({ id, ai: 'claude', text: 'next' }); await a.idle(); assert.deepEqual(a.runs.map(r => path.basename(r.cwd)), ['a', 'b']);
 });
+// The smallest PDF with a line of text.
+const PDF = t => { const c = `BT /F1 12 Tf 50 700 Td (${t}) Tj ET`; return Buffer.from(`%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Contents 4 0 R/Resources<</Font<</F1<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>>>endobj\n4 0 obj<</Length ${c.length}>>stream\n${c}\nendstream endobj\ntrailer<</Root 1 0 R>>`); };
 test('any AI can download a PDF with open_page(save) and install a GitHub skill for All AIs after approval', async t => {
   const skillsMod = require('../src/skills'), hadGH = skillsMod.fromGitHub;
   skillsMod.fromGitHub = async link => ({ name: 'paper-notes', about: 'Summarize papers', team: false, prompt: 'Read carefully from ' + link });
@@ -73,7 +75,7 @@ test('any AI can download a PDF with open_page(save) and install a GitHub skill 
     got.push((await rpc('tools/call', { name: 'open_page', arguments: { url: 'https://arxiv.org/pdf/2401.00001', save: true } })).content[0].text);
     got.push((await rpc('tools/call', { name: 'install_skill', arguments: { url: 'https://github.com/org/repo/tree/main/paper-notes' } })).content[0].text);
     on.text('done'); return done;
-  }, { web: { open() {}, page: async () => ({ title: '', url: '', status: 200, text: '', links: [] }), fetch: async () => ({ url: 'https://arxiv.org/pdf/2401.00001', status: 200, type: 'application/pdf', isPdf: true, name: '2401.00001.pdf', buffer: Buffer.from('%PDF-1.4 fake') }), pdfText: async () => 'Abstract: Quantum quokkas.', isLocal: async () => false } });
+  }, { web: { open() {}, page: async () => ({ title: '', url: '', status: 200, text: '', links: [] }), fetch: async () => ({ url: 'https://arxiv.org/pdf/2401.00001', status: 200, type: 'application/pdf', isPdf: true, name: '2401.00001.pdf', buffer: PDF('Abstract: Quantum quokkas.') }), isLocal: async () => false } });
   const id = await a.engine.send({ ai: 'chatgpt', text: 'download paper and add skill' });
   // Approve download, then approve skill install
   for (let n = 0; n < 2; n++) { for (let i = 0; !a.engine.state().asks.length && i < 200; i++) await nap(10); a.engine.answer(a.engine.state().asks[0].id, { ok: true }); }

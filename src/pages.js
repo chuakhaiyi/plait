@@ -1,6 +1,6 @@
 // Pages: documents an AI writes for the user, kept in the work itself instead of in a file.
 // Each version is a message of its own, { r: 'page', id, title, t, at, by }, so saving, searching, sending and catching up treat it like any other.
-const crypto = require('node:crypto'), { Marked } = require('marked'), { diff } = require('./diff');
+const crypto = require('node:crypto'), { Marked } = require('marked'), { diff } = require('./diff'), { freeName } = require('./disk');
 const TYPES = { docx: 'Word document', pdf: 'PDF', md: 'Markdown', txt: 'Plain text', html: 'Web page' }, MOST = 400000, PART = 30000;
 
 const str = description => ({ type: 'string', description });
@@ -61,7 +61,7 @@ async function save(p, as, pdf) {
   const x = require('./export'), w = [{ t: p.title, created: p.at || Date.now(), segs: [], page: p.t }]; // export.js needs lib.js, which needs this file
   return as === 'md' ? x.markdown(w) : as === 'docx' ? x.docx(w) : as === 'pdf' ? pdf(x.html(w)) : x.html(w);
 }
-const fileName = (name, as) => { const n = one(String(name || '').split(/[\\/]/).pop().replace(new RegExp(`\\.${as}$`, 'i'), '').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' '), 80).replace(/[. ]+$/, '').replace(/^\.+/, '') || 'Page'; return `${/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(n) ? n + ' page' : n}.${as}`; };
+const fileName = (name, as) => { const n = one(String(name || '').split(/[\\/]/).pop().replace(new RegExp(`\\.${as}$`, 'i'), '').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' '), 80).replace(/[. ]+$/, '').replace(/^\.+/, '') || 'Page'; return `${freeName(n, ' page')}.${as}`; };
 // The document a call with "as" wants in a real file: new text, or a page that exists.
 function real(all, a) {
   if (!Object.hasOwn(TYPES, a.as)) throw new Error(`Choose one of these types: ${Object.keys(TYPES).join(', ')}.`);

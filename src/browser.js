@@ -1,54 +1,43 @@
 // A browser without a window: opens a link the way a person would see it, then hands back the text or a picture.
 // Nothing is kept: no logins, no history. Pages cannot download, open windows or use the camera.
-const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { Worker } = require('node:worker_threads');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const dns = require('node:dns').promises, net = require('node:net');
-const { privateIp } = require('./address');
+const { privateIp, near } = require('./address'), { reach } = require('./reach');
 
 const host = u => new URL(u).hostname.replace(/^\[|\]$/g, '').toLowerCase();
 async function isLocal(url) {
-  const h = host(url); if (net.isIP(h)) return privateIp(h); if (h === 'localhost' || !h.includes('.') || /\.(local|localhost|internal|lan|home)$/.test(h)) return true;
+  const h = host(url); if (near(h)) return true; if (net.isIP(h)) return false;
   try { return (await dns.lookup(h, { all: true })).some(a => privateIp(a.address)); } catch { return false; } // unknown names fail to load by themselves
 }
 const MAX_FILE = 30 * 1e6;
-// Downloads a PDF or file safely (checks every redirect against private/local IPs unless local was approved).
-async function fetchFile(url, { local } = {}) {
+// Follows a link step by step. Every step is checked against this computer and the home network, unless that was approved.
+async function follow(url, { local, ms = 30000, method = 'GET' } = {}) {
   let cur = String(url);
   for (let hops = 0; hops < 6; hops++) {
     const u = new URL(cur); if (!/^https?:$/.test(u.protocol) || u.username) throw new Error('Only web links can be downloaded.');
     if (!local && await isLocal(cur)) throw new Error('That link redirects to your computer or home network, which was not allowed.');
-    const r = await fetch(cur, { redirect: 'manual', headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36' }, signal: AbortSignal.timeout(30000) });
-    if ([301, 302, 303, 307, 308].includes(r.status)) {
-      const loc = r.headers.get('location'); if (!loc) break;
-      cur = new URL(loc, cur).href; continue;
-    }
-    const len = Number(r.headers.get('content-length') || 0); if (len > MAX_FILE) throw new Error('That file is larger than 30 MB.');
-    const chunks = []; let total = 0;
-    if (r.body) for await (const c of r.body) { total += c.length; if (total > MAX_FILE) throw new Error('That file is larger than 30 MB.'); chunks.push(c); }
-    const buffer = Buffer.concat(chunks), type = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-    const disp = r.headers.get('content-disposition') || '', dm = /filename\*=UTF-8''([^;\r\n]+)|filename="?([^";\r\n]+)"?/i.exec(disp);
-    let name = dm ? decodeURIComponent((dm[1] || dm[2] || '').trim()) : path.posix.basename(u.pathname) || '';
-    const isPdf = type === 'application/pdf' || buffer.subarray(0, 5).toString('latin1') === '%PDF-';
-    if (!name || !name.includes('.')) name = (name || u.hostname.replace(/^www\./, '') || 'download') + (isPdf ? '.pdf' : '');
-    return { url: cur, status: r.status, type, isPdf, name, buffer };
+    const r = await reach(cur, { method, redirect: 'manual', headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36' }, signal: AbortSignal.timeout(ms) });
+    const to = [301, 302, 303, 307, 308].includes(r.status) && r.headers.get('location'); if (!to) return { r, u, cur }; cur = new URL(to, cur).href;
   }
   throw new Error('Too many redirects while downloading that link.');
 }
-function extractPdfBuffer(buf) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-webpdf-')), file = path.join(dir, 'doc.pdf');
-  fs.writeFileSync(file, buf);
-  return new Promise(done => {
-    const w = new Worker(path.join(__dirname, 'vault-pdf.js'), { resourceLimits: { maxOldGenerationSizeMb: 512 }, stdout: true, stderr: true });
-    const end = t => { clearTimeout(timer); w.terminate(); try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* temp */ } done(t || ''); };
-    const timer = setTimeout(end, 30000, '');
-    w.on('message', m => end(m.text)).on('error', () => end('')).on('exit', () => end(''));
-    w.postMessage({ id: 1, file });
-  });
+// Downloads a PDF or file.
+async function fetchFile(url, { local } = {}) {
+  const { r, u, cur } = await follow(url, { local });
+  const len = Number(r.headers.get('content-length') || 0); if (len > MAX_FILE) throw new Error('That file is larger than 30 MB.');
+  const chunks = []; let total = 0;
+  if (r.body) for await (const c of r.body) { total += c.length; if (total > MAX_FILE) throw new Error('That file is larger than 30 MB.'); chunks.push(c); }
+  const buffer = Buffer.concat(chunks), type = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  const disp = r.headers.get('content-disposition') || '', dm = /filename\*=UTF-8''([^;\r\n]+)|filename="?([^";\r\n]+)"?/i.exec(disp);
+  let name = dm ? decodeURIComponent((dm[1] || dm[2] || '').trim()) : path.posix.basename(u.pathname) || '';
+  const isPdf = type === 'application/pdf' || buffer.subarray(0, 5).toString('latin1') === '%PDF-';
+  if (!name || !name.includes('.')) name = (name || u.hostname.replace(/^www\./, '') || 'download') + (isPdf ? '.pdf' : '');
+  return { url: cur, status: r.status, type, isPdf, name, buffer };
 }
 async function looksLikePdf(url, local) {
   if (/\.pdf(?:[?#]|$)/i.test(url) || /\/pdf\/\d/i.test(url)) return true;
-  if (!local && await isLocal(url)) return false;
   try {
-    const r = await fetch(url, { method: 'HEAD', redirect: 'follow', signal: AbortSignal.timeout(4000) });
+    const { r } = await follow(url, { local, method: 'HEAD', ms: 4000 });
     return /application\/pdf/i.test(r.headers.get('content-type') || '');
   } catch { return false; }
 }
@@ -84,8 +73,7 @@ async function load(url, { look, local, script } = {}) {
   if (!script && await looksLikePdf(url, local)) {
     const f = await fetchFile(url, { local });
     if (f.isPdf) {
-      const text = f.status >= 400 ? '' : await extractPdfBuffer(f.buffer);
-      return { url: f.url, status: f.status, title: f.name, text: text || '(No readable text found in this PDF; it may be a scan.)', links: [], pdf: true, name: f.name };
+      return { url: f.url, status: f.status, title: f.name, text: '', links: [], name: f.name, ...(f.status < 400 && { pdf: f.buffer }) }; // the engine reads it, like any other document
     }
   }
   const { BrowserWindow } = require('electron'), s = pages(); s.allowed = local ? host(url) : null;
@@ -116,4 +104,4 @@ async function see(win) {
     if (!s || s.thumbnail.isEmpty()) throw new Error('Windows did not give a picture of the screen.'); return s.thumbnail.toJPEG(80).toString('base64');
   } finally { win?.setContentProtection(false); }
 }
-module.exports = { page, search, fetchFile, extractPdfBuffer, see, isLocal };
+module.exports = { page, search, fetchFile, see, isLocal };
