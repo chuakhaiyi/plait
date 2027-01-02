@@ -54,7 +54,7 @@ function acpSession({
     if (mine && ['completed', 'failed'].includes(u.status)) { runs.delete(id); if (away.delete(id)) tellAway(); }
     else if (mine && u.kind === 'execute' && u.status === 'in_progress' && !runs.has(id)) {
       const at = Date.now(), cmd = String(u.title || 'Command'), stays = !!leaves.stays?.(u);
-      runs.set(id, { id, cmd, at, stays, file: () => leaves.log?.(session, at), stop: async () => { if (!cur || !await conn.steer?.(`(Plait: the user pressed Stop for the command that you left running: ${cmd}\nEnd that command now with your own tool for it, and nothing else. Say so in one short line.)`, () => {})) conn.close(); } });
+      runs.set(id, { id, cmd, at, stays, file: () => leaves.log?.(session, at), stop: async why => { if (!cur || !await conn.steer?.(why ? `(Plait: end the command that you left running now, with your own tool for it: ${cmd}\n${why.replace('Plait stopped it', 'It must end')})` : `(Plait: the user pressed Stop for the command that you left running: ${cmd}\nEnd that command now with your own tool for it, and nothing else. Say so in one short line.)`, () => {})) conn.close(); } });
     }
     if (u.sessionUpdate === 'agent_message_chunk' && cur?.asked) { cur.spoke = true; let more = false; for (const [k, x] of runs) if (!away.has(k)) { away.set(k, x); more = true; } if (more) tellAway(); }
     // The end of a step. It has said what it had to say, and only waits now.

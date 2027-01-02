@@ -16,13 +16,23 @@ function createBackground({ changed = () => {}, ended = () => {}, run = shell } 
   const all = new Map(), last = new Map(); let due = null;
   const list = () => [...all.values()].filter(j => j.live).map(j => ({ id: j.id, work: j.work, n: j.n, cmd: j.cmd, at: j.at, ai: j.ai, ...(j.stays && { stays: true }), tail: j.read().trim().slice(-TAIL) }));
   const soon = now => { if (now) { clearTimeout(due); due = null; return changed(list()); } due ||= setTimeout(() => { due = null; changed(list()); }, 1000); due.unref?.(); };
-  const stop = id => { const j = all.get(id); if (j?.live) { j.halted = true; j.stop(); } return !!j; };
-  const how = j => j.live ? `It is still running, for ${Math.round((Date.now() - j.at) / 1000)} seconds now.` : j.halted ? 'It was stopped.' : j.ok ? 'It has ended without a fault.' : 'It has ended with a fault.';
+  const stop = (id, why) => { const j = all.get(id); if (j?.live) { j.halted = true; if (why) j.why = why; j.stop(why); } return !!j; };
+  const how = j => j.live ? `It is still running, for ${Math.round((Date.now() - j.at) / 1000)} seconds now.` : j.halted ? j.why || 'It was stopped.' : j.ok ? 'It has ended without a fault.' : 'It has ended with a fault.';
   // Commands that an AI runs with its own program. They are seen and stopped here like the others, but the AI hears from them by itself. L: all that run now.
   let look = null; function show(work, ai, L) {
     const ids = new Set(L.map(x => `${work}:own-${x.id}`)); for (const j of [...all.values()]) if (j.work === work && j.ai === ai && j.own && !ids.has(j.id)) all.delete(j.id);
     for (const x of L) { const id = `${work}:own-${x.id}`; if (!all.has(id)) all.set(id, { id, work, n: '', cmd: x.cmd, ai, at: x.at, ...(x.stays && { stays: true }), live: true, own: true, told: true, read: () => endOf(x.file?.()), stop: x.stop }); }
     const any = [...all.values()].some(j => j.own); if (any && !look) { look = setInterval(() => soon(true), 3000); look.unref?.(); } else if (!any) { clearInterval(look); look = null; } soon(true);
+  }
+  // For work that nobody may be watching: stops what is waited for too long, and tells why. passed: time since the last look, so that a computer asleep does not count.
+  // Gives 'quiet' or 'long' when it stopped one, and 'stuck' when one does not end although it was stopped.
+  function overdue(work, passed, { quiet, most, grace }) {
+    let got = ''; for (const j of [...all.values()]) if (j.work === work && j.live && !j.stays) {
+      if (j.halted) { if ((j.dying = (j.dying || 0) + passed) >= grace) return 'stuck'; continue; }
+      const t = j.read(); j.waited = (j.waited || 0) + passed; j.still = t === j.seen ? j.still + passed : 0; j.seen = t;
+      const how = j.still >= quiet ? 'quiet' : j.waited >= most ? 'long' : ''; if (!how) continue; got = how;
+      stop(j.id, `Plait stopped it, because ${how === 'quiet' ? `it had printed nothing new for ${Math.round(quiet / 60000)} minutes` : `it had run for ${Math.round(most / 3600000)} hours`} and the user may be away. Do not start it again in the same way. Finish what you can without it, and say that it was stopped and why.`);
+    } return got;
   }
   // The tools of one answer in a chat. mine: what this answer started. tool: what the AI calls to look at a command.
   function of(work, ai, tool = 'check_command') {
@@ -51,6 +61,6 @@ function createBackground({ changed = () => {}, ended = () => {}, run = shell } 
       drop: () => mine.forEach(stop),
     };
   }
-  return { of, list, stop, show, any: work => [...all.values()].some(j => j.work === work && j.live && !j.stays), drop(work) { for (const j of [...all.values()]) if (j.work === work) { stop(j.id); all.delete(j.id); } last.delete(work); soon(true); }, close() { clearTimeout(due); clearInterval(look); changed = () => {}; for (const id of all.keys()) stop(id); } };
+  return { of, list, stop, show, overdue, any: work => [...all.values()].some(j => j.work === work && j.live && !j.stays), drop(work) { for (const j of [...all.values()]) if (j.work === work) { stop(j.id); all.delete(j.id); } last.delete(work); soon(true); }, close() { clearTimeout(due); clearInterval(look); changed = () => {}; for (const id of all.keys()) stop(id); } };
 }
 module.exports = { createBackground, MOST, TOOL };

@@ -14,7 +14,7 @@ const DEFAULTS = { lang: 'en', theme: 'system', slim: false, group: 'label', lab
 // keys: { get(id), set(id, key) }, kept by main.js so that no key is ever in the settings or a backup.
 // web: { page(url, { look, local }), see(), isLocal(url) }, from browser.js, and open(url) for the user's own browser.
 // programs: programs.js, for signing in to and installing the vendors' programs.
-function createEngine({ store, ais, custom, createHub, createSync, createVault, keys, emit, root, data, web, programs, sign, patience = 3000 }) { // patience: how long a message waits for the memory
+function createEngine({ store, ais, custom, createHub, createSync, createVault, keys, emit, root, data, web, programs, sign, patience = 3000, hang = { quiet: 30 * 60000, most: 3 * 3600000, grace: 5 * 60000 } }) { // patience: how long a message waits for the memory. hang: how long an automation waits for a command that prints nothing new, for any command, and for one to end after it was stopped
   let settings = { ...DEFAULTS, ...store.get('settings', {}) }; if (!settings.compactOf || typeof settings.compactOf !== 'object' || Array.isArray(settings.compactOf)) settings.compactOf = {}; settings.mcp = renew(settings.mcp, settings.handVers); useOwn(settings.apps);
   // Until 1.0.2 Plait's own skills were saved among yours. Those you never changed make room for the new ones.
   settings.skills = settings.skills.filter(s => !OLD.includes(s.prompt?.slice(0, 60)));
@@ -1336,8 +1336,18 @@ function createEngine({ store, ais, custom, createHub, createSync, createVault, 
     return a.last.work;
   }
   // A run missed while Plait was closed happens once, and two at most work at the same time. If its AI is not ready, it waits.
+  // An automation that only waits for a command gives up on it after a while, because nobody may be there to stop it. An AI that starts such commands again and again is stopped itself.
+  let glanced = Date.now();
+  function giveUp() {
+    const passed = Math.min(60000, Date.now() - glanced); glanced = Date.now();
+    for (const [id, h] of [...running]) {
+      const w = h.auto && h.rest && !h.stopped && full.get(id), got = w && back.overdue(id, passed, hang); if (!got) continue;
+      if (got !== 'stuck' && (h.cuts = (h.cuts || 0) + 1) <= 2) { w.segs.at(-1).m.push({ r: 'note', at: Date.now(), t: got === 'quiet' ? 'Plait stopped a command that had printed nothing new for 30 minutes.' : 'Plait stopped a command that had run for 3 hours.' }); save(w); continue; }
+      w.error = 'Plait ended this run, because its command did not end.'; stop(id); emit('done', { id, t: w.t, ok: false, kind: 'error', ai: h.ai, detail: w.error });
+    }
+  }
   function tick() {
-    if (closed) return; boards.tick(); const waits = id => [...asks.values()].some(q => q.show.work === id); let n = autos.filter(a => running.has(a.last?.work) && !waits(a.last.work)).length;
+    if (closed) return; giveUp(); boards.tick(); const waits = id => [...asks.values()].some(q => q.show.work === id); let n = autos.filter(a => running.has(a.last?.work) && !waits(a.last.work)).length;
     for (const a of autos) if (n < 2 && a.on && a.next && a.next <= Date.now() && !running.has(a.last?.work) && standIn(a.steps[0].ai, a.steps[0].text)) { n++; runAuto(a.id, false).catch(() => {}); }
   }
   async function automation(w, ai, a) {

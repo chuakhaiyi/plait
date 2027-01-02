@@ -88,3 +88,22 @@ test('every AI without a program that waits for itself goes on when its command 
     await e.send({ id: s, ai: 'chatgpt', text: 'wait' }); await until(() => e.doingNow()[0]?.rest); e.stop(s); await until(() => !e.state().busy.length && !e.state().procs.length); } finally { e.close(); await new Promise(r => setTimeout(r, 1500)); }
   });
 });
+
+test('an automation gives up on a command that never ends, the AI hears why, and an ordinary chat waits on', { skip: process.platform !== 'win32' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plait-b-')), store = createStore(path.join(dir, 't.db')), told = [], done = []; let again = false;
+  const start = o => fetch(o.hub.url, { method: 'POST', headers: { authorization: 'Bearer ' + o.hub.token }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'background_command', arguments: { do: 'start', command: 'Start-Sleep 90' } } }) }).then(r => r.text());
+  const ais = { info: async () => ({ state: 'ready', windows: [], commands: [], models: [], mcp: [], plugins: [] }), connect: (ai, o) => ({ dead: true, close() {}, async turn(t, on) { told.push(t); on.session('s'); if (again || !/Plait stopped it/.test(t)) await start(o); on.text('ok'); return { ok: true, tokens: { in: 1, cached: 0, out: 1 } }; } }) };
+  const e = createEngine({ store, ais, custom, createHub, hang: { quiet: 1, most: 1e9, grace: 1e9 }, keys: { get: () => '', set() {} }, data: dir, root: path.join(dir, 'f'), emit(t, d) { if (t === 'asks') d.forEach(a => e.answer(a.id, { ok: true })); if (t === 'done' && d.kind === 'error') done.push(d); } });
+  const wait = async f => { for (let i = 0; !f() && i < 2000; i++) { await new Promise(r => setTimeout(r, 10)); } assert.ok(f()); }, rest = id => e.doingNow().find(x => x.id === id)?.rest, ticks = async f => { for (let i = 0; !f() && i < 400; i++) { e.tick(); await new Promise(r => setTimeout(r, 50)); } assert.ok(f()); };
+  try {
+    await e.refresh(); const chat = await e.send({ ai: 'chatgpt', text: 'build' }); await wait(() => rest(chat)); for (let i = 0; i < 4; i++) { e.tick(); await new Promise(r => setTimeout(r, 20)); } assert.ok(rest(chat), 'you are there and can stop it yourself'); e.stop(chat); await wait(() => !e.state().busy.length);
+    const a = e.saveAuto({ name: 'Nightly', when: {}, steps: [{ ai: 'chatgpt', text: 'build' }], on: true }); let id = await e.runAuto(a); await wait(() => rest(id)); await ticks(() => !e.state().busy.length);
+    assert.match(told.at(-1), /Plait stopped it, because it had printed nothing new/); const w = store.get('work:' + id); assert.ok(!w.error); assert.ok(w.segs[0].m.some(m => m.r === 'note' && /stopped a command/.test(m.t))); assert.deepEqual(e.state().procs, []);
+    again = true; id = await e.runAuto(a); await ticks(() => !e.state().busy.length); assert.match(store.get('work:' + id).error, /its command did not end/); assert.equal(done.length, 1); await wait(() => !e.state().procs.length);
+  } finally { e.close(); await new Promise(r => setTimeout(r, 1500)); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
+});
+test('time without news counts, and a command that prints goes on until the longest time', async () => {
+  const s = stage(), B = createBackground({ run: s.run }), one = B.of('w', 'x'), o = { quiet: 30, most: 100, grace: 20 }; await Promise.all([one.start('talks', '.'), one.start('serve', '.', true)]); const look = say => { if (say) s.L[0].say(say); return B.overdue('w', 10, o); };
+  assert.deepEqual([look('a'), look(), look(), look('b'), look(), look('c'), look('d'), look('e'), look('f')], Array(9).fill('')); assert.equal(look('g'), 'long'); await new Promise(r => setImmediate(r)); assert.match(one.news(), /had run for/); assert.equal(s.L[1].halted, false, 'a server is not waited for, so it stays');
+  let why = ''; B.show('w', 'claude', [{ id: 'q', cmd: 'quiet', at: 1, stop: t => { why = t; } }]); assert.deepEqual([look(), look(), look(), look()], ['', '', '', 'quiet']); assert.match(why, /nothing new/); assert.deepEqual([look(), look()], ['', 'stuck']); B.close();
+});

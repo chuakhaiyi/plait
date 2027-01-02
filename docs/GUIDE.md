@@ -169,6 +169,7 @@ An automation is work that Plait starts by itself. Each one is a line you read f
 - **Steps:** up to six, each with its own AI. Each step sees the answers before it, and a step can start with a skill such as `/council`. From the second run on, it is also given the last answer, so that it can report what is new.
 - **If an AI is out:** another one that suits the work does its part, and your order decides between equals. An AI on your own computer is never replaced, because you may have chosen it to keep things private.
 - **Permissions stay the same.** A step that needs your yes waits for it and notifies you. "Always allow" holds for later runs of that automation until you change its steps, and its menu can take it back.
+- **A command that never ends** does not hold an automation up. While it only waits, Plait stops a command that printed nothing new for 30 minutes, or that has run for 3 hours. The AI then finishes without it and says so. If that happens a third time in one step, or the command does not end, the run ends with an error.
 - **Plait must be running.** Closing the window keeps it by the clock, where automations carry on. You can turn this off in Settings, under About. A run missed while Plait was not running happens once when it starts.
 
 An automation cannot make or change other automations. After restoring a backup, all of them are off.
