@@ -282,7 +282,7 @@ const thought = {};
 const newest = w => w.segs.at(-1).m.findLast(m => !['plan', 'jobs'].includes(m.r) && !m.btw && !(m.r === 'aside' && !m.th) && m.r !== 'note');
 const stepNow = w => { const m = newest(w), M = w.segs.at(-1).m; return m?.r === 'tool' ? atWork(M.slice(0, M.indexOf(m) + 1)) : []; };
 // An AI that said what it had to say, and goes on by itself when a command it left running ends.
-const waitsFor = (w, rest) => { const L = S.busy.includes(w.id) ? (S.procs || []).filter(p => p.work === w.id) : []; if (!L.length || !(rest ?? (w.full && !thought[w.id] && (m => m?.r === 'ai' && !m.live)(newest(w))))) return null; return { at: Math.min(...L.map(p => p.at)), say: L.length === 1 ? t('Waiting for “{what}”. You can write meanwhile.', { what: clip(L[0].cmd, 90) }) : t('Waiting for {n} commands. You can write meanwhile.', { n: L.length }) }; };
+const waitsFor = (w, rest) => { const L = S.busy.includes(w.id) ? (S.procs || []).filter(p => p.work === w.id && !p.stays) : []; if (!L.length || !(rest ?? (w.full && !thought[w.id] && (m => m?.r === 'ai' && !m.live)(newest(w))))) return null; return { at: Math.min(...L.map(p => p.at)), say: L.length === 1 ? t('Waiting for “{what}”. You can write meanwhile.', { what: clip(L[0].cmd, 90) }) : t('Waiting for {n} commands. You can write meanwhile.', { n: L.length }) }; };
 function nowOf(w) {
   const wait = waitsFor(w); if (wait) return { icon: 'clock', say: wait.say, t: '' };
   const eye = w.segs.at(-1).m.filter(m => m.r === 'aside' && m.look && m.live); if (eye.length) return { icon: 'eye', say: eye.length > 1 ? t('{ais} are reviewing this', { ais: eyeNames(eye) }) : t('{ai} is reviewing this', { ai: eyeNames(eye) }), t: '' };

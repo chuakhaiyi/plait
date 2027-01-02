@@ -316,3 +316,14 @@ test('rpc.call and conn.turn settle immediately when child exited or conn.dead',
   assert.equal(rcl.ok, false);
   assert.equal(rcl.error, 'claude exited');
 });
+test('a command that a program left running is shown, waited for and stopped, and a server keeps the program open', async () => {
+  let end; const runs = [], got = { text: '', rest: 0 }, told = [], up = (h, u) => h.note('session/update', { sessionId: 's1', update: u }), cmd = (id, status, x) => ({ sessionUpdate: 'tool_call_update', toolCallId: id, kind: 'execute', title: 'build', status, ...x }), say = t => ({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: t } }), step = { sessionUpdate: 'usage_update', used: 5 };
+  let h; const child = Object.assign(new EventEmitter(), { errors: '', stderr: new EventEmitter() }), on = { text: t => { got.text += t; }, rest: () => got.rest++, running: L => runs.push(L.map(x => [x.cmd, x.stays])), context() {}, result() {}, tool() {} }; let now;
+  const c = acp.acpSession({ label: 'T', spawn: () => child, kill() {}, canSteer: true, away: { stays: u => !!u.rawInput?.IsDaemon }, sessionParams: () => ({}), permit: () => true,
+    rpc: (_, x) => { h = x; return { call: async (m, p) => m === 'session/new' ? { sessionId: 's1' } : m === 'session/prompt' ? (told.push(p.prompt.at(-1).text), new Promise(r => { end = () => r({ stopReason: 'end_turn' }); })) : {} }; } });
+  const tick = () => new Promise(r => setTimeout(r, 10)); let r; c.turn('go', { ...on, running: L => { now = L; on.running(L); } }).then(x => { r = x; }); await tick();
+  up(h, cmd('a', 'in_progress')); up(h, step); assert.deepEqual([runs.length, got.rest], [0, 0], 'a command it waits for is a step like any other'); up(h, say('Started.')); up(h, step); assert.deepEqual(runs.at(-1), [['build', false]]); assert.equal(got.rest, 1); up(h, step); assert.equal(got.rest, 1);
+  await now[0].stop(); assert.match(told.at(-1), /pressed Stop[\s\S]*build/); up(h, cmd('a', 'failed')); assert.deepEqual(runs.at(-1), []); assert.equal(c.busy(), false);
+  end(); await tick(); up(h, cmd('b', 'in_progress', { rawInput: { IsDaemon: true } })); const before = got.rest; c.turn('serve', on).then(x => { r = x; }); await tick(); up(h, say('Up.')); up(h, step); assert.equal(got.rest, before, 'nobody waits for a server'); assert.equal(c.busy(), true);
+  end(); let idle = false; c.idle = () => { idle = true; }; await tick(); up(h, cmd('b', 'completed')); assert.ok(idle); assert.deepEqual(runs.at(-1), []); c.close();
+});

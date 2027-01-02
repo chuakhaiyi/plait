@@ -2113,6 +2113,7 @@
   "1 running": "1 个正在运行",
   "{n} running": "{n} 个正在运行",
   "PowerShell in the background": "在后台运行 PowerShell",
+  "It runs with your own rights, outside any sandbox of the AI, until it ends or you stop it.": "它以你自己的权限运行，不受 AI 沙盒限制，直到结束或你停止它。",
   "It keeps running until it ends or you stop it.": "它会一直运行，直到结束或您停止它。",
   "{ai} needs its key again.": "{ai} 需要重新输入密钥。",
   "{ai} refused the key. Check it, or make a new one.": "{ai} 拒绝了该密钥。请检查，或新建一个。",

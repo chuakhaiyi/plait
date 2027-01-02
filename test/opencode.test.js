@@ -25,6 +25,7 @@ const up = (h, u) => h.note('session/update', { update: u }), ask = (h, t) => h.
 test('OpenCode: asks through Plait, uses a free model by default, and reports what it did', async () => {
   const f = path.resolve('work', 'a.txt'), asked = [], tools = [], said = []; let got;
   const x = fake({}, async h => {
+    up(h, { sessionUpdate: 'tool_call', toolCallId: 't1', status: 'pending', kind: 'edit', title: 'edit', locations: [], rawInput: {} }); // it says so before it knows the file, and the step must still be shown
     up(h, { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'in_progress', kind: 'edit', title: 'edit', locations: [{ path: f }] });
     got = [await ask(h, { toolCallId: 't1', kind: 'edit', locations: [{ path: f }], rawInput: { diff: '-a\n+b' }, content: [{ type: 'diff', path: f, oldText: 'a', newText: 'b' }] }), await ask(h, { toolCallId: 't2', kind: 'execute', rawInput: { command: 'del x' } }), await ask(h, { toolCallId: 't3', kind: 'fetch', rawInput: { url: 'https://example.com' } }), await ask(h, { toolCallId: 't4', kind: 'fetch', rawInput: { url: 'http://127.0.0.1/' } })];
     up(h, { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' }); up(h, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'done' } });

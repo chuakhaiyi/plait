@@ -67,3 +67,24 @@ test('Claude waits for a command it left running, you can write meanwhile, and o
   const lists = [], B = createBackground({ changed: L => lists.push(L) }); B.show('w', 'claude', got.runs.at(-1)); assert.equal(lists.at(-1)[0].tail, 'step 1\nstep 2'); assert.equal(B.any('w'), true); assert.equal(B.of('w', 'x').still(), '', 'another AI does not take it for its own');
   await say(tasks(), done('Built.', true)); assert.equal(r.ok, true); assert.match(got.text, /Built/); assert.deepEqual(got.runs.at(-1), []); B.show('w', 'claude', got.runs.at(-1)); assert.equal(B.any('w'), false); B.close(); fs.rmSync(out); c.close();
 });
+
+test('every AI without a program that waits for itself goes on when its command ends, and you can write meanwhile', { skip: process.platform !== 'win32' }, async () => {
+  const turns = {}, asked = []; let url = '', key = 0;
+  await provider(j => { key++; const n = key; (turns.x1 ||= []).push(last(j)); return n === 1 ? { calls: [['run_command', { command: 'Start-Sleep 5; "built it"', background: true }]] } : { text: `said ${n}` }; }, async m => {
+    url = m.url; const store = createStore(path.join(m.dir, 't.db')); store.set('settings', { custom: [{ id: 'oc', name: 'OpenCode', url: '', kind: 'opencode', hue: 1 }, { id: 'x1', name: 'Mine', url, hue: 1 }], order: ['chatgpt', 'oc', 'x1'] });
+    const call = async (o, a) => { const r = await fetch(o.hub.url, { method: 'POST', headers: { authorization: 'Bearer ' + o.hub.token }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'background_command', arguments: a } }) }), t = await r.text(); return t; };
+    const ais = { info: async () => ({ state: 'ready', windows: [], commands: [], models: [{ id: 'm', name: 'm' }], mcp: [], plugins: [] }), connect: (ai, o) => ({ dead: true, close() {}, async turn(text, on) { const L = turns[ai] ||= []; L.push(text); on.session('s'); if (L.length === 1) { on.tool({ id: 't', name: 'plait: background command', detail: 'Start-Sleep 5; "built it"' }); L.tool = await call(o, { do: 'start', command: 'Start-Sleep 5; "built it"' }); } on.text(`said ${L.length}`); return { ok: true, tokens: { in: 1, cached: 0, out: 1 } }; } }) };
+    const e = createEngine({ store, ais, custom, createHub, keys: { get: () => '', set() {} }, data: m.dir, root: path.join(m.dir, 'f'), web: { isLocal: async () => false, search: async () => [] }, emit(t, d) { if (t === 'asks') d.forEach(a => { asked.push(a); e.answer(a.id, { ok: true }); }); } }), until = async f => { for (let i = 0; !f() && i < 2000; i++) await new Promise(r => setTimeout(r, 10)); assert.ok(f()); }; await e.refresh(); try {
+    for (const ai of ['chatgpt', 'opencode', 'x1']) {
+      const id = await e.send({ ai: ai === 'opencode' ? 'oc' : ai, text: 'build' }), now = () => e.doingNow().find(x => x.id === id); await until(() => now()?.rest); assert.equal(e.state().procs[0].cmd, 'Start-Sleep 5; "built it"', ai);
+      await e.send({ id, ai: ai === 'opencode' ? 'oc' : ai, text: 'how far?' }); await until(() => now()?.rest && store.get('work:' + id).segs[0].m.some(x => x.t === 'how far?')); await until(() => !e.state().busy.length);
+      const L = turns[ai]; assert.ok(L.at(-1).includes('built it') && /is over\. It has ended without a fault/.test(L.at(-1)), ai); assert.ok(L.some(t => /how far\?/.test(t)), ai); assert.equal(L.filter(t => /is over\./.test(t)).length, 1, ai);
+      const w = store.get('work:' + id).segs[0].m; assert.ok(w.some(x => x.r === 'tool' && x.name === 'PowerShell' && /built it/.test(x.t)), ai); assert.equal(w.findLast(x => x.r === 'ai').live, undefined); assert.deepEqual(e.state().procs, []);
+    }
+    assert.match(turns.chatgpt.tool, /Started in the background as b1\. When it ends you are told/); assert.ok(asked.filter(a => a.name === 'PowerShell in the background').length === 3);
+    // A server is not waited for, and stopping an answer that only waits ends its command.
+    turns.chatgpt.length = 0; ais.connect = (ai, o) => ({ dead: true, close() {}, async turn(t, on) { on.session('s2'); await call(o, { do: 'start', command: 'Start-Sleep 60', stays: !/wait/.test(t) }); on.text('up'); return { ok: true, tokens: { in: 1, cached: 0, out: 1 } }; } });
+    const s = await e.send({ ai: 'chatgpt', text: 'serve' }); await until(() => !e.state().busy.length); assert.equal(e.state().procs[0].stays, true); e.stopProc(e.state().procs[0].id); await until(() => !e.state().procs.length);
+    await e.send({ id: s, ai: 'chatgpt', text: 'wait' }); await until(() => e.doingNow()[0]?.rest); e.stop(s); await until(() => !e.state().busy.length && !e.state().procs.length); } finally { e.close(); await new Promise(r => setTimeout(r, 1500)); }
+  });
+});

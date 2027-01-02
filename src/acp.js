@@ -37,14 +37,30 @@ const acpInit = (c, version = '1') => c.call('initialize', { protocolVersion: 1,
 function acpSession({
   label, rpc, kill, spawn, clientVersion = '1', onChild, session: resumeId, sessionParams, configure,
   permit, allowAlways = false, strictGuard = false, guardError, onToolCall, onToolUpdate, failText,
-  helpers, messageId = false, canSteer = false, hold = 0, patient = false, onTurnEnd, onError, closeError, consult = false,
-}) {
+  helpers, messageId = false, canSteer = false, hold = 0, patient = false, onTurnEnd, onError, closeError, consult = false, away: leaves,
+}) { // leaves: this program goes on with a command while the AI talks on, and answers again when it ends. { stays(u): it is a server, log(session, at): the file it prints to }
   let child, c, cur = null, session, model = '';
   const conn = { dead: false };
   // A used-up quota can come as if it were the answer. So words that begin with a warning sign wait until it is clear what they are.
   const free = x => { const t = x.held; x.held = ''; if (t) x.on.text(t); };
   const hear = (x, text) => { if (!x.held && !limits.warns(text)) return x.on.text(text); x.held += text; if (x.held.length > limits.MOST) free(x); };
   const end = r => { const x = cur; if (!x) return; const out = limits.notice(x.held); if (out) r = { ...r, ok: false, error: out, limit: r.limit || { resets: limits.resetsAt(out) } }; else free(x); if (x.askedQ) { for (const ac of x.askedQ.values()) ac.abort(); x.askedQ.clear(); } x.kids?.close(r.ok); cur = null; x.resolve({ model, ...r }); };
+  // Commands it left running: still out when it says something. Only then are they shown, because any other is a step like all others.
+  const runs = new Map(), away = new Map(); let lastOn = null;
+  const tellAway = () => { lastOn?.running?.([...away.values()]); if (!away.size) conn.idle?.(); };
+  const follow = u => {
+    const id = u.toolCallId, mine = id && !cur?.kids?.mine(u) && !cur?.kids?.has?.(id);
+    if (u.sessionUpdate === 'tool_call' && cur) cur.spoke = false;
+    if (mine && ['completed', 'failed'].includes(u.status)) { runs.delete(id); if (away.delete(id)) tellAway(); }
+    else if (mine && u.kind === 'execute' && u.status === 'in_progress' && !runs.has(id)) {
+      const at = Date.now(), cmd = String(u.title || 'Command'), stays = !!leaves.stays?.(u);
+      runs.set(id, { id, cmd, at, stays, file: () => leaves.log?.(session, at), stop: async () => { if (!cur || !await conn.steer?.(`(Plait: the user pressed Stop for the command that you left running: ${cmd}\nEnd that command now with your own tool for it, and nothing else. Say so in one short line.)`, () => {})) conn.close(); } });
+    }
+    if (u.sessionUpdate === 'agent_message_chunk' && cur?.asked) { cur.spoke = true; let more = false; for (const [k, x] of runs) if (!away.has(k)) { away.set(k, x); more = true; } if (more) tellAway(); }
+    // The end of a step. It has said what it had to say, and only waits now.
+    if (u.sessionUpdate === 'usage_update' && cur?.spoke && !cur.held && [...away.values()].some(x => !x.stays)) { cur.spoke = false; cur.on.rest?.(); }
+  };
+  conn.busy = () => away.size > 0;
   const risky = k => k === 'edit' || k === 'execute';
   const request = async (method, p) => {
     if (method !== 'session/request_permission') throw new Error('Not supported');
@@ -69,7 +85,8 @@ function acpSession({
   };
   const note = (method, p) => {
     const u = p.update;
-    if (method !== 'session/update' || !u || !cur?.asked || (p.sessionId && p.sessionId !== session)) return;
+    if (method !== 'session/update' || !u || (p.sessionId && p.sessionId !== session)) return;
+    if (leaves) follow(u); if (!cur?.asked) return;
     if (cur.held && (u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'agent_thought_chunk')) free(cur);
     cur.show(u);
     cur.kids?.got(u);
@@ -80,13 +97,11 @@ function acpSession({
     if (u.sessionUpdate === 'usage_update' && u.used > 0) return cur.on.context?.({ used: u.used, size: u.size || 0 });
     if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') return hear(cur, u.content.text);
     if (u.sessionUpdate === 'tool_call') {
-      if (u.toolCallId && u.kind) cur.seen.set(u.toolCallId, u.kind);
       return onToolCall?.(u, cur);
     }
     if (u.sessionUpdate !== 'tool_call_update') return;
     const id = u.toolCallId;
     onToolUpdate?.(u, cur);
-    if (id && u.kind && !cur.seen.has(id)) cur.seen.set(id, u.kind);
     if (u.status === 'completed') cur.on.result?.(id, true, '', acpPictures({ content: u.content, locations: u.locations }));
     if (u.status === 'failed') cur.on.result?.(id, false, failText ? failText(u) : String(u.rawOutput?.error || u.content?.[0]?.content?.text || ''));
   };
@@ -98,7 +113,7 @@ function acpSession({
     c = rpc(child, { request, note });
     onChild?.(child, { end, close: () => conn.close(), active: () => !!cur });
     child.on('error', e => { conn.dead = true; end({ ok: false, error: e?.message || closed() }); }).on('close', () => {
-      conn.dead = true;
+      conn.dead = true; runs.clear(); if (away.size) { away.clear(); tellAway(); }
       end({ ok: false, error: closed() });
     });
     if (exited(child)) { conn.dead = true; throw new Error(closed()); }
@@ -137,7 +152,7 @@ function acpSession({
   };
   conn.turn = (text, on, pics) => new Promise(resolve => {
     if (conn.dead || exited(child)) { conn.dead = true; return resolve({ ok: false, model, error: closed() }); }
-    const x = cur = { on, resolve, live: 0, done: false, stop: '', lastStop: '', held: '', seen: new Map(), kinds: new Map(), allowed: new Map(), tokens: { in: 0, cached: 0, out: 0 }, show: acpView(on) };
+    lastOn = on; const x = cur = { on, resolve, live: 0, done: false, stop: '', lastStop: '', held: '', seen: new Map(), kinds: new Map(), allowed: new Map(), tokens: { in: 0, cached: 0, out: 0 }, show: acpView(on) };
     (async () => {
       await ready;
       if (cur !== x) return;
@@ -153,7 +168,7 @@ function acpSession({
     conn.patient = patient;
     conn.steer = async (text, heard) => { if (!cur?.asked || cur.failing || conn.dead) return false; prompt(cur, text); heard(); return true; };
   }
-  conn.close = () => { conn.dead = true; end({ ok: false, error: 'Stopped.' }); kill(child); };
+  conn.close = () => { conn.dead = true; runs.clear(); if (away.size) { away.clear(); tellAway(); } end({ ok: false, error: 'Stopped.' }); kill(child); };
   return conn;
 }
 

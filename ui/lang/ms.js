@@ -2113,6 +2113,7 @@
   "1 running": "1 sedang berjalan",
   "{n} running": "{n} sedang berjalan",
   "PowerShell in the background": "PowerShell di latar belakang",
+  "It runs with your own rights, outside any sandbox of the AI, until it ends or you stop it.": "Ia berjalan dengan hak anda sendiri, di luar kotak pasir AI, sehingga tamat atau anda menghentikannya.",
   "It keeps running until it ends or you stop it.": "Ia terus berjalan sehingga tamat atau anda menghentikannya.",
   "{ai} needs its key again.": "{ai} memerlukan kuncinya semula.",
   "{ai} refused the key. Check it, or make a new one.": "{ai} menolak kunci itu. Semak semula, atau buat yang baharu.",

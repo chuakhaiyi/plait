@@ -428,7 +428,9 @@ function geminiPermit(o) {
 }
 // light is a folder of Plait's own here: Antigravity reads plugins and rules from the folder it is given, and has no switch for them.
 function gemini(o) {
-  let conn;
+  let conn; const brain = path.join(o.light || path.join(home, '.gemini'), 'antigravity-cli', 'brain');
+  // What a command prints goes into a file of its own, made when the command starts.
+  const log = (session, at) => { const d = path.join(brain, session, '.system_generated', 'tasks'); return fs.readdirSync(d).filter(f => f.endsWith('.log')).map(f => ({ p: path.join(d, f), at: fs.statSync(path.join(d, f)).birthtimeMs })).filter(x => x.at > at - 1000).sort((a, b) => a.at - b.at)[0]?.p; };
   const askQ = (u, cur) => {
     if (o.consult || !cur || !u?.toolCallId) return;
     const isQ = /^ask[ _]question$/i.test(u.name || '') || /^ask[ _]question$/i.test(u.title || '');
@@ -477,7 +479,8 @@ function gemini(o) {
     onToolCall: (u, cur) => { askQ(u, cur); cur.on.tool?.({ id: u.toolCallId, name: (u.name || u.kind || 'Tool').replace(/_/g, ' '), detail: (u.title || '').slice(0, 300), path: u.kind === 'edit' ? u.locations?.[0]?.path : undefined }); },
     onToolUpdate: (u, cur) => { askQ(u, cur); if (u.status === 'completed' || u.status === 'failed') dropQ(cur, u.toolCallId); },
     failText: u => JSON.stringify(u.rawOutput || u.content || ''),
-    helpers: (on, getSession) => geminiHelpers(on, path.join(o.light || path.join(home, '.gemini'), 'antigravity-cli', 'brain'), getSession),
+    helpers: (on, getSession) => geminiHelpers(on, brain, getSession),
+    away: { stays: u => (u.rawInput || u.args)?.IsDaemon === true, log: (...a) => { try { return log(...a); } catch { return ''; } } },
     // asking starts another program
     async onTurnEnd(on, out) { if (out || Date.now() - agyAsked > 300000) { agyAsked = Date.now(); on.usage?.(await agyUsage()); } },
     async onError(e, on) {
